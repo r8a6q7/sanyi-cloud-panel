@@ -23,7 +23,8 @@ func findDatabaseByName(name string) *Database {
 type BackupItem struct {
 	ID        int    `json:"id"`
 	Filename  string `json:"filename"`
-	Kind      string `json:"kind"` // full 全部 / path 指定
+	Kind      string `json:"kind"`  // full 全部 / selective 自选 / path 指定
+	Scope     string `json:"scope"` // 人话描述：带了几个站几个库
 	Note      string `json:"note"`
 	Size      int64  `json:"size"`
 	CreatedAt string `json:"created_at"`
@@ -31,7 +32,8 @@ type BackupItem struct {
 
 func backupsDir() string { return filepath.Join(DataDir, "backups") }
 
-// apiBackupCreate 建备份：带 path 备份指定文件，不带就备份全部网站文件+台账
+// apiBackupCreate 建备份。
+// 带 path 是单文件备份（老用法）；不带就走范围选择：全量，或按网站/库/任务挑。
 func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	rel := strVal(m, "path")
@@ -41,8 +43,9 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries := []archiveEntry{}
-	kind, note := "full", "全部网站文件和面板台账"
+	kind, note, scope := "full", "全部网站文件和面板台账", ""
+	var entries []archiveEntry
+
 	if rel != "" {
 		p, err := safePath(rel)
 		if err != nil {
@@ -56,41 +59,23 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, archiveEntry{p, "files/" + filepath.ToSlash(rel)})
 		kind, note = "path", rel
 	} else {
-		// 备份站点根目录下每个条目
-		children, err := os.ReadDir(NginxWebRoot)
-		if err == nil {
-			for _, c := range children {
-				entries = append(entries, archiveEntry{
-					filepath.Join(NginxWebRoot, c.Name()),
-					"files/" + c.Name(),
-				})
-			}
+		plan, msg := parseBackupPlan(m)
+		if plan == nil {
+			failJSON(w, msg, 1)
+			return
 		}
-		// 面板台账单独一份
-		if _, err := os.Lstat(DBPath); err == nil {
-			entries = append(entries, archiveEntry{DBPath, "store/store.json"})
+		ent, man, err := plan.entries()
+		if err != nil {
+			failJSON(w, "备份准备失败："+err.Error(), 1)
+			return
 		}
-		// 每个纳管的数据库导出成 SQL，连数据一起备份
-		sqlDir := filepath.Join(DataDir, "tmp-sql")
-		_ = os.RemoveAll(sqlDir)
-		if len(db.Dbs) > 0 {
-			if err := os.MkdirAll(sqlDir, 0o700); err != nil {
-				failJSON(w, "临时目录建不起来，备份停止", 1)
-				return
-			}
-			for _, rec := range db.Dbs {
-				sqlFile := filepath.Join(sqlDir, rec.Name+".sql")
-				if err := dumpDatabase(rec, sqlFile); err != nil {
-					_ = os.RemoveAll(sqlDir)
-					failJSON(w, err.Error(), 1)
-					return
-				}
-				entries = append(entries, archiveEntry{sqlFile, "sql/" + rec.Name + ".sql"})
-			}
-		}
+		entries = ent
+		kind = man.Kind
+		scope = plan.scopeDesc()
+		note = scope
+		defer os.RemoveAll(filepath.Join(DataDir, "tmp-sql"))
+		defer os.RemoveAll(filepath.Join(DataDir, "tmp-manifest"))
 	}
-	// 打包后清理临时 SQL 目录
-	defer os.RemoveAll(filepath.Join(DataDir, "tmp-sql"))
 
 	fname := "backup-" + ts + ".tar.gz"
 	fpath := filepath.Join(backupsDir(), fname)
@@ -98,16 +83,22 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "备份失败："+err.Error(), 1)
 		return
 	}
+	// 包里可能有证书私钥和库密码，只给 root 读写
+	_ = os.Chmod(fpath, 0o600)
+
 	info, _ := os.Stat(fpath)
 	item := BackupItem{
-		ID: db.next("backups"), Filename: fname, Kind: kind, Note: note,
+		ID: db.next("backups"), Filename: fname, Kind: kind, Scope: scope, Note: note,
 		Size: info.Size(), CreatedAt: now(),
 	}
 	db.Backups = append(db.Backups, item)
 	db.save()
-	db.logOp(sessionOf(r).Username, "创建备份", fname)
-	okJSON(w, map[string]any{"id": item.ID, "size_str": humanSize(item.Size)},
-		"备份完成，存在面板自己的备份目录里")
+	db.logOp(sessionOf(r).Username, "创建备份", fname+" "+scope)
+	hint := "备份完成，存在面板自己的备份目录里"
+	if kind == "selective" {
+		hint = "备份完成。这个包里可能有证书私钥和库密码，别放网盘"
+	}
+	okJSON(w, map[string]any{"id": item.ID, "size_str": humanSize(item.Size), "scope": scope}, hint)
 }
 
 func apiBackupList(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +109,7 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 			exists = false
 		}
 		items = append(items, map[string]any{
-			"id": b.ID, "filename": b.Filename, "kind": b.Kind, "note": b.Note,
+			"id": b.ID, "filename": b.Filename, "kind": b.Kind, "scope": b.Scope, "note": b.Note,
 			"size_str": humanSize(b.Size), "created_at": b.CreatedAt, "exists": exists,
 		})
 	}
@@ -189,6 +180,12 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		if rerr := os.Rename(srcStore, DBPath); rerr != nil {
 			failJSON(w, "台账归位失败，旧台账在回收站里", 1)
 			return
+		}
+		// 内存里的台账必须跟着换成盘上那一份。
+		// 不换的话，下一条操作日志一写（logOp 里会取新 ID 并落盘），
+		// 就把刚恢复的台账整份覆盖回恢复前的样子——文件回了、账没回，等于白恢复。
+		if ndb := loadStore(); ndb != nil {
+			db = ndb
 		}
 	}
 

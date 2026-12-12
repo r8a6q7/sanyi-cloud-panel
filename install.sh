@@ -178,7 +178,7 @@ if ! has_go_ok; then
     ok "地址：$u"
     if curl -fL --retry 2 --connect-timeout 20 -o /tmp/go-toolchain.tar.gz "$u"; then GOT=1; break; fi
   done
-  [ -n "$GOT" ] || { err "Go 工具链下载失败，请手动安装 Go 1.22+ 后重试：https://go.dev/dl"; exit 1; }
+  [ -n "$GOT" ] || { err "Go 工具链下载失败，请手动安装 Go 1.23+ 后重试：https://go.dev/dl"; exit 1; }
   rm -rf /usr/local/go
   tar -C /usr/local -xzf /tmp/go-toolchain.tar.gz || { err "Go 解压失败"; exit 1; }
   rm -f /tmp/go-toolchain.tar.gz
@@ -195,7 +195,7 @@ ok "Go 版本满足要求：$(go version | awk '{print $3}')"
 ok "编译面板…"
 TMP_BIN="$SRC/sanyi-panel"
 if ! go build -o "$TMP_BIN" .; then
-  err "编译失败，请确认 Go 版本 ≥ 1.22"
+  err "编译失败，请确认 Go 版本 ≥ 1.23"
   exit 1
 fi
 ok "编译完成"

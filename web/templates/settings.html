@@ -2,18 +2,27 @@
 {{define "crumb"}}改密码、改面板名字、看谁登录过{{end}}
 
 {{define "content"}}
+{{if .IsAdmin}}
 <div id="force-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c">
   <b>先把密码改掉，否则别的地方用不了。</b>
   现在这个密码是安装时随机生成的初始密码，只能用来进这一页。
   改完密码，其他页面才会放开。
 </div>
+{{end}}
+{{if .IsAdmin}}
 <div class="hint-box">
   <b>这一页管你账号的事。</b> 刚装好面板，<b>第一件事就是在这里把密码改成你自己的</b>，不然谁拿到地址都能进来。
   下面的「操作日志」能看谁登录过，出现陌生账号要留神。
 </div>
+{{else}}
+<div class="hint-box">
+  <b>这一页只能改你自己的密码。</b> 面板名、HTTPS、操作日志这些是管理员的事，你看不到也改不了。
+</div>
+{{end}}
 <div class="grid grid-settings">
   <!-- 左侧 -->
   <div style="display:flex;flex-direction:column;gap:16px">
+    {{if .IsAdmin}}
     <div class="card">
       <div class="card-head"><h3>面板叫啥名</h3></div>
       <div class="card-body">
@@ -24,6 +33,7 @@
         </div>
       </div>
     </div>
+    {{end}}
 
     <div class="card">
       <div class="card-head"><h3>我这里有多少东西</h3></div>
@@ -31,7 +41,9 @@
         <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
         <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
         <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
+        {{if .IsAdmin}}
         <div class="mini-cell"><span>数据库数量</span><span id="stat-db">--</span></div>
+        {{end}}
       </div>
     </div>
   </div>
@@ -47,9 +59,100 @@
         <button class="btn btn-primary" onclick="changePwd()">修改密码</button>
       </div>
     </div>
+
+    {{if .IsAdmin}}
+    <div class="card">
+      <div class="card-head">
+        <h3>多人使用（高级）</h3>
+        <span class="sub" id="mu-badge">默认关闭</span>
+      </div>
+      <div class="card-body">
+        <details>
+          <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
+          <div style="margin-top:14px">
+            <div class="hint-box">
+              默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
+              <br><br>
+              <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
+              <b>站点管理员</b>：只能管你分给他的那几个网站。数据库、文件、防火墙、定时任务这些他一概看不见，也进不去。
+              <br><br>
+              为什么要分这两种：能自定义角色听着自由，实际最容易配出一个"看着没权限、其实能绕过去"的洞。两种固定身份足够覆盖"自己加帮手"和"给客户开个号"。
+              <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
+            </div>
+            <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
+              <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
+                <input type="checkbox" id="mu-switch" onchange="toggleMultiUser(this.checked)">
+                启用多人使用（关掉＝所有非管理员账号立刻登不上）
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>用户名</th><th>身份</th><th>状态</th><th>名下网站</th><th>操作</th></tr></thead>
+                <tbody id="user-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
+              </table>
+            </div>
+            <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+              给站点管理员分配网站：去「我的网站」，新建站点时选归属人；已经建好的站，点「改」把归属改给他。
+            </p>
+          </div>
+        </details>
+      </div>
+    </div>
+    {{end}}
+
+    {{if .IsAdmin}}
+    <div class="card">
+      <div class="card-head">
+        <h3>面板 HTTPS</h3>
+        <span class="sub" id="https-badge">检查中…</span>
+      </div>
+      <div class="card-body">
+        <div class="hint-box" id="https-why">
+          面板现在走的是明文 HTTP，<b>登录密码和登录状态在网络上全是裸的</b>。开了 HTTPS 才算加密。
+          这一项靠系统 nginx 当入口，所以先把「应用商店」里的 Nginx 装上。
+        </div>
+        <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
+
+        <!-- 已开启 -->
+        <div id="https-on" style="display:none">
+          <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
+          <div class="mini-cell"><span>证书方式</span><span id="https-mode-text">--</span></div>
+          <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
+          <div class="mini-cell"><span>监听地址</span><span id="https-listen">--</span></div>
+          <p class="sub" style="margin:12px 0">关掉之后面板回到明文 HTTP，密码又会在网络上裸跑。真要关再点。</p>
+          <button class="btn" onclick="disableHTTPS()">关闭 HTTPS</button>
+        </div>
+
+        <!-- 未开启 -->
+        <div id="https-off">
+          <div class="field">
+            <label>面板域名</label>
+            <input id="https-domain" placeholder="panel.你的域名.com">
+            <div class="sub" style="margin-top:4px">这个域名的解析要提前指到这台服务器，否则证书签不下来。</div>
+          </div>
+          <div class="field">
+            <label>证书方式</label>
+            <select id="https-mode">
+              <option value="acme">自动签（有域名，推荐，免费）</option>
+              <option value="self">自签证书（手里只有 IP 时用）</option>
+            </select>
+          </div>
+          <div class="field" id="https-email-wrap">
+            <label>邮箱（可不填）</label>
+            <input id="https-email" placeholder="证书快过期时用来提醒">
+          </div>
+          <p class="sub" style="margin:10px 0">点下去会：配 nginx 反代 → 签证书 → 自检 → 面板退到只听本机。中途任何一步失败都会自动退回 HTTP，不会把你关在门外。</p>
+          <button class="btn btn-primary" onclick="enableHTTPS()">开启 HTTPS</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
+{{end}}
+
+{{if .IsAdmin}}
 <div class="card" style="margin-top:16px">
   <div class="card-head">
     <h3>操作日志</h3>
@@ -67,6 +170,7 @@
   </div>
 </div>
 {{end}}
+{{end}}
 
 {{define "scripts"}}
 <script>
@@ -82,14 +186,235 @@ let logType = "operation";
   if (el) setTimeout(() => el.focus(), 200);
 })();
 
+const IS_ADMIN = {{if .IsAdmin}}true{{else}}false{{end}};
+
 async function loadSettings() {
   const d = await Sanyi.api("/api/settings");
   document.getElementById("set-name").value = d.panel_name;
   document.getElementById("stat-login").textContent = d.login_count;
   document.getElementById("stat-op").textContent = d.operation_count;
   document.getElementById("stat-site").textContent = d.site_count;
-  document.getElementById("stat-db").textContent = d.db_count;
-  loadLogs("operation");
+  const dbEl = document.getElementById("stat-db");
+  if (dbEl) dbEl.textContent = d.db_count;
+  if (IS_ADMIN) {
+    loadLogs("operation");
+    loadHTTPS();
+    loadUsers();
+  }
+}
+
+// ---------- 多人使用 ----------
+async function loadUsers() {
+  const box = document.getElementById("user-rows");
+  if (!box) return; // 站点管理员没有这块，直接跳过
+  let d;
+  try {
+    d = await Sanyi.api("/api/users");
+  } catch (e) {
+    box.innerHTML = `<tr><td colspan="5" style="color:var(--text-2)">读取账号失败：${Sanyi.esc(e.message)}</td></tr>`;
+    return;
+  }
+  window.__users = d.users || [];
+  const sw = document.getElementById("mu-switch");
+  if (sw) sw.checked = !!d.enabled;
+  const badge = document.getElementById("mu-badge");
+  if (badge) badge.textContent = d.enabled ? d.users.length + " 个账号" : "默认关闭";
+
+  box.innerHTML = d.users.map((u) => {
+    const role = u.role === "admin" ? "管理员" : "站点管理员";
+    const st = u.status === 1
+      ? '<span style="color:#16a34a">启用中</span>'
+      : '<span style="color:#b91c1c">已停用</span>';
+    const self = u.is_self ? ' <span style="color:var(--text-2);font-size:12px">（你）</span>' : "";
+    return `<tr>
+      <td><b>${Sanyi.esc(u.username)}</b>${self}</td>
+      <td>${role}</td>
+      <td>${st}</td>
+      <td>${u.site_count}</td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-sm" onclick="editUser(${u.id})">改</button>
+        ${u.is_self ? "" : `<button class="btn btn-sm btn-danger" onclick="delUser(${u.id}, '${Sanyi.escAttr(u.username)}')">删</button>`}
+      </td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="5"><div class="empty"><p>还没有别的账号</p></div></td></tr>`;
+}
+
+async function toggleMultiUser(on) {
+  try {
+    await Sanyi.api("/api/settings/multi_user", "POST", { enabled: on ? "1" : "0" });
+    Sanyi.toast(on ? "已启用，之前的账号现在能登录了" : "已停用，非管理员账号立刻登不上，数据都还在");
+    loadUsers();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadUsers();
+  }
+}
+
+function addUser() {
+  Sanyi.formDialog({
+    title: "加一个账号",
+    submitText: "加好了",
+    fields: [
+      { name: "username", label: "用户名", placeholder: "字母数字下划线，3-32 位" },
+      { name: "password", label: "初始密码", type: "password", placeholder: "至少 8 位", hint: "给对方之后让他自己登进来改掉" },
+      { name: "role", label: "身份", type: "select", value: "site", options: [
+        { value: "site", label: "站点管理员（只能管分给他的网站）" },
+        { value: "admin", label: "管理员（全部权限）" },
+      ]},
+    ],
+    onSubmit: async (v) => {
+      try {
+        await Sanyi.api("/api/users", "POST", v);
+        Sanyi.toast("账号加好了");
+        loadUsers();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+function editUser(id) {
+  const u = (window.__users || []).find((x) => x.id === id);
+  if (!u) return;
+  Sanyi.formDialog({
+    title: "改账号：" + u.username,
+    submitText: "保存",
+    fields: [
+      { name: "role", label: "身份", type: "select", value: u.role, options: [
+        { value: "site", label: "站点管理员（只能管分给他的网站）" },
+        { value: "admin", label: "管理员（全部权限）" },
+      ]},
+      { name: "status", label: "状态", type: "select", value: String(u.status), options: [
+        { value: "1", label: "启用" },
+        { value: "0", label: "停用（立刻踢下线，数据保留）" },
+      ]},
+      { name: "password", label: "重设密码", type: "password", placeholder: "留空就不改", hint: "改了之后对方当前登录会失效，要用新密码重新登" },
+    ],
+    onSubmit: async (v) => {
+      const body = { role: v.role, status: v.status };
+      if (v.password) body.password = v.password;
+      try {
+        await Sanyi.api("/api/users/" + id, "PUT", body);
+        Sanyi.toast("已保存");
+        loadUsers();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+async function delUser(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉账号 " + name + "？",
+    message: "删了之后这个号就登不进来了。<br><b>他名下的网站不会被删</b>，只是改回「未分配」，之后你可以分给别人。<br>如果只是想临时不让他用，用「停用」更稳妥。",
+    okText: "确认删除",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/users/" + id, "DELETE");
+    Sanyi.toast("已删除");
+    loadUsers();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 面板 HTTPS ----------
+async function loadHTTPS() {
+  if (!IS_ADMIN) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/settings/https");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  const badge = document.getElementById("https-badge");
+  const onBox = document.getElementById("https-on");
+  const offBox = document.getElementById("https-off");
+  const errBox = document.getElementById("https-error-box");
+  const why = document.getElementById("https-why");
+
+  if (d.error) {
+    errBox.style.display = "";
+    errBox.innerHTML = "<b>上次出过问题：</b>" + Sanyi.esc(d.error);
+  } else {
+    errBox.style.display = "none";
+  }
+
+  if (d.enabled) {
+    badge.textContent = "已开启";
+    why.style.display = "none";
+    onBox.style.display = "";
+    offBox.style.display = "none";
+    document.getElementById("https-url").textContent = "https://" + d.domain;
+    document.getElementById("https-mode-text").textContent = d.mode === "self" ? "自签证书" : "自动签发";
+    document.getElementById("https-listen").textContent = d.listen_host || "0.0.0.0";
+    const exp = d.cert && d.cert.valid_to ? d.cert.valid_to : "还没读到";
+    document.getElementById("https-exp").textContent = exp;
+  } else {
+    badge.textContent = d.nginx_ready ? "未开启" : "未开启（缺 Nginx）";
+    why.style.display = "";
+    onBox.style.display = "none";
+    offBox.style.display = "";
+    if (d.domain) document.getElementById("https-domain").value = d.domain;
+    if (d.mode === "self") document.getElementById("https-mode").value = "self";
+  }
+}
+
+document.getElementById("https-mode").addEventListener("change", function () {
+  // 自签不需要邮箱，收起来省得干扰
+  document.getElementById("https-email-wrap").style.display = this.value === "self" ? "none" : "";
+});
+
+async function enableHTTPS() {
+  const domain = document.getElementById("https-domain").value.trim();
+  const mode = document.getElementById("https-mode").value;
+  const email = document.getElementById("https-email").value.trim();
+  if (!domain) return Sanyi.toast("先填面板要用的域名，或者服务器 IP", "error");
+
+  const tip = mode === "self"
+    ? `会用自签证书给「${Sanyi.esc(domain)}」配上 HTTPS。浏览器会提示证书不受信任，点继续访问即可，流量是加密的。开完面板会重启，必须改成 https 访问。确定吗？`
+    : `会给「${Sanyi.esc(domain)}」自动申请免费证书。要求：这个域名已解析到本机，且 80 端口能通。开完面板会重启，必须改成 https 访问。确定吗？`;
+  const yes = await Sanyi.confirmDialog({ title: "开启面板 HTTPS", message: tip, danger: false, okText: "开启" });
+  if (!yes) return;
+
+  try {
+    const r = await Sanyi.api("/api/settings/https/enable", "POST", { domain, mode, email });
+    Sanyi.toast((r && r.message) || "已切到 HTTPS，正在重启，马上用 https 访问", "success");
+    setTimeout(() => {
+      const url = r && r.url ? r.url : "https://" + domain;
+      location.href = url;
+    }, 6000);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadHTTPS();
+  }
+}
+
+async function disableHTTPS() {
+  const yes = await Sanyi.confirmDialog({
+    title: "关闭面板 HTTPS",
+    message: "关掉之后面板会退回明文 HTTP，登录密码又会在网络上裸跑，任何能连到这台机器的人都能嗅探。真要关吗？",
+    danger: true,
+    okText: "仍然关闭",
+  });
+  if (!yes) return;
+  try {
+    const r = await Sanyi.api("/api/settings/https/disable", "POST", {});
+    Sanyi.toast((r && r.message) || "已关闭，正在重启", "success");
+    setTimeout(() => {
+      const url = r && r.url ? r.url : "/";
+      if (url.startsWith("http")) location.href = url; else location.reload();
+    }, 6000);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadHTTPS();
+  }
 }
 
 async function savePanel() {
@@ -114,6 +439,7 @@ async function changePwd() {
 }
 
 async function loadLogs(type) {
+  if (!IS_ADMIN) return;
   logType = type;
   const rows = await Sanyi.api(`/api/settings/logs?type=${type}`);
   const tbody = document.getElementById("log-body");

@@ -43,6 +43,7 @@
           <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">改绑站</button>
               <button class="btn btn-sm" onclick="passDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">改密码</button>
               <button class="btn btn-sm btn-danger" onclick="delDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
             </div>
@@ -59,11 +60,18 @@
 
 {{define "scripts"}}
 <script>
-function newDb() {
+async function newDb() {
+  // 先拿站点列表，让用户能顺手把库绑到站上——不绑的话，备份那个站不会带上这个库
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const siteOpts = [{ value: "", label: "不绑网站（独立库）" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain}）` })));
+
   Sanyi.formDialog({
     title: "新建数据库",
     fields: [
       { name: "name", label: "数据库名", placeholder: "例如 myshop", hint: "3-32 位，小写字母开头，只能含小写字母、数字、下划线" },
+      { name: "site_name", label: "给哪个网站用", type: "select", options: siteOpts, hint: "绑上之后，备份这个网站会把这个库一起带走" },
       { name: "account", label: "登录账号（留空则跟库名一样）", placeholder: "默认与库名相同", advanced: true },
       { name: "password", label: "登录密码（留空自动生成 24 位强密码）", type: "password", advanced: true },
       { name: "remark", label: "备注（给自己看的）", advanced: true },
@@ -73,6 +81,27 @@ function newDb() {
       try {
         await Sanyi.api("/api/databases", "POST", data);
         Sanyi.toast("数据库已建好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function bindDb(id, name, curSite) {
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const opts = [{ value: "", label: "不绑网站（独立库）" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain}）` })));
+  Sanyi.formDialog({
+    title: `「${name}」绑到哪个网站`,
+    fields: [
+      { name: "site_name", label: "给哪个网站用", type: "select", value: curSite || "", options: opts,
+        hint: "绑上之后，备份这个网站会把这个库一起带走；不绑就是独立库，要单独勾" },
+    ],
+    onSubmit: async (data) => {
+      try {
+        await Sanyi.api(`/api/databases/${id}`, "PUT", { site_name: data.site_name });
+        Sanyi.toast("已更新");
         location.reload();
       } catch (e) { Sanyi.toast(e.message, "error"); }
     },

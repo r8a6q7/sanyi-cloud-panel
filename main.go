@@ -27,6 +27,15 @@ func main() {
 	resetPw := flag.Bool("reset-password", false, "把管理员密码重置为默认密码后退出（忘了密码时用）")
 	flag.Parse()
 
+	// 命令行显式给了 --host 的优先级最高，专门用来救急：
+	// 万一哪天 HTTPS 配坏了连不上，加 --host 0.0.0.0 就能从 IP 直连进来。
+	explicitHost := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "host" {
+			explicitHost = true
+		}
+	})
+
 	if *port > 0 {
 		Port = *port
 	}
@@ -35,6 +44,12 @@ func main() {
 	}
 
 	db = loadStore()
+
+	// 开过面板 HTTPS 之后面板只监听回环，公网只能从 nginx 的 443 进来，
+	// 避免有人绕过 HTTPS 直连 8888 把密码裸传出去。
+	if v := panelListenSetting(explicitHost); v != "" {
+		Host = v
+	}
 	// 清掉回收站里过期的东西
 	purgeExpiredTrash()
 
@@ -60,6 +75,10 @@ func main() {
 		fmt.Println("提示：如果面板服务正在运行，它内存里还是旧数据，请先重启服务（systemctl restart sanyi-panel）再用新密码登录")
 		return
 	}
+	// 上次切 HTTPS 如果没站稳（nginx 没起来、配置被删），这里会自动退回 HTTP，
+	// 免得用户被永久锁在门外。
+	panelHTTPSBootCheck()
+
 	log.Printf("三亿控云 Go 版 v%s 启动，监听 %s:%d（演示模式=%v，数据目录=%s）",
 		PanelVersion, Host, Port, DemoMode, DataDir)
 
@@ -97,6 +116,10 @@ func main() {
 			log.Printf("优雅退出超时: %v", err)
 		}
 	}()
+
+	// 服务起来之后再验一次完整链路（nginx → 面板），过了才算 HTTPS 真的可用。
+	// 这一步必须在开始监听之后，否则验的是"监听之前的面板"，必然不通。
+	startPanelHTTPSVerify()
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("服务启动失败: %v", err)

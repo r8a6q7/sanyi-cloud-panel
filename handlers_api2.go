@@ -545,7 +545,25 @@ func apiFirewallDelete(w http.ResponseWriter, r *http.Request) {
 
 // ---------- SSL ----------
 func apiSSLList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, db.Certs, "ok")
+	okJSON(w, visibleCerts(r), "ok")
+}
+
+// certBelongsTo 判断某个域名是不是当前用户能管的（管理员一律能管）。
+func certBelongsTo(r *http.Request, domain string) bool {
+	u := currentUser(r)
+	if u == nil {
+		return false
+	}
+	if u.Role == RoleAdmin {
+		return true
+	}
+	d := strings.ToLower(domain)
+	for _, s := range db.Sites {
+		if s.OwnerID == u.ID && strings.ToLower(s.Domain) == d {
+			return true
+		}
+	}
+	return false
 }
 
 func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
@@ -608,6 +626,10 @@ func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 	}
 	if domain == "" {
 		failJSON(w, "证书不存在", 1)
+		return
+	}
+	if !certBelongsTo(r, domain) {
+		failJSON(w, "这个证书对应的域名不属于你", 1)
 		return
 	}
 	force := r.URL.Query().Get("force") == "1"
@@ -707,14 +729,36 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 // ---------- 设置 ----------
 func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 	s := sessionOf(r)
+	u := currentUser(r)
+	role := ""
+	if u != nil {
+		role = u.Role
+	}
+	// 概况数字按身份给：站点管理员看到的是「他自己」的记录条数，
+	// 不是全站数字。给他全站数字既没用，也等于告诉他别人折腾了多少。
+	loginCount, opCount, dbCount := len(db.Logins), len(db.Ops), len(db.Dbs)
+	if u != nil && u.Role != RoleAdmin {
+		loginCount, opCount, dbCount = 0, 0, 0
+		for _, l := range db.Logins {
+			if l.Username == s.Username {
+				loginCount++
+			}
+		}
+		for _, o := range db.Ops {
+			if o.Username == s.Username {
+				opCount++
+			}
+		}
+	}
 	okJSON(w, map[string]any{
 		"panel_name":      db.getSetting("panel_name"),
 		"panel_version":   db.getSetting("panel_version"),
 		"username":        s.Username,
-		"login_count":     len(db.Logins),
-		"operation_count": len(db.Ops),
-		"site_count":      len(db.Sites),
-		"db_count":        len(db.Dbs),
+		"role":            role,
+		"login_count":     loginCount,
+		"operation_count": opCount,
+		"site_count":      len(visibleSites(r)),
+		"db_count":        dbCount,
 	}, "ok")
 }
 
@@ -749,9 +793,12 @@ func apiSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	u.Password = hashPassword(newPw)
 	u.SessToken = randomToken() // 轮换会话令牌：使所有旧会话立即失效
 	db.save()
-	db.setSetting("default_password_in_use", "0")
-	// 初始密码已经作废，把记录它明文的文件删掉，别在机器上留个没人再看的密码。
-	_ = os.Remove(filepath.Join(DataDir, "initial_password.txt"))
+	if u.Role == RoleAdmin {
+		// 只有管理员改密才算"初始密码已作废"。站点管理员改自己的密码，
+		// 不该把管理员的强制改密状态一起抹掉。
+		db.setSetting("default_password_in_use", "0")
+		_ = os.Remove(filepath.Join(DataDir, "initial_password.txt"))
+	}
 	db.logOp(s.Username, "修改密码", "")
 	okJSON(w, nil, "密码修改成功，请重新登录")
 }

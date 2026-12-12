@@ -164,10 +164,17 @@ func pageBase(r *http.Request, active string) PageData {
 			avatar = strings.ToUpper(username[:1])
 		}
 	}
+	isAdmin := false
+	roleName := "站点管理员"
+	if u := currentUser(r); u != nil && u.Role == RoleAdmin {
+		isAdmin = true
+		roleName = "管理员"
+	}
 	return PageData{Active: active, CurrentUsername: username, Avatar: avatar,
+		IsAdmin: isAdmin, RoleName: roleName,
 		DefaultPassInUse: db.getSetting("default_password_in_use") != "0",
-		SiteCount:        len(db.Sites),
-		CertCount:        len(db.Certs),
+		SiteCount:        len(visibleSites(r)),
+		CertCount:        len(visibleCerts(r)),
 	}
 }
 
@@ -178,8 +185,11 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 // 已迁入真实模板的页面
 func handleSites(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "sites")
-	pd.Sites = db.Sites
-	pd.Databases = db.Dbs
+	pd.Sites = visibleSites(r)
+	// 数据库台账里有库账号和密码，站点管理员不需要，一点都别往下发
+	if pd.IsAdmin {
+		pd.Databases = db.Dbs
+	}
 	renderPage(w, "sites", pd)
 }
 
@@ -241,9 +251,9 @@ func handleFirewall(w http.ResponseWriter, r *http.Request) {
 
 func handleSSL(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "ssl")
-	pd.Certs = db.Certs
+	pd.Certs = visibleCerts(r)
 	valid, expired := 0, 0
-	for _, c := range db.Certs {
+	for _, c := range pd.Certs {
 		switch c.Status {
 		case "valid":
 			valid++

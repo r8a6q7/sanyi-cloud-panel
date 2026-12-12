@@ -138,9 +138,21 @@ func readSession(r *http.Request) *Session {
 	}
 	// 会话版本校验：改密后旧令牌失效；用户已删除/禁用则拒绝
 	if db != nil {
-		if u := db.userByID(s.UID); u == nil || u.Status != 1 {
+		u := db.userByID(s.UID)
+		if u == nil || u.Status != 1 {
 			return nil
-		} else if s.Token != "" && u.SessToken != "" && s.Token != u.SessToken {
+		}
+		if s.Token != "" && u.SessToken != "" && s.Token != u.SessToken {
+			return nil
+		}
+		// 身份以台账为准，绝不能信 Cookie 里存的那份：
+		// 否则把人从管理员降成站点管理员，他手里那张旧 Cookie 还能继续当管理员用满 12 小时。
+		s.Role = u.Role
+		s.Username = u.Username
+
+		// 多用户模块被停用时，所有非管理员账号当场失效（数据保留，重新启用就回来了）。
+		// 注意：这里管的是"谁能登录"，不是"要不要检查权限"——权限闸门永远都在。
+		if u.Role != RoleAdmin && db.getSetting("multi_user_enabled") != "1" {
 			return nil
 		}
 	}

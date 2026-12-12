@@ -601,3 +601,24 @@ table.table { width: 100%; border-collapse: collapse; }
 @media (max-width: 720px) {
   .sidebar-maker { padding: 0 16px 8px; font-size: 10.5px; }
 }
+
+/* ============ 备份范围选择 ============ */
+/* 三组勾选：一行一条，点整行都能勾上，手机上不至于点不中那个小方框 */
+.bkp-grp { margin-bottom: 14px; }
+.bkp-grp-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 2px 6px; color: var(--text-2); font-size: 13px;
+}
+.bkp-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); margin-bottom: 6px;
+  transition: background .12s ease, border-color .12s ease;
+}
+.bkp-row:hover { background: var(--bg-2); }
+.bkp-row input { margin-top: 3px; flex: 0 0 auto; }
+.bkp-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bkp-row b { font-weight: 600; font-size: 13.5px; }
+.bkp-sub { color: var(--text-3); font-size: 12px; line-height: 1.5; word-break: break-all; }
+.bkp-row input:disabled + span { opacity: .45; }
+.bkp-empty { color: var(--text-3); font-size: 12.5px; padding: 6px 10px; }

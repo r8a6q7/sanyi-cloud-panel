@@ -19,6 +19,21 @@ func okJSON(w http.ResponseWriter, data any, msg string) {
 	writeJSON(w, map[string]any{"code": 0, "msg": msg, "data": data})
 }
 
+// forbiddenJSON 权限不足。必须带上 403 状态码：
+// 光在 body 里写 code=1 而 HTTP 返回 200，等于告诉所有调用方"成功了"，
+// 哪天有个不看 body 的脚本或第三方客户端接上来，就把无权当有权用了。
+func forbiddenJSON(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": 1, "msg": msg})
+}
+
+func unauthorizedJSON(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": msg})
+}
+
 func failJSON(w http.ResponseWriter, msg string, code int) {
 	writeJSON(w, map[string]any{"code": code, "msg": msg})
 }
@@ -37,6 +52,10 @@ type PageData struct {
 	PanelVersion    string
 	CurrentUsername string
 	Avatar          string
+	// IsAdmin 决定侧边栏显示哪些菜单；RoleName 是给人看的身份称呼。
+	// 注意：这只管"看得见什么"，真正的拦截在后端闸门，藏菜单不等于有权限。
+	IsAdmin  bool
+	RoleName string
 	// 各页面扩展字段
 	Sites     []Site
 	Databases []Database
@@ -102,6 +121,16 @@ func funcs() template.FuncMap {
 			return 0
 		},
 		// hasWP 判断站点是否已经装过 WordPress（存在以该站点名关联的数据库）。
+		// 站点归属人显示成名字；0 表示还没分配给谁
+		"userName": func(id int) string {
+			if id == 0 {
+				return "未分配"
+			}
+			if u := db.userByID(id); u != nil {
+				return u.Username
+			}
+			return "已删除的账号"
+		},
 		"hasWP": func(dbs []Database, siteName string) bool {
 			for _, d := range dbs {
 				if d.SiteName == siteName {
@@ -218,6 +247,14 @@ func sessionOf(r *http.Request) *Session {
 // 统一用读写锁包住整个 mux：GET/HEAD 走读锁（可并发），写请求串行。
 func storeGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 健康检查不碰台账，必须绕开全局锁，两个原因：
+		// 1) 面板开启 HTTPS 时的自检就是打到 /healthz，如果不豁免，
+		//    自检会卡在它自己持有的写锁上，非死即超时；
+		// 2) 外部监控探活也不该被面板的长写操作（建站、备份）连带卡死。
+		if r.URL.Path == "/healthz" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 「立即执行计划任务」会跑一条可能很久的命令，自己在 handler 内精细加锁，
 		// 不能整段占住全局写锁，否则整个面板在这段时间里全部卡住。
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/cron/") &&
@@ -275,103 +312,117 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /logout", handleLogout)
 	mux.HandleFunc("GET /dashboard", pageAuth(handleDashboard))
 	mux.HandleFunc("GET /sites", pageAuth(handleSites))
-	mux.HandleFunc("GET /databases", pageAuth(handleDatabases))
-	mux.HandleFunc("GET /files", pageAuth(handleFiles))
-	mux.HandleFunc("GET /trash", pageAuth(handleTrash))
-	mux.HandleFunc("GET /backup", pageAuth(handleBackup))
-	mux.HandleFunc("GET /cron", pageAuth(handleCron))
-	mux.HandleFunc("GET /firewall", pageAuth(handleFirewall))
+	mux.HandleFunc("GET /databases", pageAuthAdmin(handleDatabases))
+	mux.HandleFunc("GET /files", pageAuthAdmin(handleFiles))
+	mux.HandleFunc("GET /trash", pageAuthAdmin(handleTrash))
+	mux.HandleFunc("GET /backup", pageAuthAdmin(handleBackup))
+	mux.HandleFunc("GET /cron", pageAuthAdmin(handleCron))
+	mux.HandleFunc("GET /firewall", pageAuthAdmin(handleFirewall))
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
-	mux.HandleFunc("GET /docker", pageAuth(handleDocker))
-	mux.HandleFunc("GET /apps", pageAuth(handleApps))
+	mux.HandleFunc("GET /docker", pageAuthAdmin(handleDocker))
+	mux.HandleFunc("GET /apps", pageAuthAdmin(handleApps))
 	mux.HandleFunc("GET /settings", pageAuth(handleSettings))
 
 	// API - 系统
 	mux.HandleFunc("GET /healthz", handleHealthz)
-	mux.HandleFunc("GET /api/selfcheck", apiAuth(apiSelfCheck))
-	mux.HandleFunc("GET /api/system/overview", apiAuth(apiSystemOverview))
-	mux.HandleFunc("GET /api/system/monitor", apiAuth(apiSystemMonitor))
-	mux.HandleFunc("GET /api/system/processes", apiAuth(apiSystemProcesses))
+	mux.HandleFunc("GET /api/selfcheck", apiAuth(adminOnly(apiSelfCheck)))
+	mux.HandleFunc("GET /api/system/overview", apiAuth(anyRole(apiSystemOverview)))
+	mux.HandleFunc("GET /api/system/monitor", apiAuth(anyRole(apiSystemMonitor)))
+	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))
 
 	// API - 网站
-	mux.HandleFunc("GET /api/sites", apiAuth(apiSitesList))
-	mux.HandleFunc("POST /api/sites", apiAuth(apiSitesAdd))
-	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(apiSitesDelete))
-	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(apiSitesUpdate))
-	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(apiSitesToggle))
-	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(apiWordPressDeploy))
+	mux.HandleFunc("GET /api/sites", apiAuth(anyRole(apiSitesList)))
+	mux.HandleFunc("POST /api/sites", apiAuth(adminOnly(apiSitesAdd)))
+	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))
+	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
+	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
+	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
 
 	// API - 数据库
-	mux.HandleFunc("GET /api/databases", apiAuth(apiDatabasesList))
-	mux.HandleFunc("POST /api/databases", apiAuth(apiDatabasesCreate))
-	mux.HandleFunc("DELETE /api/databases/{id}", apiAuth(apiDatabasesDelete))
-	mux.HandleFunc("POST /api/databases/{id}/password", apiAuth(apiDatabasesPassword))
+	mux.HandleFunc("GET /api/databases", apiAuth(adminOnly(apiDatabasesList)))
+	mux.HandleFunc("POST /api/databases", apiAuth(adminOnly(apiDatabasesCreate)))
+	mux.HandleFunc("PUT /api/databases/{id}", apiAuth(adminOnly(apiDatabasesUpdate)))
+	mux.HandleFunc("DELETE /api/databases/{id}", apiAuth(adminOnly(apiDatabasesDelete)))
+	mux.HandleFunc("POST /api/databases/{id}/password", apiAuth(adminOnly(apiDatabasesPassword)))
 
 	// API - 文件
-	mux.HandleFunc("GET /api/files", apiAuth(apiFilesList))
-	mux.HandleFunc("GET /api/files/read", apiAuth(apiFilesRead))
-	mux.HandleFunc("POST /api/files/write", apiAuth(apiFilesWrite))
-	mux.HandleFunc("POST /api/files/mkdir", apiAuth(apiFilesMkdir))
-	mux.HandleFunc("POST /api/files/mkfile", apiAuth(apiFilesMkfile))
-	mux.HandleFunc("POST /api/files/delete", apiAuth(apiFilesDelete))
-	mux.HandleFunc("POST /api/files/rename", apiAuth(apiFilesRename))
-	mux.HandleFunc("POST /api/files/upload", apiAuth(apiFilesUpload))
-	mux.HandleFunc("GET /api/files/download", apiAuth(apiFilesDownload))
+	mux.HandleFunc("GET /api/files", apiAuth(adminOnly(apiFilesList)))
+	mux.HandleFunc("GET /api/files/read", apiAuth(adminOnly(apiFilesRead)))
+	mux.HandleFunc("POST /api/files/write", apiAuth(adminOnly(apiFilesWrite)))
+	mux.HandleFunc("POST /api/files/mkdir", apiAuth(adminOnly(apiFilesMkdir)))
+	mux.HandleFunc("POST /api/files/mkfile", apiAuth(adminOnly(apiFilesMkfile)))
+	mux.HandleFunc("POST /api/files/delete", apiAuth(adminOnly(apiFilesDelete)))
+	mux.HandleFunc("POST /api/files/rename", apiAuth(adminOnly(apiFilesRename)))
+	mux.HandleFunc("POST /api/files/upload", apiAuth(adminOnly(apiFilesUpload)))
+	mux.HandleFunc("GET /api/files/download", apiAuth(adminOnly(apiFilesDownload)))
 
 	// API - 回收站
-	mux.HandleFunc("GET /api/trash", apiAuth(apiTrashList))
-	mux.HandleFunc("POST /api/trash/empty", apiAuth(apiTrashEmpty))
-	mux.HandleFunc("POST /api/trash/{id}/restore", apiAuth(apiTrashRestore))
-	mux.HandleFunc("POST /api/trash/{id}/purge", apiAuth(apiTrashPurge))
+	mux.HandleFunc("GET /api/trash", apiAuth(adminOnly(apiTrashList)))
+	mux.HandleFunc("POST /api/trash/empty", apiAuth(adminOnly(apiTrashEmpty)))
+	mux.HandleFunc("POST /api/trash/{id}/restore", apiAuth(adminOnly(apiTrashRestore)))
+	mux.HandleFunc("POST /api/trash/{id}/purge", apiAuth(adminOnly(apiTrashPurge)))
 
 	// API - 文件备份
-	mux.HandleFunc("GET /api/backups", apiAuth(apiBackupList))
-	mux.HandleFunc("POST /api/backups", apiAuth(apiBackupCreate))
-	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(apiBackupDownload))
-	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(apiBackupRestore))
-	mux.HandleFunc("DELETE /api/backups/{id}", apiAuth(apiBackupDelete))
+	mux.HandleFunc("GET /api/backups", apiAuth(adminOnly(apiBackupList)))
+	mux.HandleFunc("POST /api/backups", apiAuth(adminOnly(apiBackupCreate)))
+	mux.HandleFunc("GET /api/backup/options", apiAuth(adminOnly(apiBackupOptions)))
+	mux.HandleFunc("POST /api/backups/import/upload", apiAuth(adminOnly(apiBackupImportUpload)))
+	mux.HandleFunc("POST /api/backups/import/run", apiAuth(adminOnly(apiBackupImportRun)))
+	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(adminOnly(apiBackupDownload)))
+	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(adminOnly(apiBackupRestore)))
+	mux.HandleFunc("DELETE /api/backups/{id}", apiAuth(adminOnly(apiBackupDelete)))
 
 	// API - 诊断包
-	mux.HandleFunc("GET /api/diagnose", apiAuth(apiDiagnoseList))
-	mux.HandleFunc("POST /api/diagnose", apiAuth(apiDiagnoseCreate))
-	mux.HandleFunc("GET /api/diagnose/download/{id}", apiAuth(apiDiagnoseDownload))
-	mux.HandleFunc("DELETE /api/diagnose/{id}", apiAuth(apiDiagnoseDelete))
+	mux.HandleFunc("GET /api/diagnose", apiAuth(adminOnly(apiDiagnoseList)))
+	mux.HandleFunc("POST /api/diagnose", apiAuth(adminOnly(apiDiagnoseCreate)))
+	mux.HandleFunc("GET /api/diagnose/download/{id}", apiAuth(adminOnly(apiDiagnoseDownload)))
+	mux.HandleFunc("DELETE /api/diagnose/{id}", apiAuth(adminOnly(apiDiagnoseDelete)))
 
 	// API - 计划任务
-	mux.HandleFunc("GET /api/cron", apiAuth(apiCronList))
-	mux.HandleFunc("POST /api/cron", apiAuth(apiCronAdd))
-	mux.HandleFunc("DELETE /api/cron/{id}", apiAuth(apiCronDelete))
-	mux.HandleFunc("POST /api/cron/{id}/toggle", apiAuth(apiCronToggle))
-	mux.HandleFunc("POST /api/cron/{id}/run", apiAuth(apiCronRun))
+	mux.HandleFunc("GET /api/cron", apiAuth(adminOnly(apiCronList)))
+	mux.HandleFunc("POST /api/cron", apiAuth(adminOnly(apiCronAdd)))
+	mux.HandleFunc("DELETE /api/cron/{id}", apiAuth(adminOnly(apiCronDelete)))
+	mux.HandleFunc("POST /api/cron/{id}/toggle", apiAuth(adminOnly(apiCronToggle)))
+	mux.HandleFunc("POST /api/cron/{id}/run", apiAuth(adminOnly(apiCronRun)))
 
 	// API - 防火墙
-	mux.HandleFunc("GET /api/firewall", apiAuth(apiFirewallList))
-	mux.HandleFunc("POST /api/firewall", apiAuth(apiFirewallAdd))
-	mux.HandleFunc("DELETE /api/firewall/{id}", apiAuth(apiFirewallDelete))
+	mux.HandleFunc("GET /api/firewall", apiAuth(adminOnly(apiFirewallList)))
+	mux.HandleFunc("POST /api/firewall", apiAuth(adminOnly(apiFirewallAdd)))
+	mux.HandleFunc("DELETE /api/firewall/{id}", apiAuth(adminOnly(apiFirewallDelete)))
 
 	// API - SSL
-	mux.HandleFunc("GET /api/ssl", apiAuth(apiSSLList))
-	mux.HandleFunc("POST /api/ssl", apiAuth(apiSSLAdd))
-	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(apiSSLDelete))
-	mux.HandleFunc("POST /api/ssl/apply", apiAuth(apiSSLApply))
-	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(apiSSLRenew))
+	mux.HandleFunc("GET /api/ssl", apiAuth(anyRole(apiSSLList)))
+	mux.HandleFunc("POST /api/ssl", apiAuth(adminOnly(apiSSLAdd)))
+	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(adminOnly(apiSSLDelete)))
+	mux.HandleFunc("POST /api/ssl/apply", apiAuth(adminOnly(apiSSLApply)))
+	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 
 	// API - Docker
-	mux.HandleFunc("GET /api/docker", apiAuth(apiDockerList))
-	mux.HandleFunc("POST /api/docker/install", apiAuth(apiDockerInstall))
-	mux.HandleFunc("POST /api/docker/daemon", apiAuth(apiDockerDaemon))
-	mux.HandleFunc("POST /api/docker/{cid}/{action}", apiAuth(apiDockerCtl))
+	mux.HandleFunc("GET /api/docker", apiAuth(adminOnly(apiDockerList)))
+	mux.HandleFunc("POST /api/docker/install", apiAuth(adminOnly(apiDockerInstall)))
+	mux.HandleFunc("POST /api/docker/daemon", apiAuth(adminOnly(apiDockerDaemon)))
+	mux.HandleFunc("POST /api/docker/{cid}/{action}", apiAuth(adminOnly(apiDockerCtl)))
 
 	// API - 应用商店
-	mux.HandleFunc("GET /api/market/components", apiAuth(apiMarketComponents))
-	mux.HandleFunc("POST /api/market/install", apiAuth(apiMarketInstall))
-	mux.HandleFunc("POST /api/market/wordpress", apiAuth(apiMarketWordpress))
+	mux.HandleFunc("GET /api/market/components", apiAuth(adminOnly(apiMarketComponents)))
+	mux.HandleFunc("POST /api/market/install", apiAuth(adminOnly(apiMarketInstall)))
+	mux.HandleFunc("POST /api/market/wordpress", apiAuth(adminOnly(apiMarketWordpress)))
 
 	// API - 设置
-	mux.HandleFunc("GET /api/settings", apiAuth(apiSettingsGet))
-	mux.HandleFunc("POST /api/settings/panel", apiAuth(apiSettingsPanel))
-	mux.HandleFunc("POST /api/settings/password", apiAuth(apiSettingsPassword))
-	mux.HandleFunc("GET /api/settings/logs", apiAuth(apiSettingsLogs))
+	mux.HandleFunc("GET /api/settings", apiAuth(anyRole(apiSettingsGet)))
+	mux.HandleFunc("POST /api/settings/panel", apiAuth(adminOnly(apiSettingsPanel)))
+	mux.HandleFunc("POST /api/settings/password", apiAuth(anyRole(apiSettingsPassword)))
+	mux.HandleFunc("GET /api/settings/logs", apiAuth(adminOnly(apiSettingsLogs)))
+	mux.HandleFunc("GET /api/settings/https", apiAuth(adminOnly(apiPanelHTTPSStatus)))
+	mux.HandleFunc("POST /api/settings/https/enable", apiAuth(adminOnly(apiPanelHTTPSEnable)))
+	mux.HandleFunc("POST /api/settings/https/disable", apiAuth(adminOnly(apiPanelHTTPSDisable)))
+
+	// API - 账号（管理员专属）
+	mux.HandleFunc("GET /api/users", apiAuth(adminOnly(apiUsersList)))
+	mux.HandleFunc("POST /api/users", apiAuth(adminOnly(apiUsersAdd)))
+	mux.HandleFunc("PUT /api/users/{id}", apiAuth(adminOnly(apiUsersUpdate)))
+	mux.HandleFunc("DELETE /api/users/{id}", apiAuth(adminOnly(apiUsersDelete)))
+	mux.HandleFunc("POST /api/settings/multi_user", apiAuth(adminOnly(apiMultiUserToggle)))
 
 	// 静态资源
 	mux.Handle("GET /static/", http.StripPrefix("/static/",

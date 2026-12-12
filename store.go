@@ -31,7 +31,10 @@ type Site struct {
 	PHPEnabled int    `json:"php_enabled"`
 	Status     int    `json:"status"`
 	Remark     string `json:"remark"`
-	CreatedAt  string `json:"created_at"`
+	// OwnerID 站点归谁管。0 表示没分配，只有管理员能碰。
+	// 站点管理员只能看见、只能操作 OwnerID 等于自己的站。
+	OwnerID   int    `json:"owner_id"`
+	CreatedAt string `json:"created_at"`
 }
 
 type Database struct {

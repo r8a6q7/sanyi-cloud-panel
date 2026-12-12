@@ -45,7 +45,8 @@ func apiSystemProcesses(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 网站 ----------
 func apiSitesList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, db.Sites, "ok")
+	// 站点管理员只看得到归自己的站，别人的站名都不该露出来
+	okJSON(w, visibleSites(r), "ok")
 }
 
 func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
@@ -113,10 +114,25 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 归属：管理员建站时可以指定归谁（给客户开站），不指定就归自己。
+	owner := intFromAny(m["owner_id"], 0)
+	if owner > 0 {
+		if o := db.userByID(owner); o == nil {
+			failJSON(w, "指定的站点归属人不存在，刷新页面看看", 1)
+			return
+		}
+	}
+	if owner == 0 {
+		if me := currentUser(r); me != nil {
+			owner = me.ID
+		}
+	}
+
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: name, Domain: domain, RootPath: root,
-		Port: port, PHPEnabled: php, Status: 1, Remark: remark, CreatedAt: now(),
+		Port: port, PHPEnabled: php, Status: 1, Remark: remark,
+		OwnerID: owner, CreatedAt: now(),
 	})
 	db.save()
 	db.logOp(sessionOf(r).Username, "新增站点", name)
@@ -181,6 +197,10 @@ func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			s := &db.Sites[i]
+			if !canTouchSite(r, s) {
+				failJSON(w, "这个站点不属于你，不能操作", 1)
+				return
+			}
 			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
 			if s.Status == 0 {
 				// 当前是停用状态 → 启用：重新发布并平滑重载。
@@ -300,6 +320,16 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				if s.PHPEnabled > 1 {
 					s.PHPEnabled = 1
 				}
+			}
+			// 改归属：把站点分给某个站点管理员，或者收回自己名下（传 0）。
+			// 只管台账里的归属关系，不碰网站本身，改完对方刷新就能看见。
+			if v, ok := m["owner_id"]; ok {
+				o := intFromAny(v, s.OwnerID)
+				if o > 0 && db.userByID(o) == nil {
+					failJSON(w, "指定的站点归属人不存在", 1)
+					return
+				}
+				s.OwnerID = o
 			}
 			conf := renderNginxConf(s.Name, s.Domain, s.RootPath, s.Port, s.PHPEnabled)
 			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
@@ -433,15 +463,17 @@ func intFromAny(v any, def int) int {
 	case int:
 		return t
 	case string:
+		// 空串才是"没传"。注意 "0" 是合法值，必须原样返回：
+		// 把 0 当成"没传"会让"停用账号""把站点收回自己名下"这类操作静默失效。
+		if t == "" {
+			return def
+		}
 		n := 0
 		for _, c := range t {
 			if c < '0' || c > '9' {
 				return def
 			}
 			n = n*10 + int(c-'0')
-		}
-		if n == 0 {
-			return def
 		}
 		return n
 	}
