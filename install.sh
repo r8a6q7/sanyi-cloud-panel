@@ -18,8 +18,11 @@ PANEL_PORT="8888"
 WEB_DEST="/etc/sanyi-panel"               # 运行目录（含 web 静态资源）
 BIN_PATH="/usr/local/bin/sanyi-panel"     # 编译产物
 DATA_DIR="/var/lib/sanyi-panel"           # 数据目录（账号/密码哈希/面板数据，独立于程序目录）
-# 源码包地址：release 里用固定文件名，这样 /latest/download/ 永远指向最新版
-SANYI_URL="${SANYI_URL:-https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest/download/sanyi-cloud-panel-source.zip}"
+# 源码包地址：默认自动探测，无需手动填。
+#   1) 先试固定文件名（/latest/download/ 永远指向最新版）
+#   2) 失败则从 releases.atom 取最新 tag，拼出带版本号的真实资产名
+SANYI_REPO="${SANYI_REPO:-r8a6q7/sanyi-cloud-panel}"
+SANYI_URL="${SANYI_URL:-}"
 
 # ---------- 解析参数 ----------
 while [ $# -gt 0 ]; do
@@ -30,6 +33,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$PANEL_PORT" in ''|*[!0-9]*) echo "[X] 端口不合法: $PANEL_PORT（应填数字）"; exit 1;; esac
+
+# ---------- 取最新 release 的 tag ----------
+latest_tag() {
+  curl -fsSL --connect-timeout 15 --max-time 40 "https://github.com/$SANYI_REPO/releases.atom" 2>/dev/null \
+    | grep -o 'releases/tag/[^"]*' | head -n1 | sed 's#releases/tag/##'
+}
 
 # ---------- 颜色 ----------
 G='\033[0;32m'; Y='\033[1;33m'; R='\033[0;31m'; N='\033[0m'
@@ -74,23 +83,45 @@ else
   command -v unzip >/dev/null 2>&1 || { err "装不上 unzip，请手动执行：apt-get install -y unzip（或 yum install -y unzip）"; exit 1; }
 
   TMP_ZIP="/tmp/sanyi-cloud-panel-source-$$.zip"
-  case "$SANYI_URL" in
-    http://*|https://*)
-      ok "下载：$SANYI_URL"
-      if ! curl -fL --retry 3 --connect-timeout 20 -o "$TMP_ZIP" "$SANYI_URL"; then
-        err "下载失败。国内网络拉 GitHub 经常抽风，两个办法："
-        echo "   1) 浏览器打开 https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest 手动下载源码包"
-        echo "   2) 传上服务器后执行：bash install.sh --url /路径/sanyi-cloud-panel-source.zip"
-        exit 1
+  if [ -z "$SANYI_URL" ]; then
+    # 自动探测：固定名优先，失败再按最新 tag 拼版本名
+    TAG="$(latest_tag || true)"
+    CANDS="https://github.com/$SANYI_REPO/releases/latest/download/sanyi-cloud-panel-source.zip"
+    if [ -n "$TAG" ]; then
+      CANDS="$CANDS https://github.com/$SANYI_REPO/releases/download/$TAG/sanyi-cloud-panel-$TAG-source.zip"
+    fi
+    GOT_ZIP=0
+    for u in $CANDS; do
+      if curl -fL --retry 2 --connect-timeout 20 --max-time 300 -o "$TMP_ZIP" "$u" 2>/dev/null; then
+        ok "下载：$u"
+        GOT_ZIP=1
+        break
       fi
-      ;;
-    *)
-      # 本地文件路径：直接复制，不经过 curl（curl 不认裸路径）
-      [ -f "$SANYI_URL" ] || { err "找不到文件：$SANYI_URL"; exit 1; }
-      ok "使用本地源码包：$SANYI_URL"
-      cp -f "$SANYI_URL" "$TMP_ZIP"
-      ;;
-  esac
+    done
+    if [ "$GOT_ZIP" != "1" ]; then
+      err "源码包下载失败。国内网络拉 GitHub 经常抽风，两个办法："
+      echo "   1) 浏览器打开 https://github.com/$SANYI_REPO/releases/latest 手动下载源码包"
+      echo "   2) 传上服务器后执行：bash install.sh --url /路径/源码.zip"
+      exit 1
+    fi
+  else
+    case "$SANYI_URL" in
+      http://*|https://*)
+        ok "下载：$SANYI_URL"
+        if ! curl -fL --retry 3 --connect-timeout 20 -o "$TMP_ZIP" "$SANYI_URL"; then
+          err "下载失败：$SANYI_URL"
+          echo "   换成手动下载源码包，再用：bash install.sh --url /路径/源码.zip"
+          exit 1
+        fi
+        ;;
+      *)
+        # 本地文件路径：直接复制，不经过 curl（curl 不认裸路径）
+        [ -f "$SANYI_URL" ] || { err "找不到文件：$SANYI_URL"; exit 1; }
+        ok "使用本地源码包：$SANYI_URL"
+        cp -f "$SANYI_URL" "$TMP_ZIP"
+        ;;
+    esac
+  fi
   mkdir -p "$INSTALL_DIR"
   rm -rf "$INSTALL_DIR"/*
   unzip -qo "$TMP_ZIP" -d "$INSTALL_DIR"
@@ -150,7 +181,7 @@ if ! has_go_ok; then
     ok "地址：$u"
     if curl -fL --retry 2 --connect-timeout 20 -o /tmp/go-toolchain.tar.gz "$u"; then GOT=1; break; fi
   done
-  [ -n "$GOT" ] || { err "Go 工具链下载失败，请手动安装 Go 1.22+ 后重试：https://go.dev/dl"; exit 1; }
+  [ -n "$GOT" ] || { err "Go 工具链下载失败，请手动安装 Go 1.23+ 后重试：https://go.dev/dl"; exit 1; }
   rm -rf /usr/local/go
   tar -C /usr/local -xzf /tmp/go-toolchain.tar.gz || { err "Go 解压失败"; exit 1; }
   rm -f /tmp/go-toolchain.tar.gz
@@ -167,7 +198,7 @@ ok "Go 版本满足要求：$(go version | awk '{print $3}')"
 ok "编译面板…"
 TMP_BIN="$SRC/sanyi-panel"
 if ! go build -o "$TMP_BIN" .; then
-  err "编译失败，请确认 Go 版本 ≥ 1.22"
+  err "编译失败，请确认 Go 版本 ≥ 1.23"
   exit 1
 fi
 ok "编译完成"
