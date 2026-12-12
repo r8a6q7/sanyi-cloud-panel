@@ -2,11 +2,13 @@
 {{define "crumb"}}给网站加个小锁，浏览器显示“安全”{{end}}
 
 {{define "tools"}}
+  {{if .IsAdmin}}
   <button class="btn" onclick="openApply()">申请免费证书</button>
   <button class="btn btn-primary" onclick="openAddCert()">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     登记证书
   </button>
+  {{end}}
 {{end}}
 
 {{define "content"}}
@@ -59,12 +61,14 @@
           <td>
             <div class="ops" style="justify-content:flex-end">
               <button class="btn btn-sm" onclick="renewCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">续期</button>
+              {{if $.IsAdmin}}
               <button class="btn btn-sm btn-danger" onclick="delCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">删除</button>
+              {{end}}
             </div>
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="6"><div class="empty"><p>暂无证书，点右上角「申请免费证书」就能自动申请</p></div></td></tr>
+        <tr><td colspan="6"><div class="empty"><p>{{if $.IsAdmin}}暂无证书，点右上角「申请免费证书」就能自动申请{{else}}你名下的网站还没有证书。要加证书找管理员{{end}}</p></div></td></tr>
         {{end}}
       </tbody>
     </table>

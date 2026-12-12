@@ -85,6 +85,9 @@ type createDatabaseInput struct {
 	Account  string
 	Password string
 	Remark   string
+	// SiteName 绑到哪个网站。绑了之后，备份这个站会自动带上这个库。
+	// 允许为空：只想建个独立的库不行吗，行。
+	SiteName string
 }
 
 // createDatabaseManual 真建库：建库 + 建独立用户 + 只授权本库 + 只允许本机连。
@@ -150,6 +153,15 @@ func createDatabaseManual(in createDatabaseInput) (*Database, error) {
 		Account: account, Password: password, Host: "localhost",
 		Size: "0.00", Remark: strings.TrimSpace(in.Remark), CreatedAt: now(),
 	}
+	// 站点名要真存在才记，防止前端传个错名字，备份时对着空气找库
+	if sn := strings.TrimSpace(in.SiteName); sn != "" {
+		for _, st := range db.Sites {
+			if st.Name == sn {
+				rec.SiteName = sn
+				break
+			}
+		}
+	}
 	rec.ID = db.next("databases")
 	db.Dbs = append(db.Dbs, *rec)
 	db.save()
@@ -197,6 +209,7 @@ func apiDatabasesCreate(w http.ResponseWriter, r *http.Request) {
 		Account:  strVal(m, "account"),
 		Password: strVal(m, "password"),
 		Remark:   strVal(m, "remark"),
+		SiteName: strVal(m, "site_name"),
 	})
 	if err != nil {
 		failJSON(w, err.Error(), 1)
@@ -204,6 +217,42 @@ func apiDatabasesCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	db.logOp(sessionOf(r).Username, "新建数据库", rec.Name)
 	okJSON(w, map[string]any{"id": rec.ID, "name": rec.Name, "account": rec.Account}, "数据库已建好")
+}
+
+// apiDatabasesUpdate 只改「绑哪个网站」和备注。
+// 库名改不了（改了 WordPress 配置全废），密码有单独入口。
+// 绑定关系是备份自动带库的依据，必须能改，不然建错了只能删库重建。
+func apiDatabasesUpdate(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	m := jsonBody(r)
+	for i := range db.Dbs {
+		if db.Dbs[i].ID != id {
+			continue
+		}
+		if _, ok := m["site_name"]; ok {
+			sn := strings.TrimSpace(strVal(m, "site_name"))
+			bound := ""
+			for _, st := range db.Sites {
+				if st.Name == sn {
+					bound = sn
+					break
+				}
+			}
+			if sn != "" && bound == "" {
+				failJSON(w, "没找到这个网站，刷新页面重新选", 1)
+				return
+			}
+			db.Dbs[i].SiteName = bound
+		}
+		if _, ok := m["remark"]; ok {
+			db.Dbs[i].Remark = strings.TrimSpace(strVal(m, "remark"))
+		}
+		db.save()
+		db.logOp(sessionOf(r).Username, "更新数据库", db.Dbs[i].Name)
+		okJSON(w, nil, "已更新")
+		return
+	}
+	failJSON(w, "没有这个库", 1)
 }
 
 // apiDatabasesPassword 改库密码。

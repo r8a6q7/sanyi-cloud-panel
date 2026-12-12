@@ -7,17 +7,20 @@
   <div class="card-head">
     <h3>文件备份</h3>
     <span class="sub">
-      <button class="btn btn-sm btn-primary" onclick="createBackup('')">备份全部网站</button>
+      <button class="btn btn-sm" onclick="openImport()">导入备份包</button>
+      <button class="btn btn-sm btn-primary" onclick="openBackupDialog()">新建备份</button>
     </span>
   </div>
   <div class="card-body">
     <div class="hint-box" style="margin-bottom:14px">
       <b>建议隔几天备份一次。</b> 恢复时会先把当前文件挪进回收站，再把备份放回来，恢复错了也能退。
+      可以只备份你挑的网站或库，勾了网站会自动把它的库、证书、站点配置一起带上。
+      换新服务器时，把备份包下载下来，在另一台面板上点「导入备份包」。
     </div>
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>备份内容</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+          <tr><th>备份范围</th><th>内容</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
         </thead>
         <tbody id="backup-body"></tbody>
       </table>
@@ -57,7 +60,7 @@ async function loadBackups() {
     const tbody = document.getElementById("backup-body");
     tbody.innerHTML = "";
     if (!d.items.length) {
-      tbody.innerHTML = `<tr><td colspan="4"><div class="empty"><p>还没有备份</p></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><p>还没有备份</p></div></td></tr>`;
       return;
     }
     d.items.forEach((b) => {
@@ -68,8 +71,10 @@ async function loadBackups() {
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
         : `<span style="color:var(--text-3)">文件已不在</span>
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
+      const scope = b.scope || (b.kind === "full" ? "全量" : b.note);
       tbody.innerHTML += `<tr>
-        <td>${Sanyi.esc(b.note)}</td>
+        <td>${Sanyi.esc(scope)}</td>
+        <td style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.note)}</td>
         <td>${b.size_str}</td>
         <td class="mono" style="color:var(--text-2)">${Sanyi.esc(b.created_at)}</td>
         <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
@@ -110,6 +115,182 @@ async function createBackup(path) {
     const d = await Sanyi.api("/api/backups", "POST", body);
     Sanyi.toast(d.msg || "备份完成"); loadBackups();
   } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 导入备份包：选文件 → 上传 → 预检结果 → 确认 → 逐项结果
+async function openImport() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".tar.gz,.tgz,.gz";
+  input.onchange = async () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    let prev;
+    try {
+      const res = await fetch("/api/backups/import/upload", { method: "POST", body: fd });
+      prev = await res.json();
+    } catch (e) { Sanyi.toast("上传失败，检查网络或包大小", "error"); return; }
+    if (prev.code !== 0) { Sanyi.toast(prev.msg || "这个包不能导", "error"); return; }
+    showImportPreview(prev.data);
+  };
+  input.click();
+}
+
+function showImportPreview(d) {
+  const esc = Sanyi.esc;
+  const man = d.manifest || {};
+  const issues = (d.issues || []).map((i) => {
+    const cls = i.level === "block" ? "#e74c3c" : "#d97706";
+    const tag = i.level === "block" ? "必须解决" : "注意";
+    return `<li style="margin-bottom:6px"><b style="color:${cls}">${tag}</b> ${esc(i.text)}</li>`;
+  }).join("") || `<li style="color:var(--text-3)">检查都过了，没有发现冲突</li>`;
+
+  const siteList = (man.sites || []).map((s) => `<li>${esc(s.name)} · ${esc(s.domain)}</li>`).join("") || "<li>没有网站</li>";
+  const dbList = (man.databases || []).map((x) => `<li>${esc(x.name)}${x.site_name ? " · 绑 " + esc(x.site_name) : ""}</li>`).join("") || "<li>没有数据库</li>";
+  const cronList = (man.crons || []).map((j) => `<li>${esc(j.name)} · ${esc(j.timing)}</li>`).join("") || "<li>没有计划任务</li>";
+
+  const mask = Sanyi._createModal(`<div class="modal" style="max-width:620px">
+    <div class="modal-head"><h3>导入备份包</h3><button class="close" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="hint-box" style="margin-bottom:12px">
+        包来自 <b>${esc(man.panel_version || "未知版本")}</b>，类型 <b>${man.kind === "full" ? "全量" : "自选"}</b>，
+        打包于 ${esc(man.created_at || "未知时间")}。
+      </div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>包里有什么</b></div>
+        <div style="font-size:13px;line-height:1.9">
+          <div><b>网站</b>（${(man.sites || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${siteList}</ul></div>
+          <div><b>数据库</b>（${(man.databases || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${dbList}</ul></div>
+          <div><b>计划任务</b>（${(man.crons || []).length}）<ul style="margin:2px 0 0 18px;padding:0">${cronList}</ul></div>
+        </div>
+      </div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>导入前检查</b></div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8">${issues}</ul>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>先不导</button>
+      <button class="btn btn-primary" data-submit ${d.can_run ? "" : "disabled"}>${d.can_run ? "确认导入" : "有冲突，先处理"}</button>
+    </div>
+  </div>`);
+
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  const btn = mask.querySelector("[data-submit]");
+  if (d.can_run) {
+    btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = "正在导入…";
+      try {
+        const r = await Sanyi.api("/api/backups/import/run", "POST", { token: d.token });
+        mask.remove();
+        const steps = (r.steps || []).map((s) =>
+          `<tr><td>${s.kind === "site" ? "网站" : s.kind === "db" ? "数据库" : "任务"}</td>
+            <td>${Sanyi.esc(s.name)}</td>
+            <td>${s.ok ? '<span class="tag tag-green">成功</span>' : '<span class="tag tag-red">失败</span>'}</td>
+            <td style="font-size:12px;color:var(--text-2)">${Sanyi.esc(s.msg)}</td></tr>`).join("");
+        Sanyi._createModal(`<div class="modal" style="max-width:640px">
+          <div class="modal-head"><h3>导入结果</h3><button class="close" data-close>×</button></div>
+          <div class="modal-body"><div class="table-wrap"><table class="table">
+            <thead><tr><th>类型</th><th>名称</th><th>结果</th><th>说明</th></tr></thead>
+            <tbody>${steps || '<tr><td colspan="4">包里没有可导入的项</td></tr>'}</tbody>
+          </table></div></div>
+          <div class="modal-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+        </div>`).querySelectorAll("[data-close]").forEach((b) => {
+          b.onclick = () => location.reload();
+        });
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "确认导入";
+        Sanyi.toast(e.message, "error");
+      }
+    };
+  }
+}
+
+// 新建备份：三组勾选。勾网站会自动带它的库/证书/站点配置/跑它目录的任务，
+// 所以那些条目勾不勾都不影响结果，界面上直接写清楚「自带」。
+async function openBackupDialog() {
+  let opt;
+  try { opt = await Sanyi.api("/api/backup/options"); }
+  catch (e) { Sanyi.toast(e.message, "error"); return; }
+
+  const esc = Sanyi.esc, escA = Sanyi.escAttr;
+  const siteRows = opt.sites.map((s) => {
+    const deps = [];
+    if (s.db_count) deps.push(`${s.db_count} 个库`);
+    if (s.cert_count) deps.push(`${s.cert_count} 张证书`);
+    if (s.cron_count) deps.push(`${s.cron_count} 个任务`);
+    const dep = deps.length ? `自带 ${deps.join("、")}` : "没有关联的库和任务";
+    return `<label class="bkp-row"><input type="checkbox" data-grp="sites" value="${escA(s.name)}"/>
+      <span><b>${esc(s.name)}</b><span class="bkp-sub">${esc(s.domain)} · ${esc(dep)}</span></span></label>`;
+  }).join("") || `<div class="bkp-empty">还没有网站</div>`;
+
+  const dbRows = opt.databases.map((d) => `<label class="bkp-row"><input type="checkbox" data-grp="dbs" value="${escA(d.name)}"/>
+      <span><b>${esc(d.name)}</b><span class="bkp-sub">${d.site_name ? "绑在 " + esc(d.site_name) : "没绑网站"}</span></span></label>`
+  ).join("") || `<div class="bkp-empty">还没有纳管的库</div>`;
+
+  const cronRows = opt.crons.map((j) => `<label class="bkp-row"><input type="checkbox" data-grp="crons" value="${escA(String(j.id))}"/>
+      <span><b>${esc(j.name)}</b><span class="bkp-sub">${esc(j.timing)}</span></span></label>`
+  ).join("") || `<div class="bkp-empty">还没有计划任务</div>`;
+
+  const notes = opt.notes.map((n) => `<li>${esc(n)}</li>`).join("");
+
+  const mask = Sanyi._createModal(`<div class="modal" style="max-width:600px">
+    <div class="modal-head"><h3>新建备份</h3><button class="close" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="hint-box" style="margin-bottom:12px"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
+      <label class="bkp-row" style="background:var(--bg-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
+        <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
+      </label>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>网站</b><button class="btn btn-sm" data-all="sites">全选</button></div>${siteRows}</div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>数据库</b><button class="btn btn-sm" data-all="dbs">全选</button></div>${dbRows}</div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>计划任务</b><button class="btn btn-sm" data-all="crons">全选</button></div>${cronRows}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>先不</button>
+      <button class="btn btn-primary" data-submit>开始备份</button>
+    </div>
+  </div>`);
+
+  const allBox = mask.querySelector("#bkp-all");
+  const boxes = () => [...mask.querySelectorAll("[data-grp]")];
+  const syncAll = () => {
+    const on = allBox.checked;
+    boxes().forEach((b) => { b.disabled = on; if (on) b.checked = false; });
+  };
+  allBox.onchange = syncAll;
+  mask.querySelectorAll("[data-all]").forEach((btn) => {
+    btn.onclick = () => {
+      const grp = btn.dataset.all;
+      const list = boxes().filter((b) => b.dataset.grp === grp);
+      const toCheck = list.some((b) => !b.checked);
+      list.forEach((b) => { b.checked = toCheck; });
+    };
+  });
+
+  mask.querySelector("[data-submit]").onclick = async () => {
+    const body = { all: allBox.checked ? "1" : "0", sites: [], dbs: [], crons: [] };
+    if (!allBox.checked) {
+      boxes().filter((b) => b.checked).forEach((b) => {
+        if (b.dataset.grp === "crons") body.crons.push(Number(b.value));
+        else body[b.dataset.grp].push(b.value);
+      });
+      if (!body.sites.length && !body.dbs.length && !body.crons.length) {
+        Sanyi.toast("先勾上要备份的东西", "error"); return;
+      }
+    }
+    const btn = mask.querySelector("[data-submit]");
+    btn.disabled = true; btn.textContent = "正在打包…";
+    try {
+      const d = await Sanyi.api("/api/backups", "POST", body);
+      mask.remove();
+      Sanyi.toast(d.msg || "备份完成");
+      loadBackups();
+    } catch (e) {
+      btn.disabled = false; btn.textContent = "开始备份";
+      Sanyi.toast(e.message, "error");
+    }
+  };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
 }
 
 async function createDiag() {

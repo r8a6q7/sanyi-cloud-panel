@@ -44,7 +44,8 @@
 </div>
 {{end}}
 
-<!-- ============ 状态灯 + 三项自检 ============ -->
+<!-- ============ 状态灯 + 三项自检（只有管理员能看：自检要读系统层的东西） ============ -->
+{{if .IsAdmin}}
 <div class="card">
   <div class="card-head">
     <h3>现在状态怎么样</h3>
@@ -142,7 +143,10 @@
   </div>
 </div>
 
-<!-- ============ 进程 TOP ============ -->
+{{end}}
+
+<!-- ============ 进程 TOP（只有管理员能看：进程名、用户都是别人的事） ============ -->
+{{if .IsAdmin}}
 <div class="card" style="margin-top:16px">
   <div class="card-head"><h3>最费资源的 15 个程序</h3><span class="sub">看不懂可以不管，别乱点</span></div>
   <div class="card-body table-wrap">
@@ -152,6 +156,7 @@
     </table>
   </div>
 </div>
+{{end}}
 {{end}}
 
 {{define "scripts"}}
@@ -163,7 +168,10 @@ const LIGHT_COLOR = { ok: "#22c55e", warn: "#eab308", error: "#ef4444" };
 const LIGHT_TEXT = { ok: "一切正常", warn: "有要注意的事", error: "有东西坏了" };
 const ROW_MARK = { ok: "✅", warn: "⚠️", error: "❌" };
 
+const IS_ADMIN = {{if .IsAdmin}}true{{else}}false{{end}};
+
 async function loadSelfCheck() {
+  if (!IS_ADMIN) return; // 站点管理员没有这两块，别去撞 403
   try {
     const d = await Sanyi.api("/api/selfcheck");
     const light = document.getElementById("status-light");
@@ -228,6 +236,7 @@ async function loadOverview() {
     });
     document.getElementById("disk-sum").textContent = "共 " + d.disk.partitions.length + " 个分区";
 
+    if (!IS_ADMIN) return;
     const procs = await Sanyi.api("/api/system/processes");
     const tbody = document.getElementById("proc-body");
     tbody.innerHTML = procs.slice(0, 15).map((p) =>
@@ -278,11 +287,11 @@ window.addEventListener("resize", () => {
   if (netChart) netChart.resize();
 });
 
-loadSelfCheck();
+if (IS_ADMIN) loadSelfCheck();
 loadOverview();
 loadMonitor();
 setInterval(loadMonitor, 2000);
 setInterval(loadOverview, 15000);
-setInterval(loadSelfCheck, 60000);
+if (IS_ADMIN) setInterval(loadSelfCheck, 60000);
 </script>
 {{end}}
