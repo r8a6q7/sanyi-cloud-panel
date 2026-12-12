@@ -80,17 +80,27 @@ else
       # 2) 再依次换国内镜像（ghfast / gh-proxy / ghproxy）
       # 3) 每个通道下完都做一次压缩包完整性校验，残缺就换下一个，绝不拿半个包去编译
       ok "下载：$SANYI_URL"
+      # 候选地址：先按固定名（发版永远用这个），再按「带 tag 的真实资产名」兜底，
+      # 万一哪天资产名又被改回去，也不至于 404 到底。
+      CAND_URLS="$SANYI_URL"
+      LATEST_TAG=$(curl -s --max-time 8 "https://api.github.com/repos/r8a6q7/sanyi-cloud-panel/releases/latest" \
+        | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
+      if [ -n "$LATEST_TAG" ]; then
+        CAND_URLS="$CAND_URLS https://github.com/r8a6q7/sanyi-cloud-panel/releases/download/$LATEST_TAG/sanyi-cloud-panel-$LATEST_TAG-source.zip"
+      fi
       GOT_ZIP=""
-      for MIRROR in "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/"; do
-        [ -n "$MIRROR" ] && warn "直连太慢或失败，换镜像重试：$MIRROR"
-        if curl -fL --connect-timeout 8 --speed-limit 30720 --speed-time 12 --max-time 300 \
-             -o "$TMP_ZIP" "${MIRROR}${SANYI_URL}" 2>/dev/null \
-           && unzip -tq "$TMP_ZIP" >/dev/null 2>&1; then
-          GOT_ZIP=1
-          [ -n "$MIRROR" ] && ok "镜像下载成功"
-          break
-        fi
-        rm -f "$TMP_ZIP"
+      for CU in $CAND_URLS; do
+        for MIRROR in "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/"; do
+          [ -n "$MIRROR" ] && warn "直连太慢或失败，换镜像重试：$MIRROR"
+          if curl -fL --connect-timeout 8 --speed-limit 30720 --speed-time 12 --max-time 300 \
+               -o "$TMP_ZIP" "${MIRROR}${CU}" 2>/dev/null \
+             && unzip -tq "$TMP_ZIP" >/dev/null 2>&1; then
+            GOT_ZIP=1
+            [ -n "$MIRROR" ] && ok "镜像下载成功"
+            break 2
+          fi
+          rm -f "$TMP_ZIP"
+        done
       done
       if [ -z "$GOT_ZIP" ]; then
         err "所有下载通道都不通（直连 + 3 个镜像）。三个办法："
