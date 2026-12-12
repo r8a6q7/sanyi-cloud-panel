@@ -1,0 +1,159 @@
+{{define "page_title"}}我的网站{{end}}
+{{define "crumb"}}这里能看到你所有的网站：建新的、停掉、删掉{{end}}
+
+{{define "tools"}}
+  <button class="btn btn-primary" onclick="openAddSite()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    我要建一个网站
+  </button>
+{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
+  别的都不用管，默认设置是对的。
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>网站名字</th><th>访问用的域名</th><th>文件放在哪</th><th>端口</th><th>现在</th><th>创建时间</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Sites}}
+        <tr>
+          <td><b>{{.Name}}</b></td>
+          <td class="mono">{{.Domain}}</td>
+          <td class="mono" style="color:var(--text-2)">{{.RootPath}}</td>
+          <td class="mono">{{.Port}}</td>
+          <td>
+            {{if .Status}}
+              <span class="tag tag-green"><i class="t-dot"></i>运行中</span>
+            {{else}}
+              <span class="tag tag-gray"><i class="t-dot"></i>已停用</span>
+            {{end}}
+          </td>
+          <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              {{if hasWP $.Databases .Name}}
+              <button class="btn btn-sm" disabled title="已经装过 WordPress">已装博客</button>
+              {{else}}
+              <button class="btn btn-sm btn-primary" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}">装 WordPress</button>
+              {{end}}
+              <button class="btn btn-sm" onclick="editSite({{.ID}})">修改</button>
+              <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
+              <button class="btn btn-sm btn-danger" onclick="delSite({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="7"><div class="empty"><p>还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+// 修改网站：域名/端口/PHP/备注都能改；网站名字和文件目录不动
+// （名字是目录名+配置文件名，改了会让已有文件对不上号，要改就删了重建）
+async function editSite(id) {
+  const list = await Sanyi.api("/api/sites");
+  const s = (list || []).find((x) => x.id === id);
+  if (!s) return Sanyi.toast("这个网站不在了，刷新页面看看", "error");
+  Sanyi.formDialog({
+    title: "修改网站 · " + Sanyi.esc(s.name),
+    submitText: "保存修改",
+    fields: [
+      { name: "domain", label: "访问用的域名", value: s.domain, hint: "只填一个域名，多个域名请分多个网站" },
+      { name: "remark", label: "备注（给自己看的）", value: s.remark || "" },
+      { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80，不懂别改" },
+      { name: "root_path", label: "网站文件在哪个目录", value: s.root_path, advanced: true, hint: "必须落在站点根目录之内，不懂别改" },
+      { name: "php_enabled", label: "要不要 PHP", type: "select", value: String(s.php_enabled || 0), advanced: true,
+        options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（WordPress 这类才需要）" }] },
+    ],
+    onSubmit: async (d) => {
+      await Sanyi.api("/api/sites/" + id, "PUT", {
+        domain: d.domain,
+        remark: d.remark,
+        port: Number(d.port),
+        root_path: d.root_path,
+        php_enabled: Number(d.php_enabled),
+      });
+      Sanyi.toast("已保存，配置已重新生成");
+      setTimeout(() => location.reload(), 600);
+    },
+  });
+}
+
+function openAddSite() {
+  Sanyi.formDialog({
+    title: "建一个新网站",
+    submitText: "建好，下一步",
+    fields: [
+      { name: "name", label: "网站名字（英文或数字，别用中文）", placeholder: "比如 myweb", hint: "必填。只是个代号，面板会用它建好文件夹" },
+      { name: "domain", label: "访问用的域名（没有可以先空着）", placeholder: "比如 www.example.com", hint: "已经在域名商那里指向这台服务器的域名。不填也能先建，之后再补" },
+      { name: "port", label: "访问端口", type: "number", value: "80", advanced: true, hint: "默认 80，不懂别改" },
+      { name: "root_path", label: "网站文件放哪", advanced: true, placeholder: "默认自动生成", hint: "不懂别填，留空就行" },
+      { name: "php_enabled", label: "要不要 PHP", type: "select", value: "0", advanced: true, options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（装 WordPress 这类程序才需要）" }] },
+      { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.name) { Sanyi.toast("先给网站起个名字，英文或数字都行", "error"); return false; }
+      try {
+        await Sanyi.api("/api/sites", "POST", data);
+        Sanyi.toast("网站建好了！下一步：去「网站文件」上传网页，或把域名解析到这台服务器");
+        setTimeout(() => location.reload(), 1200);
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+    },
+  });
+}
+
+async function toggleSite(id) {
+  try {
+    await Sanyi.api(`/api/sites/${id}/toggle`, "POST");
+    Sanyi.toast("已切换这个网站的开关状态");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 一键装 WordPress：自动建库、下载、安装，返回的账号密码只显示一次
+async function installWP(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "给这个网站装 WordPress",
+    message: `将自动给「${Sanyi.esc(name)}」装好数据库和 WordPress，全程不用你动手，大约一两分钟。<br>装完会给你后台账号密码，记得保存。`,
+    okText: "开始安装",
+  });
+  if (!ok) return;
+  Sanyi.toast("正在安装，别关页面，大约一两分钟");
+  try {
+    const d = await Sanyi.api(`/api/sites/${id}/wordpress`, "POST");
+    await Sanyi.confirmDialog({
+      title: "WordPress 装好了",
+      danger: false,
+      okText: "我记好了",
+      cancelText: "",
+      message: `后台账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>后台密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>这组密码只显示这一次，请马上记好。`,
+    });
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function delSite(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "确定删掉这个网站？",
+    message: `网站「${Sanyi.esc(name)}」会从面板里移除、不再对外访问。<br><br><b>网站里的文件和数据库不会被删除</b>，只是面板里看不到了。`,
+    okText: "删掉这个网站",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/sites/${id}`, "DELETE");
+    Sanyi.toast("网站已移除");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

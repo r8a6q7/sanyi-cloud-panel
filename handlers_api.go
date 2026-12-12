@@ -1,0 +1,449 @@
+// API 处理器：返回 {code:0,data,msg}，全部需登录。
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ---------- 请求 JSON 解析 ----------
+// 限制请求体大小，防止恶意大请求拖垮内存
+func jsonBody(r *http.Request) map[string]any {
+	var m map[string]any
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	_ = json.Unmarshal(body, &m)
+	if m == nil {
+		m = map[string]any{}
+	}
+	return m
+}
+
+func strVal(m map[string]any, key string) string {
+	if v, ok := m[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+// ---------- 系统 ----------
+func apiSystemOverview(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, overview(), "ok")
+}
+
+func apiSystemMonitor(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, monitor(), "ok")
+}
+
+func apiSystemProcesses(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, processList(30), "ok")
+}
+
+// ---------- 网站 ----------
+func apiSitesList(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, db.Sites, "ok")
+}
+
+func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
+	m := jsonBody(r)
+	name := strings.TrimSpace(strVal(m, "name"))
+	if name == "" {
+		failJSON(w, "站点名称不能为空", 1)
+		return
+	}
+	if !safeToken(name) {
+		failJSON(w, "站点名称不合法：仅允许字母、数字、点、横线、下划线，且不能含路径分隔符", 1)
+		return
+	}
+	// 重名站点会共用同一个根目录和同一份 nginx 配置，后建的会覆盖先建的，
+	// 删掉任意一个又会让另一个“看着在跑、其实没配置”——直接拒绝重名。
+	for _, site := range db.Sites {
+		if site.Name == name {
+			failJSON(w, "这个网站名已经用过了，换一个（比如 myweb2）", 1)
+			return
+		}
+	}
+	domain := strVal(m, "domain")
+	if domain != "" && !safeToken(domain) {
+		failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
+		return
+	}
+	if domain == "" {
+		domain = name + ".example.com"
+	}
+	// root_path 若由前端传入，也做白名单清洗，防止越界
+	if rp := strings.TrimSpace(strVal(m, "root_path")); rp != "" {
+		if !strings.HasPrefix(rp, "/") || strings.Contains(rp, "..") || !underWebRoot(rp) {
+			failJSON(w, "网站根目录不合法：必须落在站点根目录 "+NginxWebRoot+" 之内", 1)
+			return
+		}
+	}
+	root := strVal(m, "root_path")
+	if root == "" {
+		root = NginxWebRoot
+	}
+	root = strings.TrimRight(root, "/") + "/" + name
+	port := intFromAny(m["port"], 80)
+	if port < 1 || port > 65535 {
+		port = 80
+	}
+	php := intFromAny(m["php_enabled"], 0)
+	if php > 0 {
+		php = 1
+	}
+	remark := strVal(m, "remark")
+
+	os.MkdirAll(root, 0o755)
+	conf := renderNginxConf(name, domain, root, port, php)
+	os.MkdirAll(nginxConfDir(), 0o755)
+	localConf := filepath.Join(nginxConfDir(), name+".conf")
+	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+	idx := filepath.Join(root, "index.html")
+	if _, err := os.Stat(idx); err != nil {
+		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
+	}
+
+	// 发布到系统 nginx 并平滑重载；失败就不建台账，避免“看着建好了其实打不开”。
+	if err := publishNginx(name, localConf); err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+
+	id := db.next("sites")
+	db.Sites = append(db.Sites, Site{
+		ID: id, Name: name, Domain: domain, RootPath: root,
+		Port: port, PHPEnabled: php, Status: 1, Remark: remark, CreatedAt: now(),
+	})
+	db.save()
+	db.logOp(sessionOf(r).Username, "新增站点", name)
+	okJSON(w, map[string]any{"id": id}, "站点创建成功")
+}
+
+// underWebRoot 判断给定目录是否在站点根目录之下（含根目录本身）。
+// 站点根目录只能落在面板自己的网站目录里，避免以 root 身份往 /etc 等位置建目录、写首页。
+func underWebRoot(p string) bool {
+	base, err := filepath.Abs(NginxWebRoot)
+	if err != nil {
+		return false
+	}
+	ap, err := filepath.Abs(p)
+	if err != nil {
+		return false
+	}
+	return withinDir(ap, base)
+}
+
+func nginxConfDir() string {
+	return filepath.Join(DataDir, "nginx")
+}
+
+func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			site := db.Sites[i]
+			// 先从系统 nginx 摘掉，再把本地配置和网站目录挪进回收站，可还原。
+			if err := unpublishNginx(site.Name); err != nil {
+				failJSON(w, err.Error(), 1)
+				return
+			}
+			confPath := filepath.Join(nginxConfDir(), site.Name+".conf")
+			if _, err := os.Lstat(confPath); err == nil {
+				if _, terr := moveToTrash(confPath); terr != nil {
+					failJSON(w, "站点配置没挪进回收站，先别重复删", 1)
+					return
+				}
+			}
+			if site.RootPath != "" {
+				if _, err := os.Lstat(site.RootPath); err == nil {
+					// 目录挪失败不阻断台账删除，提示用户即可
+					if _, terr := moveToTrash(site.RootPath); terr != nil {
+						db.logOp(sessionOf(r).Username, "站点目录未进回收站", site.RootPath)
+					}
+				}
+			}
+			db.Sites = append(db.Sites[:i], db.Sites[i+1:]...)
+			db.save()
+			db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
+			okJSON(w, nil, "站点已删除，文件在回收站里")
+			return
+		}
+	}
+	failJSON(w, "站点不存在", 1)
+}
+
+func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			s := &db.Sites[i]
+			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
+			if s.Status == 0 {
+				// 当前是停用状态 → 启用：重新发布并平滑重载。
+				if err := publishNginx(s.Name, localConf); err != nil {
+					failJSON(w, err.Error(), 1)
+					return
+				}
+				s.Status = 1
+			} else {
+				// 当前是运行状态 → 停用：从系统 nginx 摘掉，外面就访问不到。
+				if err := unpublishNginx(s.Name); err != nil {
+					failJSON(w, err.Error(), 1)
+					return
+				}
+				s.Status = 0
+			}
+			db.save()
+			okJSON(w, map[string]any{"status": s.Status}, "操作成功")
+			return
+		}
+	}
+	failJSON(w, "站点不存在", 1)
+}
+
+// apiWordPressDeploy 给已有站点一键装 WordPress：建库 -> 开 PHP -> 部署，全程自动。
+func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	var site *Site
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			site = &db.Sites[i]
+		}
+	}
+	if site == nil {
+		failJSON(w, "站点不存在，先建一个网站", 1)
+		return
+	}
+	// 已装过就不重复装，避免覆盖现有博客
+	for _, d := range db.Dbs {
+		if d.SiteName == site.Name {
+			failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
+			return
+		}
+	}
+	// 1) 建独立库和用户
+	rec, err := provisionDatabase(site.Name)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	// 2) 打开 PHP 并重写 nginx 配置，发布到系统 nginx
+	site.PHPEnabled = 1
+	conf := renderNginxConf(site.Name, site.Domain, site.RootPath, site.Port, site.PHPEnabled)
+	_ = os.MkdirAll(nginxConfDir(), 0o755)
+	localConf := filepath.Join(nginxConfDir(), site.Name+".conf")
+	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+	if err := publishNginx(site.Name, localConf); err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	// 3) 生成 WordPress 管理员账号，用户不用自己想
+	wpAdmin := "sanyi"
+	wpPass := randomPassword(18)
+	opts := WordPressOptions{
+		SiteRoot: site.RootPath, SiteDomain: site.Domain, DB: rec,
+		Title:      site.Name + " 的博客",
+		AdminUser:  wpAdmin,
+		AdminPass:  wpPass,
+		AdminEmail: "admin@" + site.Domain,
+	}
+	if err := deployWordPress(opts); err != nil {
+		db.logOp(sessionOf(r).Username, "装WordPress失败", site.Name)
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	db.save()
+	db.logOp(sessionOf(r).Username, "装WordPress", site.Name)
+	okJSON(w, map[string]any{
+		"wp_admin": wpAdmin, "wp_password": wpPass,
+		"db_name": rec.Name,
+	}, "WordPress 装好了，账号密码只显示这一次，请记好")
+}
+
+func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	m := jsonBody(r)
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			s := &db.Sites[i]
+			if v := strings.TrimSpace(strVal(m, "domain")); v != "" {
+				if !safeToken(v) {
+					failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
+					return
+				}
+				s.Domain = v
+			}
+			if v := strings.TrimSpace(strVal(m, "root_path")); v != "" {
+				if !strings.HasPrefix(v, "/") || strings.Contains(v, "..") || !underWebRoot(v) {
+					failJSON(w, "网站根目录不合法：必须落在站点根目录 "+NginxWebRoot+" 之内", 1)
+					return
+				}
+				s.RootPath = v
+			}
+			if v := strVal(m, "remark"); v != "" {
+				s.Remark = v
+			}
+			if v, ok := m["port"]; ok {
+				p := intFromAny(v, s.Port)
+				if p < 1 || p > 65535 {
+					failJSON(w, "端口要在 1~65535 之间", 1)
+					return
+				}
+				s.Port = p
+			}
+			if v, ok := m["php_enabled"]; ok {
+				s.PHPEnabled = intFromAny(v, 0)
+				if s.PHPEnabled > 1 {
+					s.PHPEnabled = 1
+				}
+			}
+			conf := renderNginxConf(s.Name, s.Domain, s.RootPath, s.Port, s.PHPEnabled)
+			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
+			_ = os.WriteFile(localConf, []byte(conf), 0o644)
+			// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
+			if s.Status == 1 {
+				if err := publishNginx(s.Name, localConf); err != nil {
+					failJSON(w, err.Error(), 1)
+					return
+				}
+			}
+			db.save()
+			db.logOp(sessionOf(r).Username, "更新站点", itoa(id))
+			okJSON(w, nil, "站点已更新")
+			return
+		}
+	}
+	failJSON(w, "更新失败", 1)
+}
+
+func renderNginxConf(name, domain, root string, port, php int) string {
+	// PHP-FPM 走系统 socket，兼容不同 PHP 版本；找不到时回退到本机 9000 端口。
+	fpmSock := findFpmSocket()
+	fpmPass := "127.0.0.1:9000"
+	if fpmSock != "" {
+		fpmPass = "unix:" + fpmSock
+	}
+	phpBlock := ""
+	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
+	fallback := "=404"
+	if php == 1 {
+		fallback = "/index.php?$args"
+		phpBlock = `            location ~ \.php$ {
+                fastcgi_pass ` + fpmPass + `;
+                fastcgi_index index.php;
+                fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+                include fastcgi_params;
+            }
+`
+	}
+	// 域名带不带 www 都写上，两个都能访问；本来就带 www 就别再加一层 www.www
+	serverName := domain + " www." + domain
+	if strings.HasPrefix(domain, "www.") {
+		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
+	}
+	return "# 三亿控云生成 - 站点 " + name + "\n" +
+		"server {\n" +
+		"    listen " + itoa(port) + ";\n" +
+		"    server_name " + serverName + ";\n" +
+		"    root " + root + ";\n" +
+		"    index index.html index.php;\n" +
+		"    client_max_body_size 100m;\n" +
+		"    location / {\n" +
+		"        try_files $uri $uri/ " + fallback + ";\n" +
+		"    }\n" +
+		phpBlock +
+		"}\n"
+}
+
+func defaultIndex(name, domain string) string {
+	return "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">" +
+		"<title>" + name + "</title><style>body{font-family:sans-serif;background:#f5f7fa;" +
+		"display:flex;align-items:center;justify-content:center;height:100vh;margin:0;color:#333}" +
+		".card{background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.08);" +
+		"padding:48px;text-align:center}h1{color:#16a085}</style></head><body>" +
+		"<div class=\"card\"><h1>站点 " + name + " 已就绪</h1>" +
+		"<p>该站点由 <b>三亿控云</b> 创建。</p></div></body></html>\n"
+}
+
+// ---------- 数据库 ----------
+func apiDatabasesList(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, db.Dbs, "ok")
+}
+
+func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	for i := range db.Dbs {
+		if db.Dbs[i].ID == id {
+			rec := db.Dbs[i]
+			// 先在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，避免“看着没了其实还在”。
+			stmts := []string{
+				fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
+				fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
+				"FLUSH PRIVILEGES;",
+			}
+			for _, sql := range stmts {
+				if _, code, err := runRoot("mariadb", []string{"-e", sql}, acmeOtherTimeout); err != nil || code != 0 {
+					failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
+					return
+				}
+			}
+			db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
+			db.save()
+			db.logOp(sessionOf(r).Username, "删除数据库", rec.Name)
+			okJSON(w, nil, "数据库和用户都已删除")
+			return
+		}
+	}
+	failJSON(w, "数据库不存在", 1)
+}
+
+// ---------- 工具 ----------
+func pathID(r *http.Request, key string) int {
+	return intFromAny(r.PathValue(key), 0)
+}
+
+// safeToken 白名单校验：站点名/域名只允许字母、数字、点、横线、下划线，杜绝路径穿越与配置注入
+func safeToken(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	// 纯点号（如 ".."）虽然字符合法，但拼进路径就是上级目录，单独拒绝
+	if strings.Trim(s, ".") == "" {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '.', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func intFromAny(v any, def int) int {
+	switch t := v.(type) {
+	case float64:
+		return int(t)
+	case int:
+		return t
+	case string:
+		n := 0
+		for _, c := range t {
+			if c < '0' || c > '9' {
+				return def
+			}
+			n = n*10 + int(c-'0')
+		}
+		if n == 0 {
+			return def
+		}
+		return n
+	}
+	return def
+}

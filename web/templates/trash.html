@@ -1,0 +1,94 @@
+{{define "page_title"}}回收站{{end}}
+{{define "crumb"}}删掉的东西在这里，30 天内可以还原，到期自动清{{end}}
+
+{{define "tools"}}
+  <button class="btn btn-danger" onclick="emptyTrash()">清空回收站</button>
+{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>删错了别慌。</b> 这里放着最近删掉的文件和站点，点「还原」就回到原来的位置。
+  超过 30 天会自动清掉，想马上腾地方就点「彻底删除」。
+</div>
+<div class="card">
+  <div class="card-body">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>名称</th><th>原来的位置</th><th>大小</th><th>删除时间</th><th style="text-align:right">操作</th></tr>
+        </thead>
+        <tbody id="trash-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function trashIcon(isDir) {
+  if (isDir) return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#eab308" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+  return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/></svg>`;
+}
+
+async function loadTrash() {
+  try {
+    const d = await Sanyi.api("/api/trash");
+    const tbody = document.getElementById("trash-body");
+    tbody.innerHTML = "";
+    if (!d.items.length) {
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><p>回收站是空的</p></div></td></tr>`;
+      return;
+    }
+    d.items.forEach((t) => {
+      const id = Sanyi.escAttr(t.id);
+      const ops = `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">还原</button>
+        <button class="btn btn-sm btn-danger" data-act="purge" data-id="${id}">彻底删除</button>`;
+      tbody.innerHTML += `<tr>
+        <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.original_path)}</td>
+        <td>${t.size_str}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}</td>
+        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+      </tr>`;
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+document.getElementById("trash-body").addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el) return;
+  const id = el.dataset.id;
+  if (el.dataset.act === "restore") {
+    try {
+      const d = await Sanyi.api(`/api/trash/${id}/restore`, "POST");
+      Sanyi.toast(d.msg || "已还原"); loadTrash();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  } else if (el.dataset.act === "purge") {
+    const ok = await Sanyi.confirmDialog({
+      title: "彻底删除",
+      message: "彻底删掉就找不回来了，确定吗？",
+    });
+    if (!ok) return;
+    try {
+      await Sanyi.api(`/api/trash/${id}/purge`, "POST");
+      Sanyi.toast("已彻底删除"); loadTrash();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  }
+});
+
+async function emptyTrash() {
+  const ok = await Sanyi.confirmDialog({
+    title: "清空回收站",
+    message: "里面的东西会全部彻底删掉，找不回来，确定吗？",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/trash/empty", "POST");
+    Sanyi.toast("回收站已清空"); loadTrash();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+loadTrash();
+</script>
+{{end}}

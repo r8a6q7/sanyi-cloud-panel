@@ -1,0 +1,19 @@
+# 编译产物
+sanyi-panel
+sanyi-panel.exe
+*.test
+
+# 运行时数据（含密码哈希、日志、站点配置，绝对不能上传）
+data/
+logs/
+*.log
+
+# 备份与临时文件
+*.bak
+*.bak2
+sc*.txt
+.DS_Store
+
+# Release 附件用的编译产物
+sanyi-panel-linux-amd64
+sanyi-panel-linux-arm64

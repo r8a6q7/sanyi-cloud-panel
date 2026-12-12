@@ -1,0 +1,114 @@
+{{define "page_title"}}数据库{{end}}
+{{define "crumb"}}网站存数据的地方（可选功能，不懂可以先跳过）{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
+  <b>两种建法：</b>在「我的网站」给站点点「装 WordPress」，会自动建好独立的库；
+  也可以在这一页点右上角「新建数据库」手动建。所有账号都只允许本机连接，外面摸不到 3306 端口。
+</div>
+
+<div class="page-actions" style="display:flex;justify-content:flex-end;margin-bottom:12px">
+  <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
+</div>
+
+<div class="grid grid-2" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>数据库总数</div>
+    <div class="value" id="db-count">{{len .Databases}}</div>
+    <div class="extra">面板已纳管的数据库实例</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>默认字符集</div>
+    <div class="value" style="font-size:22px">utf8mb4</div>
+    <div class="extra">支持 emoji 与中文全字符集</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>库名</th><th>状态</th><th>大小</th><th>给哪个网站</th><th>账号</th><th>能从哪连</th><th>创建时间</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Databases}}
+        <tr>
+          <td class="mono"><b>{{.Name}}</b></td>
+          <td>{{if index $.RealDbs .Name}}<span class="tag tag-green">正常</span>{{else}}<span class="tag tag-red">库里没找到</span>{{end}}</td>
+          <td class="mono">{{if index $.DbSizes .Name}}{{index $.DbSizes .Name}} MB{{else}}-{{end}}</td>
+          <td>{{if .SiteName}}{{.SiteName}}{{else}}<span style="color:var(--text-2)">未关联</span>{{end}}</td>
+          <td class="mono">{{if .Account}}{{.Account}}{{else}}-{{end}}</td>
+          <td class="mono"><span class="tag tag-green">仅本机</span></td>
+          <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="passDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">改密码</button>
+              <button class="btn btn-sm btn-danger" onclick="delDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点右上角「新建数据库」，或去「我的网站」给站点点「装 WordPress」</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function newDb() {
+  Sanyi.formDialog({
+    title: "新建数据库",
+    fields: [
+      { name: "name", label: "数据库名", placeholder: "例如 myshop", hint: "3-32 位，小写字母开头，只能含小写字母、数字、下划线" },
+      { name: "account", label: "登录账号（留空则跟库名一样）", placeholder: "默认与库名相同", advanced: true },
+      { name: "password", label: "登录密码（留空自动生成 24 位强密码）", type: "password", advanced: true },
+      { name: "remark", label: "备注（给自己看的）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.name) return Sanyi.toast("数据库名得填", "error");
+      try {
+        await Sanyi.api("/api/databases", "POST", data);
+        Sanyi.toast("数据库已建好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+function passDb(id, name) {
+  Sanyi.formDialog({
+    title: `改「${name}」的密码`,
+    fields: [
+      { name: "password", label: "新密码", type: "password", placeholder: "8-64 位", hint: "改完记得同步更新网站配置文件里的数据库密码" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.password || data.password.length < 8) return Sanyi.toast("新密码至少 8 位", "error");
+      try {
+        await Sanyi.api(`/api/databases/${id}/password`, "POST", { password: data.password });
+        Sanyi.toast("密码已改好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function delDb(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删除数据库",
+    message: `确定删除数据库「${Sanyi.esc(name)}」吗？<b>里面的文章和数据会一起永久删除，找不回来</b>。建议先去「备份」做一次全量备份。`,
+    okText: "确认永久删除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/databases/${id}`, "DELETE");
+    Sanyi.toast("数据库和账号都已删除");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

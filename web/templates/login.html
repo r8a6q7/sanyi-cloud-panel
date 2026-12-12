@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 - {{.PanelName}}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script>
+    (function () {
+      try { document.documentElement.setAttribute("data-theme", localStorage.getItem("sanyi-theme") || "light"); }
+      catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+    })();
+  </script>
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="logo">
+      <img src="/static/img/logo.svg" alt="logo">
+      <div>
+        <h2>{{.PanelName}}</h2>
+      </div>
+    </div>
+    <div class="sub">登录进来就能管你的服务器，不用记命令</div>
+
+    {{if .Settings.error}}
+      <div class="alert alert-danger">{{.Settings.error}}</div>
+    {{end}}
+
+    <form method="post" action="/login">
+      <div class="field">
+        <label>用户名</label>
+        <input type="text" name="username" value="{{if .Settings.username}}{{.Settings.username}}{{else}}admin{{end}}" autocomplete="username" placeholder="请输入用户名" required autofocus>
+      </div>
+      <div class="field">
+        <label>密码</label>
+        <input type="password" name="password" autocomplete="current-password" placeholder="请输入密码" required>
+      </div>
+      <button type="submit" class="btn btn-primary">进 去</button>
+    </form>
+
+    <div class="first-time">
+      <b>第一次用？</b>
+      <span>账号填 <code>admin</code>，密码填 <code>sanyi@2026</code>，就能进来。</span>
+      <span>进来后<b>第一件事先去「设置」改密码</b>，出厂密码谁都知道。</span>
+    </div>
+
+    <div class="foot">
+      面板版本 v{{.PanelVersion}}
+    </div>
+
+    <div class="maker">
+      由 <a href="https://www.sishuix.com" target="_blank" rel="noopener">泗水县亿晨信息科技工作室</a> 出品
+    </div>
+  </div>
+</div>
+</body>
+</html>

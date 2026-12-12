@@ -1,0 +1,319 @@
+// 页面处理器
+package main
+
+import (
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	failMu   sync.Mutex
+	failures = map[string]struct {
+		count int
+		ts    int64
+	}{}
+)
+
+// failKey 用 IP + 账号做键：避免攻击者换 IP 刷同一账号，也避免
+// 别人故意输错密码把管理员账号锁死（拒绝服务）。
+func failKey(ip, username string) string { return ip + "|" + username }
+
+// pruneFailures 清掉过期记录并限制总量，防止未登录请求把 map 撑爆。
+func pruneFailures(nowTs int64) {
+	if len(failures) < 3000 {
+		return
+	}
+	for k, v := range failures {
+		if nowTs-v.ts > int64(LoginLockSeconds)*2 {
+			delete(failures, k)
+		}
+	}
+	if len(failures) > 10000 {
+		failures = map[string]struct {
+			count int
+			ts    int64
+		}{}
+	}
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	// 只有请求确实来自本机（或内网反代）时才采信 X-Forwarded-For。
+	// 否则任何人都能随手伪造 XFF 换着 IP 刷密码，登录失败锁定就形同虚设。
+	if isTrustedProxy(host) {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			parts := strings.Split(fwd, ",")
+			// 反代会把真实客户端 IP 追加在末尾，取最后一个才可信
+			if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
+				return ip
+			}
+		}
+	}
+	return host
+}
+
+func isTrustedProxy(host string) bool {
+	ip := net.ParseIP(host)
+	// 只信任本机回环：我们推荐的 Nginx 反代就装在同一台机器上（127.0.0.1）。
+	// 若信任内网地址，同网段的任何人都能伪造 XFF 绕过登录锁定。
+	return ip != nil && ip.IsLoopback()
+}
+
+func handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		// 未知路径命中兜底：未登录先登录，已登录显示 404
+		if readSession(r) == nil {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		handle404(w, r)
+		return
+	}
+	if readSession(r) != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/login", http.StatusFound)
+}
+
+func handleLogin(w http.ResponseWriter, r *http.Request) {
+	if readSession(r) != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
+	renderPage(w, "login", PageData{})
+}
+
+func handleLoginPost(w http.ResponseWriter, r *http.Request) {
+	r.ParseForm()
+	username := strings.TrimSpace(r.FormValue("username"))
+	password := r.FormValue("password")
+	ip := clientIP(r)
+
+	// 用户名限长：不限的话，攻击者每次换一个超长用户名，就能把
+	// 失败计数表（failures map）灌成内存炸弹，也绕过按账号的锁定。
+	if len(username) > 64 {
+		renderLoginError(w, "", "用户名太长了（最多 64 个字符）")
+		return
+	}
+
+	failMu.Lock()
+	nowTs := time.Now().Unix()
+	pruneFailures(nowTs)
+	key := failKey(ip, username)
+	f := failures[key]
+	if nowTs-f.ts < int64(LoginLockSeconds) && f.count >= LoginFailLimit {
+		remain := int(LoginLockSeconds) - int(nowTs-f.ts)
+		failMu.Unlock()
+		db.logLogin(username, ip, "blocked", "账号被锁定")
+		renderLoginError(w, username, "登录失败次数过多，账号已临时锁定 "+itoa(remain)+" 秒")
+		return
+	}
+	failMu.Unlock()
+
+	user := db.findUser(username)
+	if user != nil && user.Status == 1 && checkPassword(user.Password, password) {
+		failMu.Lock()
+		delete(failures, key)
+		failMu.Unlock()
+		db.logLogin(username, ip, "success", "登录成功")
+		issueSession(w, r, user.ID, user.Username, user.Role)
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
+
+	failMu.Lock()
+	cur := failures[key]
+	cur.count++
+	cur.ts = time.Now().Unix()
+	failures[key] = cur
+	failMu.Unlock()
+	db.logLogin(username, ip, "failed", "用户名或密码错误")
+	renderLoginError(w, username, "用户名或密码错误（第 "+itoa(cur.count)+" 次失败）")
+}
+
+func renderLoginError(w http.ResponseWriter, username, msg string) {
+	renderPage(w, "login", PageData{
+		Settings: map[string]any{"error": msg, "username": username},
+	})
+}
+
+func handleLogout(w http.ResponseWriter, r *http.Request) {
+	clearSession(w)
+	http.Redirect(w, r, "/login", http.StatusFound)
+}
+
+func pageBase(r *http.Request, active string) PageData {
+	s := sessionOf(r)
+	username := "admin"
+	avatar := "A"
+	if s != nil {
+		username = s.Username
+		if username != "" {
+			avatar = strings.ToUpper(username[:1])
+		}
+	}
+	return PageData{Active: active, CurrentUsername: username, Avatar: avatar,
+		DefaultPassInUse: db.getSetting("default_password_in_use") != "0",
+		SiteCount:        len(db.Sites),
+		CertCount:        len(db.Certs),
+	}
+}
+
+func handleDashboard(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "dashboard", pageBase(r, "dashboard"))
+}
+
+// 已迁入真实模板的页面
+func handleSites(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "sites")
+	pd.Sites = db.Sites
+	pd.Databases = db.Dbs
+	renderPage(w, "sites", pd)
+}
+
+func handleDatabases(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "databases")
+	pd.Databases = db.Dbs
+	// MariaDB 可用就拉真实状态，没装/没起就给空 map，页面照常显示
+	pd.RealDbs = map[string]bool{}
+	pd.DbSizes = map[string]string{}
+	if mariadbReady() {
+		if names, err := realDatabaseNames(); err == nil {
+			pd.RealDbs = names
+		}
+		for _, d := range db.Dbs {
+			if s := realDatabaseSize(d.Name); s != "" {
+				pd.DbSizes[d.Name] = s
+			}
+		}
+	}
+	renderPage(w, "databases", pd)
+}
+
+// 文件管理：前端渲染，后端只出壳页
+func handleFiles(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "files", pageBase(r, "files"))
+}
+
+// 回收站：前端渲染，后端只出壳页
+func handleTrash(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "trash", pageBase(r, "trash"))
+}
+
+// 备份与诊断：前端渲染，后端只出壳页
+func handleBackup(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "backup", pageBase(r, "backup"))
+}
+
+func handleCron(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "cron")
+	pd.Jobs = db.Crons
+	renderPage(w, "cron", pd)
+}
+
+func handleFirewall(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "firewall")
+	pd.Rules = db.Rules
+	allow := 0
+	for _, rl := range db.Rules {
+		if rl.Action == "allow" {
+			allow++
+		}
+	}
+	pd.AllowCount = allow
+	avail, msg := firewallStatus()
+	pd.FwAvailable = avail
+	pd.FwMsg = msg
+	renderPage(w, "firewall", pd)
+}
+
+func handleSSL(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "ssl")
+	pd.Certs = db.Certs
+	valid, expired := 0, 0
+	for _, c := range db.Certs {
+		switch c.Status {
+		case "valid":
+			valid++
+		case "expired":
+			expired++
+		}
+	}
+	pd.ValidCount = valid
+	pd.ExpiredCount = expired
+	renderPage(w, "ssl", pd)
+}
+
+func firewallStatus() (bool, string) {
+	for _, t := range []string{"firewalld", "ufw", "iptables"} {
+		if runCmd("command -v "+t) != "" {
+			return true, "运行中"
+		}
+	}
+	return false, "当前环境未检测到防火墙工具"
+}
+
+func handleDocker(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "docker")
+	pd.DockerInstalled = dockerInstalled()
+	pd.DockerOK, pd.DockerMsg = dockerDaemonOK()
+	pd.Containers = []map[string]any{}
+	pd.Images = []map[string]any{}
+	pd.RunningCount = 0
+	if pd.DockerOK {
+		pd.Containers = dockerListContainers()
+		pd.Images = dockerListImages()
+		for _, c := range pd.Containers {
+			if c["running"] == true {
+				pd.RunningCount++
+			}
+		}
+	}
+	renderPage(w, "docker", pd)
+}
+
+func handleApps(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "apps")
+	pd.Components = marketComponents()
+	renderPage(w, "apps", pd)
+}
+
+func handleSettings(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "settings")
+	pd.PanelName = db.getSetting("panel_name")
+	if pd.PanelName == "" {
+		pd.PanelName = PanelName
+	}
+	renderPage(w, "settings", pd)
+}
+
+func handle404(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(404)
+	renderPage(w, "404", PageData{})
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	if neg {
+		b = append([]byte{'-'}, b...)
+	}
+	return string(b)
+}

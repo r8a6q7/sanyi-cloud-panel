@@ -1,0 +1,322 @@
+// MariaDB 数据库 + WordPress 博客部署。
+// 不造轮子：装系统官方包，数据库用 mariadb 命令，WordPress 用 wp-cli。
+// 安全口径：所有用户输入与生成的密码都作为独立参数传给进程，不拼进 shell。
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	// 支持系统上的官方包名（Ubuntu 22.04/24.04、Debian 12 通用）
+	mariadbPackages = "mariadb-server"
+	phpPackages     = "php-fpm php-mysql php-cli php-curl php-gd php-mbstring php-xml php-xmlrpc php-intl php-zip"
+	wpCliURL        = "https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+	wpCliPath       = "/usr/local/bin/wp"
+	dbHost          = "127.0.0.1"
+	dbNamePrefix    = "sanyi_"
+	// 密码只用无歧义字符，避免引号/反斜杠干扰 SQL 与配置
+	passAlphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+)
+
+// ---------- 执行器：以指定用户身份跑程序 ----------
+
+// runAs 以给定系统用户身份执行；指定用户时统一用 sudo -u（生产为 root、本机为普通用户均可）。
+func runAs(user, bin string, args []string, timeout time.Duration) (string, int, error) {
+	if user != "" {
+		bin, args = "sudo", append([]string{"-n", "-u", user, bin}, args...)
+	}
+	return runArgs(bin, args, timeout)
+}
+
+// runRoot 需要 root 权限时：非 root 自动加 sudo -n。
+func runRoot(bin string, args []string, timeout time.Duration) (string, int, error) {
+	if os.Geteuid() != 0 {
+		bin, args = "sudo", append([]string{"-n", bin}, args...)
+	}
+	return runArgs(bin, args, timeout)
+}
+
+// ---------- 环境确保 ----------
+
+func hasBin(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+// ensureAppStack 确认 MariaDB、PHP、wp-cli 都在；缺了就用固定命令装，命令不含用户输入。
+func ensureAppStack() error {
+	missing := []string{}
+	if !hasBin("mariadb") || !hasBin("mariadbd") {
+		missing = append(missing, mariadbPackages)
+	}
+	if !hasBin("php") || !hasBin("php-fpm") && !hasBin("php-fpm8.1") && !hasBin("php-fpm8.2") {
+		missing = append(missing, phpPackages)
+	}
+	if len(missing) > 0 {
+		cmd := "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
+			strings.Join(missing, " ")
+		if out := runCmdTimeout(cmd, 10*time.Minute); !hasBin("mariadb") {
+			return fmt.Errorf("环境没装成功：%s", out)
+		}
+	}
+	if !hasBin("wp") {
+		cmd := "curl -fsSL " + wpCliURL + " -o " + wpCliPath + " && chmod +x " + wpCliPath
+		if out := runCmdTimeout(cmd, acmeOtherTimeout); !hasBin("wp") {
+			return fmt.Errorf("wp-cli 没装成功：%s", out)
+		}
+	}
+	if err := ensureMariaDBRunning(); err != nil {
+		return err
+	}
+	return ensurePhpFpmRunning()
+}
+
+func ensureMariaDBRunning() error {
+	// 生产由 systemd 管理；容器里手动拉起，仅监听本机。
+	out, code, err := runRoot("mariadb", []string{"-e", "SELECT 1;"}, acmeOtherTimeout)
+	if err == nil && code == 0 {
+		return nil
+	}
+	if os.Geteuid() == 0 {
+		_ = os.MkdirAll("/var/run/mysqld", 0o755)
+	}
+	start := "mkdir -p /var/run/mysqld && chown mysql:mysql /var/run/mysqld && " +
+		"nohup mariadbd --user=mysql --bind-address=127.0.0.1 >/tmp/mariadbd.log 2>&1 &"
+	runCmdTimeout(start, acmeOtherTimeout)
+	if err := waitFor(func() bool {
+		_, c, e := runRoot("mariadb", []string{"-e", "SELECT 1;"}, 10*time.Second)
+		return e == nil && c == 0
+	}, 30*time.Second); err != nil {
+		return fmt.Errorf("数据库起不来：%s", out)
+	}
+	return nil
+}
+
+func ensurePhpFpmRunning() error {
+	if sock := findFpmSocket(); sock != "" {
+		return nil
+	}
+	runCmdTimeout("mkdir -p /run/php && (php-fpm -D || php-fpm8.1 -D || php-fpm8.2 -D)",
+		acmeOtherTimeout)
+	if err := waitFor(func() bool { return findFpmSocket() != "" }, 20*time.Second); err != nil {
+		return fmt.Errorf("PHP-FPM 起不来，看看 php-fpm 装好了没")
+	}
+	return nil
+}
+
+// findFpmSocket 探测 PHP-FPM 的 socket 路径，兼容不同 PHP 版本。
+func findFpmSocket() string {
+	matches, _ := filepath.Glob("/run/php/php*-fpm.sock")
+	if len(matches) > 0 {
+		return matches[0]
+	}
+	return ""
+}
+
+// waitFor 轮询条件直到成立或超时。
+func waitFor(cond func() bool, max time.Duration) error {
+	deadline := time.Now().Add(max)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("等待超时")
+}
+
+// ---------- 随机密码与标识 ----------
+
+func randomPassword(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	var sb strings.Builder
+	for _, v := range b {
+		sb.WriteByte(passAlphabet[int(v)%len(passAlphabet)])
+	}
+	return sb.String()
+}
+
+// dbIdent 把站点名转成合法的数据库名/用户名片段。
+func dbIdent(siteName string) string {
+	var sb strings.Builder
+	for _, r := range strings.ToLower(siteName) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			sb.WriteRune(r)
+		}
+	}
+	id := sb.String()
+	if id == "" {
+		id = "site"
+	}
+	// MySQL 标识符最长 64，预留前缀与去重空间
+	if len(id) > 16 {
+		id = id[:16]
+	}
+	return id
+}
+
+// uniqueDbIdent 生成不与现有库重名的标识（重名追加序号）。
+func uniqueDbIdent(base string) string {
+	used := map[string]bool{}
+	for _, d := range db.Dbs {
+		used[d.Name] = true
+	}
+	name := dbNamePrefix + base
+	if !used[name] {
+		return name
+	}
+	for i := 2; i < 100; i++ {
+		cand := fmt.Sprintf("%s%s%d", dbNamePrefix, base, i)
+		if !used[cand] {
+			return cand
+		}
+	}
+	return name
+}
+
+// ---------- 建库建用户 ----------
+
+// provisionDatabase 为站点建独立库和独立用户，只允许本机连接；返回台账记录。
+func provisionDatabase(siteName string) (*Database, error) {
+	if err := ensureAppStack(); err != nil {
+		return nil, err
+	}
+	dbName := uniqueDbIdent(dbIdent(siteName))
+	dbUser := dbName
+	if len(dbUser) > 32 {
+		dbUser = dbUser[:32]
+	}
+	dbPass := randomPassword(24)
+
+	// 用独立参数执行，密码由我们生成、字符集安全，单引号包裹无注入风险。
+	stmts := []string{
+		fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", dbName),
+		fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';", dbUser, dbPass),
+		// 再执行一次 ALTER，保证密码与台账一致；用户已存在时 CREATE 不会更新密码。
+		fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';", dbUser, dbPass),
+		fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';", dbName, dbUser),
+		"FLUSH PRIVILEGES;",
+	}
+	for _, sql := range stmts {
+		if _, code, err := runRoot("mariadb", []string{"--default-character-set", "utf8mb4", "-e", sql},
+			acmeOtherTimeout); err != nil || code != 0 {
+			return nil, fmt.Errorf("建库没成功：%s", sql)
+		}
+	}
+	rec := &Database{
+		Name: dbName, DbType: "MariaDB", Charset: "utf8mb4",
+		Account: dbUser, Password: dbPass, Host: "localhost",
+		SiteName: siteName, Size: "0.00 MB",
+		Remark: "WordPress 专用，仅本机可连", CreatedAt: now(),
+	}
+	rec.ID = db.next("databases")
+	db.Dbs = append(db.Dbs, *rec)
+	db.save()
+	return rec, nil
+}
+
+// ---------- WordPress 部署 ----------
+
+// WordPressOptions 部署所需的人话参数，都有默认值，用户可以不填。
+type WordPressOptions struct {
+	SiteRoot   string
+	SiteDomain string
+	DB         *Database
+	Title      string
+	AdminUser  string
+	AdminPass  string
+	AdminEmail string
+}
+
+// deployWordPress 下载、配置、安装 WordPress，并设好中文和伪静态。
+func deployWordPress(opts WordPressOptions) error {
+	if err := ensureAppStack(); err != nil {
+		return err
+	}
+	root := strings.TrimRight(opts.SiteRoot, "/")
+	// 先建好目录（root 可穿透 0700 数据目录，避免 www-data 因父目录不可穿越而失败）。
+	if _, code, err := runRoot("bash", []string{"-c", "mkdir -p " + shellQuote(root)},
+		acmeOtherTimeout); err != nil || code != 0 {
+		return fmt.Errorf("站点目录建不起来，无法继续")
+	}
+
+	// wp 以 root 运行并加 --allow-root：不受目录穿越限制，装完统一把文件交给 www-data。
+	wp := func(extra ...string) (string, int, error) {
+		args := append([]string{"--path=" + root, "--no-color", "--allow-root"}, extra...)
+		return runRoot("wp", args, 8*time.Minute)
+	}
+
+	// 1) 下载中文版
+	if _, code, err := wp("core", "download", "--locale=zh_CN"); err != nil && code != 0 {
+		return fmt.Errorf("WordPress 没下载下来，检查网络")
+	}
+	// 2) 生成配置
+	if _, code, err := wp("config", "create",
+		"--dbname="+opts.DB.Name,
+		"--dbuser="+opts.DB.Account,
+		"--dbpass="+opts.DB.Password,
+		"--dbhost="+dbHost,
+		"--dbcharset=utf8mb4", "--force"); err != nil && code != 0 {
+		return fmt.Errorf("数据库配置没生成成功")
+	}
+	// 3) 安装
+	siteURL := "http://" + opts.SiteDomain
+	if _, code, err := wp("core", "install",
+		"--url="+siteURL,
+		"--title="+opts.Title,
+		"--admin_user="+opts.AdminUser,
+		"--admin_password="+opts.AdminPass,
+		"--admin_email="+opts.AdminEmail,
+		"--skip-email"); err != nil && code != 0 {
+		return fmt.Errorf("WordPress 没装成功，多半是数据库连不上")
+	}
+	// 4) 伪静态（中文包已随中文版下载生效）
+	if _, code, err := wp("rewrite", "structure", "/%postname%/"); err != nil && code != 0 {
+		return fmt.Errorf("伪静态没设好，不影响使用")
+	}
+	// 装完把整个站点目录交给 www-data，nginx 才能正常读写
+	if _, code, err := runRoot("bash", []string{"-c",
+		"chown -R www-data:www-data " + shellQuote(root)}, acmeOtherTimeout); err != nil || code != 0 {
+		return fmt.Errorf("WordPress 装好了，但文件权限没改对")
+	}
+	return nil
+}
+
+// ---------- 数据库备份/恢复 ----------
+
+// dumpDatabase 用 mariadb-dump 导出单个库到指定文件。
+func dumpDatabase(rec Database, dest string) error {
+	args := []string{"--single-transaction", "--default-character-set=utf8mb4",
+		"--result-file=" + dest, rec.Name}
+	if _, code, err := runRoot("mariadb-dump", args, 3*time.Minute); err != nil || code != 0 {
+		return fmt.Errorf("数据库 %s 没导出成功", rec.Name)
+	}
+	return nil
+}
+
+// importDatabase 把 SQL 文件通过标准输入导回对应库。
+func importDatabase(rec Database, sqlFile string) error {
+	base := []string{"--default-character-set=utf8mb4", rec.Name}
+	if os.Geteuid() != 0 {
+		// 非 root：用该库自己的账号导入，密码作为独立参数，SQL 走 stdin。
+		args := append([]string{"-u", rec.Account, "-p" + rec.Password, "-h", "127.0.0.1"}, base...)
+		if _, code, err := runArgsStdin("mariadb", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
+			return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+		}
+		return nil
+	}
+	// root：经 sudo 调 mariadb，SQL 走 stdin。
+	args := append([]string{"-n", "mariadb"}, base...)
+	if _, code, err := runArgsStdin("sudo", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
+		return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+	}
+	return nil
+}

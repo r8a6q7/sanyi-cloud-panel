@@ -1,0 +1,265 @@
+// 数据访问层：纯标准库的 JSON 文件存储，离线可用，零第三方依赖。
+// 数据表结构与 Python 版保持一致。
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"os"
+	"sync"
+	"time"
+)
+
+// ---------- 数据模型（与 Python 版表结构一致） ----------
+type User struct {
+	ID        int    `json:"id"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	Role      string `json:"role"`
+	Status    int    `json:"status"`
+	SessToken string `json:"sess_token,omitempty"` // 会话版本令牌：改密后更换使旧会话失效
+	CreatedAt string `json:"created_at"`
+}
+
+type Site struct {
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Domain     string `json:"domain"`
+	RootPath   string `json:"root_path"`
+	Port       int    `json:"port"`
+	PHPEnabled int    `json:"php_enabled"`
+	Status     int    `json:"status"`
+	Remark     string `json:"remark"`
+	CreatedAt  string `json:"created_at"`
+}
+
+type Database struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	DbType    string `json:"db_type"`
+	Charset   string `json:"charset"`
+	Account   string `json:"account"`
+	Password  string `json:"password"`
+	Host      string `json:"host"`
+	SiteName  string `json:"site_name"`
+	Size      string `json:"size"`
+	Remark    string `json:"remark"`
+	CreatedAt string `json:"created_at"`
+}
+
+type CronJob struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	Timing    string `json:"timing"`
+	Command   string `json:"command"`
+	Status    int    `json:"status"`
+	LastRun   string `json:"last_run"`
+	Remark    string `json:"remark"`
+	CreatedAt string `json:"created_at"`
+}
+
+type FirewallRule struct {
+	ID        int    `json:"id"`
+	Direction string `json:"direction"`
+	Protocol  string `json:"protocol"`
+	Port      string `json:"port"`
+	Source    string `json:"source"`
+	Action    string `json:"action"`
+	Remark    string `json:"remark"`
+	Status    int    `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
+type SSLCert struct {
+	ID        int    `json:"id"`
+	Domain    string `json:"domain"`
+	Issuer    string `json:"issuer"`
+	ValidFrom string `json:"valid_from"`
+	ValidTo   string `json:"valid_to"`
+	Status    string `json:"status"`
+	CertPath  string `json:"cert_path"`
+	KeyPath   string `json:"key_path"`
+	Remark    string `json:"remark"`
+	CreatedAt string `json:"created_at"`
+}
+
+type LoginLog struct {
+	ID        int    `json:"id"`
+	Username  string `json:"username"`
+	IP        string `json:"ip"`
+	Result    string `json:"result"`
+	Msg       string `json:"msg"`
+	CreatedAt string `json:"created_at"`
+}
+
+type OperationLog struct {
+	ID        int    `json:"id"`
+	Username  string `json:"username"`
+	Action    string `json:"action"`
+	Detail    string `json:"detail"`
+	CreatedAt string `json:"created_at"`
+}
+
+// ---------- 存储 ----------
+type Store struct {
+	mu       sync.Mutex
+	Users    []User            `json:"users"`
+	Sites    []Site            `json:"sites"`
+	Dbs      []Database        `json:"databases"`
+	Crons    []CronJob         `json:"cron_jobs"`
+	Rules    []FirewallRule    `json:"firewall_rules"`
+	Certs    []SSLCert         `json:"ssl_certs"`
+	Logins   []LoginLog        `json:"login_logs"`
+	Ops      []OperationLog    `json:"operation_logs"`
+	Trash    []TrashItem       `json:"trash_items"`
+	Backups  []BackupItem      `json:"backup_items"`
+	Diags    []DiagItem        `json:"diagnostic_items"`
+	Settings map[string]string `json:"settings"`
+	Seq      map[string]int    `json:"seq"`
+}
+
+func now() string { return time.Now().Format("2006-01-02 15:04:05") }
+
+var db *Store
+
+// storeMu 是面板全局数据读写锁（由 server.go 的 storeGuard 中间件统一持有）。
+// 读请求并发、写请求串行，避免并发读写内存切片与 JSON 落盘造成崩溃/脏数据。
+var storeMu sync.RWMutex
+
+func loadStore() *Store {
+	s := &Store{Settings: map[string]string{}, Seq: map[string]int{}}
+	data, err := os.ReadFile(DBPath)
+	if err == nil && len(data) > 0 {
+		_ = json.Unmarshal(data, s)
+	}
+	if s.Settings == nil {
+		s.Settings = map[string]string{}
+	}
+	if s.Seq == nil {
+		s.Seq = map[string]int{}
+	}
+	if s.Trash == nil {
+		s.Trash = []TrashItem{}
+	}
+	if s.Backups == nil {
+		s.Backups = []BackupItem{}
+	}
+	if s.Diags == nil {
+		s.Diags = []DiagItem{}
+	}
+	// 默认管理员与面板设置（首次启动）
+	if len(s.Users) == 0 {
+		s.Users = append(s.Users, User{
+			ID: 1, Username: DefaultAdminUser,
+			Password: hashPassword(DefaultAdminPass),
+			Role:     "admin", Status: 1, SessToken: randomToken(), CreatedAt: now(),
+		})
+		s.Seq["users"] = 1
+	}
+	// 迁移：为旧数据中缺少会话令牌的用户补齐
+	for i := range s.Users {
+		if s.Users[i].SessToken == "" {
+			s.Users[i].SessToken = randomToken()
+		}
+	}
+	for k, v := range map[string]string{
+		"panel_name":    PanelName,
+		"panel_version": PanelVersion,
+		"site_count":    "0",
+		"db_count":      "0",
+		// 标记是否仍在用出厂默认密码，用于前端红条警示
+		"default_password_in_use": "1",
+	} {
+		if _, ok := s.Settings[k]; !ok {
+			s.Settings[k] = v
+		}
+	}
+	s.save()
+	return s
+}
+
+// save 原子落盘：先写临时文件再 rename，避免进程被杀时把 store.json 写坏；
+// 权限 0600，避免同机其他用户读取密码哈希。调用方需持有全局读/写锁。
+func (s *Store) save() {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		log.Printf("[数据] 序列化失败，本次改动未保存: %v", err)
+		return
+	}
+	tmp := DBPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		log.Printf("[数据] 写入临时文件失败（磁盘满或权限不足？）: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, DBPath); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("[数据] 原子替换失败: %v", err)
+		return
+	}
+	_ = os.Chmod(DBPath, 0o600)
+}
+
+func (s *Store) next(table string) int {
+	s.Seq[table]++
+	s.save()
+	return s.Seq[table]
+}
+
+// ---------- 查询与写日志 ----------
+func (s *Store) findUser(username string) *User {
+	for i := range s.Users {
+		if s.Users[i].Username == username {
+			return &s.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *Store) userByID(id int) *User {
+	for i := range s.Users {
+		if s.Users[i].ID == id {
+			return &s.Users[i]
+		}
+	}
+	return nil
+}
+
+func (s *Store) getSetting(key string) string {
+	if v, ok := s.Settings[key]; ok {
+		return v
+	}
+	return ""
+}
+
+func (s *Store) setSetting(key, val string) {
+	s.Settings[key] = val
+	s.save()
+}
+
+// 日志保留上限：面板长期运行日志会无限增长，超出后只保留最近 N 条。
+const maxLogRows = 5000
+
+func (s *Store) logLogin(username, ip, result, msg string) {
+	s.mu.Lock()
+	if len(s.Logins) >= maxLogRows {
+		s.Logins = append([]LoginLog(nil), s.Logins[len(s.Logins)-maxLogRows+1:]...)
+	}
+	s.Logins = append(s.Logins, LoginLog{
+		ID: s.next("login_logs"), Username: username, IP: ip,
+		Result: result, Msg: msg, CreatedAt: now(),
+	})
+	s.mu.Unlock()
+}
+
+func (s *Store) logOp(username, action, detail string) {
+	s.mu.Lock()
+	if len(s.Ops) >= maxLogRows {
+		s.Ops = append([]OperationLog(nil), s.Ops[len(s.Ops)-maxLogRows+1:]...)
+	}
+	s.Ops = append(s.Ops, OperationLog{
+		ID: s.next("operation_logs"), Username: username,
+		Action: action, Detail: detail, CreatedAt: now(),
+	})
+	s.mu.Unlock()
+}
