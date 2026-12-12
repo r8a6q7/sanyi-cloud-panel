@@ -1,0 +1,184 @@
+{{define "page_title"}}容器（Docker）{{end}}
+{{define "crumb"}}进阶功能：跑一些小工具小服务，不影响建站{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>容器是啥？</b> 一个装好了软件的小盒子，拿下来就能跑，不弄脏你的系统，删了就干干净净。
+  <b>你用得上吗？</b> 建站、装 WordPress 用不到它。只有当你想跑 Redis 缓存、另一个数据库、或者某个现成小工具时才用。<b>不用就整页跳过，不影响任何功能。</b>
+</div>
+
+{{if not .DockerInstalled}}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h3>这台机器还没装 Docker</h3></div>
+  <div class="card-body">
+    <p style="color:var(--text-2);margin:0 0 14px">
+      点下面的按钮，面板会用系统官方源帮你装好并启动，全程不用你敲命令，大约 1～2 分钟。
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-primary" onclick="installDocker(this)">帮我装 Docker</button>
+      <span style="color:var(--text-2);font-size:13px">会占用约 400MB 磁盘；<b>1 核 1G 的机器不建议装</b>，会和网站抢内存</span>
+    </div>
+  </div>
+</div>
+<div class="card">
+  <div class="card-head"><h3>不想装？也没关系</h3></div>
+  <div class="card-body">
+    <p style="color:var(--text-2);margin:0">
+      建站、数据库、SSL 证书、备份这些功能<b>完全不依赖 Docker</b>。这页空着不影响你正常用。
+    </p>
+  </div>
+</div>
+{{else if not .DockerOK}}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h3>Docker 装好了，但服务没在跑</h3></div>
+  <div class="card-body">
+    <p style="color:var(--text-2);margin:0 0 14px">{{.DockerMsg}}。点一下把它拉起来，容器才能用。</p>
+    <button class="btn btn-primary" onclick="startDaemon(this)">启动 Docker</button>
+  </div>
+</div>
+{{else}}
+<div class="grid grid-3" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>Docker 状态</div>
+    <div class="value" style="font-size:20px"><span class="ok-text">正常运行</span></div>
+    <div class="extra">{{.DockerMsg}}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>容器总数</div>
+    <div class="value">{{len .Containers}}</div>
+    <div class="extra">正在跑 {{.RunningCount}} 个</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#eab308"></span>镜像数量</div>
+    <div class="value">{{len .Images}}</div>
+    <div class="extra">本地已下载的镜像</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h3>容器列表</h3></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>容器名字</th><th>用的是哪个镜像</th><th>现在</th><th>端口</th><th>跑了多久</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Containers}}
+        <tr>
+          <td><b>{{index . "name"}}</b><div class="mono" style="color:var(--text-2);font-size:12px">{{index . "id"}}</div></td>
+          <td class="mono" style="color:var(--text-2)">{{index . "image"}}</td>
+          <td>
+            {{if index . "running"}}
+              <span class="tag tag-green"><i class="t-dot"></i>在跑</span>
+            {{else}}
+              <span class="tag tag-gray"><i class="t-dot"></i>停着</span>
+            {{end}}
+          </td>
+          <td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{index . "ports"}}</td>
+          <td style="color:var(--text-2);font-size:13px">{{index . "status"}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              {{if index . "running"}}
+                <button class="btn btn-sm" data-id="{{index . "full_id"}}" data-action="restart" onclick="ctl(this)">重启</button>
+                <button class="btn btn-sm" data-id="{{index . "full_id"}}" data-action="stop" onclick="ctl(this)">停止</button>
+              {{else}}
+                <button class="btn btn-sm btn-primary" data-id="{{index . "full_id"}}" data-action="start" onclick="ctl(this)">启动</button>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="6"><div class="empty"><p>还没有容器。想跑一个，看下面「怎么弄第一个容器」</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head"><h3>怎么弄第一个容器</h3></div>
+  <div class="card-body" style="color:var(--text-2)">
+    <p style="margin:0 0 12px">面板能帮你<b>看、启动、停止、重启</b>。新建容器还得敲一条命令（就一条，复制粘贴改个名字），跑完回这页刷新，它就会出现在上面的列表里。</p>
+    <p style="margin:0 0 6px"><b style="color:var(--text-1)">① 跑个 Nginx 网站试试</b>（浏览器开 你的IP:8080 能看到 Nginx 欢迎页）</p>
+    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mynginx -p 8080:80 nginx</pre>
+    <p style="margin:14px 0 6px"><b style="color:var(--text-1)">② 跑个 Redis 缓存</b>（WordPress 装缓存插件时才用得上）</p>
+    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name myredis -p 6379:6379 redis</pre>
+    <p style="margin:14px 0 6px"><b style="color:var(--text-1)">③ 跑个 MySQL</b>（密码记得改，别直接用示例的）</p>
+    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mydb -e MYSQL_ROOT_PASSWORD=换成你的密码 -p 3307:3306 mysql:8</pre>
+    <p style="margin:12px 0 0;font-size:13px">这几个命令里：<b>--name</b> 是给盒子起名字，<b>-p 外面:里面</b> 是把端口露出来（写 8080 就访问 8080），<b>最后那个词</b> 是用哪个镜像。</p>
+  </div>
+</div>
+{{end}}
+
+{{if .DockerOK}}
+<div class="card">
+  <div class="card-head"><h3>本地镜像</h3></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>镜像</th><th>ID</th><th>大小</th></tr></thead>
+      <tbody>
+        {{range .Images}}
+        <tr>
+          <td class="mono"><b>{{index . "repo_tag"}}</b></td>
+          <td class="mono" style="color:var(--text-2)">{{index . "id"}}</td>
+          <td class="mono">{{index . "size"}}</td>
+        </tr>
+        {{else}}
+        <tr><td colspan="3"><div class="empty"><p>还没有镜像。跑上面任意一条命令，会自动下载</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "scripts"}}
+<script>
+async function installDocker(btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: "帮你装 Docker",
+    danger: false,
+    okText: "开始安装",
+    message: "面板会用系统官方源安装并启动，大约 1～2 分钟，期间别关页面。<br>会占用约 400MB 磁盘空间。",
+  });
+  if (!ok) return;
+  btn.disabled = true; btn.textContent = "正在安装，别关页面…";
+  Sanyi.toast("正在安装，大约 1～2 分钟");
+  try {
+    await Sanyi.api("/api/docker/install", "POST");
+    Sanyi.toast("Docker 装好了，正在刷新");
+    setTimeout(() => location.reload(), 900);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false; btn.textContent = "帮我装 Docker";
+  }
+}
+
+async function startDaemon(btn) {
+  btn.disabled = true; btn.textContent = "正在启动…";
+  try {
+    await Sanyi.api("/api/docker/daemon", "POST");
+    Sanyi.toast("Docker 已启动");
+    setTimeout(() => location.reload(), 800);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false; btn.textContent = "启动 Docker";
+  }
+}
+
+async function ctl(btn) {
+  const id = btn.dataset.id, action = btn.dataset.action;
+  const zh = { start: "启动", stop: "停止", restart: "重启" }[action] || action;
+  btn.disabled = true;
+  try {
+    await Sanyi.api(`/api/docker/${id}/${action}`, "POST");
+    Sanyi.toast("已" + zh);
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
+</script>
+{{end}}

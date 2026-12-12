@@ -1,0 +1,374 @@
+// HTTP 服务器：路由、会话中间件、模板渲染、静态资源。
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"html/template"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+)
+
+// ---------- 响应 ----------
+func okJSON(w http.ResponseWriter, data any, msg string) {
+	writeJSON(w, map[string]any{"code": 0, "msg": msg, "data": data})
+}
+
+func failJSON(w http.ResponseWriter, msg string, code int) {
+	writeJSON(w, map[string]any{"code": code, "msg": msg})
+}
+
+func writeJSON(w http.ResponseWriter, obj any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(obj)
+}
+
+// ---------- 模板引擎 ----------
+// 布局：base.html 定义 "layout" 壳（内含 {{template "content" .}} 等槽位），
+// 每个页面 = 独立编译的模板集（base + 该页内容块），避免命名空间冲突。
+type PageData struct {
+	Active          string
+	PanelName       string
+	PanelVersion    string
+	CurrentUsername string
+	Avatar          string
+	// 各页面扩展字段
+	Sites     []Site
+	Databases []Database
+	// RealDbs / DbSizes：从 MariaDB 实时拉的真实状态，用来核对台账、显示真实大小
+	RealDbs         map[string]bool
+	DbSizes         map[string]string
+	Jobs            []CronJob
+	Rules           []FirewallRule
+	Certs           []SSLCert
+	Containers      []map[string]any
+	Images          []map[string]any
+	DockerOK        bool
+	DockerMsg       string
+	DockerInstalled bool
+	RunningCount    int
+	Components      []map[string]any
+	Settings        map[string]any
+	// 防火墙 / SSL 页统计字段
+	FwAvailable  bool
+	FwMsg        string
+	AllowCount   int
+	ValidCount   int
+	ExpiredCount int
+	// 是否仍在使用出厂默认密码（前端显示安全警示条）
+	DefaultPassInUse bool
+	// 首页「新手三步」进度用
+	SiteCount int
+	CertCount int
+}
+
+var (
+	baseContent   string
+	standaloneSet = map[string]bool{"login": true, "404": true, "500": true}
+	pageTmpls     = map[string]*template.Template{}
+	tmplMu        sync.Mutex
+)
+
+func readTemplate(name string) string {
+	b, err := os.ReadFile(filepath.Join(TemplateDir, name+".html"))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func funcs() template.FuncMap {
+	return template.FuncMap{
+		"upper": func(s string) string {
+			if s == "" {
+				return ""
+			}
+			b := []byte(s)
+			if b[0] >= 'a' && b[0] <= 'z' {
+				b[0] -= 32
+			}
+			return string(b)
+		},
+		"len": func(items any) int {
+			v := reflect.ValueOf(items)
+			if v.Kind() == reflect.Slice || v.Kind() == reflect.Array || v.Kind() == reflect.Map || v.Kind() == reflect.String {
+				return v.Len()
+			}
+			return 0
+		},
+		// hasWP 判断站点是否已经装过 WordPress（存在以该站点名关联的数据库）。
+		"hasWP": func(dbs []Database, siteName string) bool {
+			for _, d := range dbs {
+				if d.SiteName == siteName {
+					return true
+				}
+			}
+			return false
+		},
+	}
+}
+
+func getPageTemplate(page string) *template.Template {
+	tmplMu.Lock()
+	defer tmplMu.Unlock()
+	if t, ok := pageTmpls[page]; ok {
+		return t
+	}
+	if baseContent == "" {
+		baseContent = readTemplate("base")
+	}
+	var t *template.Template
+	if standaloneSet[page] {
+		// 独立整页（登录/404/500）：顶层模板名用页面名
+		t = template.Must(template.New(page).Funcs(funcs()).Parse(readTemplate(page)))
+	} else {
+		// 布局页：base 壳 + 该页内容块
+		t = template.New("sanyi").Funcs(funcs())
+		template.Must(t.Parse(baseContent))
+		template.Must(t.Parse(readTemplate(page)))
+	}
+	pageTmpls[page] = t
+	return t
+}
+
+func renderPage(w http.ResponseWriter, page string, data PageData) {
+	t := getPageTemplate(page)
+	if data.PanelName == "" {
+		data.PanelName = PanelName
+	}
+	if data.PanelVersion == "" {
+		data.PanelVersion = PanelVersion
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	name := "layout"
+	if standaloneSet[page] {
+		name = page
+	}
+	if err := t.ExecuteTemplate(w, name, data); err != nil {
+		log.Printf("渲染 %s 失败: %v", page, err)
+	}
+}
+
+// ---------- 中间件 ----------
+func pageAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess := readSession(r)
+		if sess == nil {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		r = withSession(r, sess)
+		next(w, r)
+	}
+}
+
+func apiAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess := readSession(r)
+		if sess == nil {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": "未登录或登录已过期"})
+			return
+		}
+		r = withSession(r, sess)
+		next(w, r)
+	}
+}
+
+type ctxKey int
+
+const sessKey ctxKey = 0
+
+func withSession(r *http.Request, s *Session) *http.Request {
+	ctx := context.WithValue(r.Context(), sessKey, s)
+	return r.WithContext(ctx)
+}
+
+func sessionOf(r *http.Request) *Session {
+	if s, ok := r.Context().Value(sessKey).(*Session); ok {
+		return s
+	}
+	return nil
+}
+
+// ---------- 全局面板中间件 ----------
+// storeGuard：面板数据是内存切片 + JSON 落盘，多请求并发读写会触发
+// "concurrent map read and map write" 直接崩进程，或写坏数据。
+// 统一用读写锁包住整个 mux：GET/HEAD 走读锁（可并发），写请求串行。
+func storeGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 「立即执行计划任务」会跑一条可能很久的命令，自己在 handler 内精细加锁，
+		// 不能整段占住全局写锁，否则整个面板在这段时间里全部卡住。
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/cron/") &&
+			strings.HasSuffix(r.URL.Path, "/run") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+			storeMu.RLock()
+			defer storeMu.RUnlock()
+		} else {
+			storeMu.Lock()
+			defer storeMu.Unlock()
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityHeaders：补齐面板常用安全响应头，降低点击劫持/嗅探/MIME 混淆风险。
+// 模板里有内联 script，CSP 对 script 放宽，其余仍收紧。
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy",
+			"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "+
+				"script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverPanic：单个请求 panic 时返回 500，不让整个面板进程退出。
+func recoverPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if err := recover(); err != nil {
+				log.Printf("请求 %s %s panic: %v", r.Method, r.URL.Path, err)
+				http.Error(w, "服务器内部错误，请查看日志", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------- 路由 ----------
+func newServer() *http.ServeMux {
+	mux := http.NewServeMux()
+
+	// 页面
+	mux.HandleFunc("GET /", handleIndex)
+	mux.HandleFunc("GET /login", handleLogin)
+	mux.HandleFunc("POST /login", handleLoginPost)
+	mux.HandleFunc("GET /logout", handleLogout)
+	mux.HandleFunc("GET /dashboard", pageAuth(handleDashboard))
+	mux.HandleFunc("GET /sites", pageAuth(handleSites))
+	mux.HandleFunc("GET /databases", pageAuth(handleDatabases))
+	mux.HandleFunc("GET /files", pageAuth(handleFiles))
+	mux.HandleFunc("GET /trash", pageAuth(handleTrash))
+	mux.HandleFunc("GET /backup", pageAuth(handleBackup))
+	mux.HandleFunc("GET /cron", pageAuth(handleCron))
+	mux.HandleFunc("GET /firewall", pageAuth(handleFirewall))
+	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
+	mux.HandleFunc("GET /docker", pageAuth(handleDocker))
+	mux.HandleFunc("GET /apps", pageAuth(handleApps))
+	mux.HandleFunc("GET /settings", pageAuth(handleSettings))
+
+	// API - 系统
+	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /api/selfcheck", apiAuth(apiSelfCheck))
+	mux.HandleFunc("GET /api/system/overview", apiAuth(apiSystemOverview))
+	mux.HandleFunc("GET /api/system/monitor", apiAuth(apiSystemMonitor))
+	mux.HandleFunc("GET /api/system/processes", apiAuth(apiSystemProcesses))
+
+	// API - 网站
+	mux.HandleFunc("GET /api/sites", apiAuth(apiSitesList))
+	mux.HandleFunc("POST /api/sites", apiAuth(apiSitesAdd))
+	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(apiSitesDelete))
+	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(apiSitesUpdate))
+	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(apiSitesToggle))
+	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(apiWordPressDeploy))
+
+	// API - 数据库
+	mux.HandleFunc("GET /api/databases", apiAuth(apiDatabasesList))
+	mux.HandleFunc("POST /api/databases", apiAuth(apiDatabasesCreate))
+	mux.HandleFunc("DELETE /api/databases/{id}", apiAuth(apiDatabasesDelete))
+	mux.HandleFunc("POST /api/databases/{id}/password", apiAuth(apiDatabasesPassword))
+
+	// API - 文件
+	mux.HandleFunc("GET /api/files", apiAuth(apiFilesList))
+	mux.HandleFunc("GET /api/files/read", apiAuth(apiFilesRead))
+	mux.HandleFunc("POST /api/files/write", apiAuth(apiFilesWrite))
+	mux.HandleFunc("POST /api/files/mkdir", apiAuth(apiFilesMkdir))
+	mux.HandleFunc("POST /api/files/mkfile", apiAuth(apiFilesMkfile))
+	mux.HandleFunc("POST /api/files/delete", apiAuth(apiFilesDelete))
+	mux.HandleFunc("POST /api/files/rename", apiAuth(apiFilesRename))
+	mux.HandleFunc("POST /api/files/upload", apiAuth(apiFilesUpload))
+	mux.HandleFunc("GET /api/files/download", apiAuth(apiFilesDownload))
+
+	// API - 回收站
+	mux.HandleFunc("GET /api/trash", apiAuth(apiTrashList))
+	mux.HandleFunc("POST /api/trash/empty", apiAuth(apiTrashEmpty))
+	mux.HandleFunc("POST /api/trash/{id}/restore", apiAuth(apiTrashRestore))
+	mux.HandleFunc("POST /api/trash/{id}/purge", apiAuth(apiTrashPurge))
+
+	// API - 文件备份
+	mux.HandleFunc("GET /api/backups", apiAuth(apiBackupList))
+	mux.HandleFunc("POST /api/backups", apiAuth(apiBackupCreate))
+	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(apiBackupDownload))
+	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(apiBackupRestore))
+	mux.HandleFunc("DELETE /api/backups/{id}", apiAuth(apiBackupDelete))
+
+	// API - 诊断包
+	mux.HandleFunc("GET /api/diagnose", apiAuth(apiDiagnoseList))
+	mux.HandleFunc("POST /api/diagnose", apiAuth(apiDiagnoseCreate))
+	mux.HandleFunc("GET /api/diagnose/download/{id}", apiAuth(apiDiagnoseDownload))
+	mux.HandleFunc("DELETE /api/diagnose/{id}", apiAuth(apiDiagnoseDelete))
+
+	// API - 计划任务
+	mux.HandleFunc("GET /api/cron", apiAuth(apiCronList))
+	mux.HandleFunc("POST /api/cron", apiAuth(apiCronAdd))
+	mux.HandleFunc("DELETE /api/cron/{id}", apiAuth(apiCronDelete))
+	mux.HandleFunc("POST /api/cron/{id}/toggle", apiAuth(apiCronToggle))
+	mux.HandleFunc("POST /api/cron/{id}/run", apiAuth(apiCronRun))
+
+	// API - 防火墙
+	mux.HandleFunc("GET /api/firewall", apiAuth(apiFirewallList))
+	mux.HandleFunc("POST /api/firewall", apiAuth(apiFirewallAdd))
+	mux.HandleFunc("DELETE /api/firewall/{id}", apiAuth(apiFirewallDelete))
+
+	// API - SSL
+	mux.HandleFunc("GET /api/ssl", apiAuth(apiSSLList))
+	mux.HandleFunc("POST /api/ssl", apiAuth(apiSSLAdd))
+	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(apiSSLDelete))
+	mux.HandleFunc("POST /api/ssl/apply", apiAuth(apiSSLApply))
+	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(apiSSLRenew))
+
+	// API - Docker
+	mux.HandleFunc("GET /api/docker", apiAuth(apiDockerList))
+	mux.HandleFunc("POST /api/docker/install", apiAuth(apiDockerInstall))
+	mux.HandleFunc("POST /api/docker/daemon", apiAuth(apiDockerDaemon))
+	mux.HandleFunc("POST /api/docker/{cid}/{action}", apiAuth(apiDockerCtl))
+
+	// API - 应用商店
+	mux.HandleFunc("GET /api/market/components", apiAuth(apiMarketComponents))
+	mux.HandleFunc("POST /api/market/install", apiAuth(apiMarketInstall))
+	mux.HandleFunc("POST /api/market/wordpress", apiAuth(apiMarketWordpress))
+
+	// API - 设置
+	mux.HandleFunc("GET /api/settings", apiAuth(apiSettingsGet))
+	mux.HandleFunc("POST /api/settings/panel", apiAuth(apiSettingsPanel))
+	mux.HandleFunc("POST /api/settings/password", apiAuth(apiSettingsPassword))
+	mux.HandleFunc("GET /api/settings/logs", apiAuth(apiSettingsLogs))
+
+	// 静态资源
+	mux.Handle("GET /static/", http.StripPrefix("/static/",
+		http.FileServer(http.Dir(StaticDir))))
+
+	// 404
+	mux.HandleFunc("/", handle404)
+
+	return mux
+}
+
+// buildHandler 组装最终对外 Handler：安全头 → panic 兜底 → 全局数据锁 → 路由。
+func buildHandler() http.Handler {
+	return securityHeaders(recoverPanic(storeGuard(newServer())))
+}

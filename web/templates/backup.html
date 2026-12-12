@@ -1,0 +1,160 @@
+{{define "page_title"}}备份与诊断{{end}}
+{{define "crumb"}}给网站留个后悔药，出问题也能把情况打包给人看{{end}}
+
+{{define "content"}}
+<!-- ============ 文件备份 ============ -->
+<div class="card">
+  <div class="card-head">
+    <h3>文件备份</h3>
+    <span class="sub">
+      <button class="btn btn-sm btn-primary" onclick="createBackup('')">备份全部网站</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>建议隔几天备份一次。</b> 恢复时会先把当前文件挪进回收站，再把备份放回来，恢复错了也能退。
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>备份内容</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+        </thead>
+        <tbody id="backup-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 诊断包 ============ -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>一键诊断包</h3>
+    <span class="sub">
+      <button class="btn btn-sm btn-primary" onclick="createDiag()">生成诊断包</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>网站出问题又看不懂时用它。</b> 点一下，机器情况、自检结果、日志会打成一个包，下载发给懂技术的人，人家一看就知道哪坏了。
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>诊断包</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+        </thead>
+        <tbody id="diag-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+async function loadBackups() {
+  try {
+    const d = await Sanyi.api("/api/backups");
+    const tbody = document.getElementById("backup-body");
+    tbody.innerHTML = "";
+    if (!d.items.length) {
+      tbody.innerHTML = `<tr><td colspan="4"><div class="empty"><p>还没有备份</p></div></td></tr>`;
+      return;
+    }
+    d.items.forEach((b) => {
+      const id = Sanyi.escAttr(b.id);
+      const ops = b.exists
+        ? `<a class="btn btn-sm" href="/api/backups/download/${id}">下载</a>
+           <button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
+        : `<span style="color:var(--text-3)">文件已不在</span>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
+      tbody.innerHTML += `<tr>
+        <td>${Sanyi.esc(b.note)}</td>
+        <td>${b.size_str}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(b.created_at)}</td>
+        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+      </tr>`;
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function loadDiags() {
+  try {
+    const d = await Sanyi.api("/api/diagnose");
+    const tbody = document.getElementById("diag-body");
+    tbody.innerHTML = "";
+    if (!d.items.length) {
+      tbody.innerHTML = `<tr><td colspan="4"><div class="empty"><p>还没有诊断包</p></div></td></tr>`;
+      return;
+    }
+    d.items.forEach((g) => {
+      const id = Sanyi.escAttr(g.id);
+      const ops = g.exists
+        ? `<a class="btn btn-sm btn-primary" href="/api/diagnose/download/${id}">下载</a>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
+        : `<span style="color:var(--text-3)">文件已不在</span>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
+      tbody.innerHTML += `<tr>
+        <td class="mono">${Sanyi.esc(g.filename)}</td>
+        <td>${g.size_str}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(g.created_at)}</td>
+        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+      </tr>`;
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function createBackup(path) {
+  try {
+    const body = path ? { path } : {};
+    const d = await Sanyi.api("/api/backups", "POST", body);
+    Sanyi.toast(d.msg || "备份完成"); loadBackups();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function createDiag() {
+  try {
+    const d = await Sanyi.api("/api/diagnose", "POST");
+    Sanyi.toast(d.msg || "诊断包已生成"); loadDiags();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+document.getElementById("backup-body").addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el) return;
+  const id = el.dataset.id;
+  if (el.dataset.act === "del") {
+    const ok = await Sanyi.confirmDialog({ title: "删除备份", message: "删掉就找不回来了，确定吗？" });
+    if (!ok) return;
+    try {
+      await Sanyi.api(`/api/backups/${id}`, "DELETE");
+      Sanyi.toast("已删除"); loadBackups();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  } else if (el.dataset.act === "restore") {
+    const ok = await Sanyi.confirmDialog({
+      title: "恢复备份",
+      message: "当前文件会先挪进回收站，再把备份放回来，确定吗？",
+    });
+    if (!ok) return;
+    try {
+      const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");
+      Sanyi.toast(d.msg || "恢复完成"); loadBackups();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  }
+});
+
+document.getElementById("diag-body").addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el || el.dataset.act !== "del") return;
+  const ok = await Sanyi.confirmDialog({ title: "删除诊断包", message: "确定删除吗？" });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/diagnose/${el.dataset.id}`, "DELETE");
+    Sanyi.toast("已删除"); loadDiags();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+});
+
+loadBackups();
+loadDiags();
+</script>
+{{end}}

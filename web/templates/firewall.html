@@ -1,0 +1,105 @@
+{{define "page_title"}}谁能连进来{{end}}
+{{define "crumb"}}决定哪些程序能从外面连进来（改错可能连不上服务器）{{end}}
+
+{{define "tools"}}
+  <button class="btn btn-primary" onclick="openAddRule()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    添加规则
+  </button>
+{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>打个比方：</b>防火墙就是门卫，只管“哪个门开着、谁能进”。
+  这里填的规则<b>只是登记，不会真去改系统防火墙</b>——面板故意不自动改，免得把你自己关在门外。
+  要真正放行端口，请在服务器执行：<code>ufw allow 80/tcp</code> 或
+  <code>firewall-cmd --add-port=80/tcp --permanent &amp;&amp; firewall-cmd --reload</code>。
+  <b>动防火墙前先确认 SSH（22）已放行</b>，否则可能连不上服务器。
+</div>
+<div class="grid grid-3" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>防火墙状态</div>
+    <div class="value" style="font-size:20px">
+      {{if .FwAvailable}}<span style="color:#4ade80">运行中</span>{{else}}<span style="color:#f87171">未启用</span>{{end}}
+    </div>
+    <div class="extra">{{.FwMsg}}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>规则总数</div>
+    <div class="value">{{len .Rules}}</div>
+    <div class="extra">当前放行 / 拒绝策略</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#eab308"></span>放行端口</div>
+    <div class="value" style="font-size:22px;font-family:var(--mono)">{{.AllowCount}}</div>
+    <div class="extra">Allow 放行规则</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>进/出</th><th>协议</th><th>哪个门（端口）</th><th>谁可以来（IP）</th><th>放行/拦住</th><th>备注</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Rules}}
+        <tr>
+          <td class="mono">{{if eq .Direction "in"}}入站{{else}}出站{{end}}</td>
+          <td><span class="tag tag-teal">{{.Protocol}}</span></td>
+          <td class="mono"><b>{{.Port}}</b></td>
+          <td class="mono">{{.Source}}</td>
+          <td>
+            {{if eq .Action "allow"}}
+              <span class="tag tag-green"><i class="t-dot"></i>放行</span>
+            {{else}}
+              <span class="tag tag-red"><i class="t-dot"></i>拒绝</span>
+            {{end}}
+          </td>
+          <td style="color:var(--text-2)">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm btn-danger" onclick="delRule({{.ID}}, this.dataset.port)" data-port="{{.Port}}">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="7"><div class="empty"><p>暂无防火墙规则，建议先放行面板端口与 SSH 端口</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function openAddRule() {
+  Sanyi.formDialog({
+    title: "添加防火墙规则",
+    fields: [
+      { name: "direction", label: "方向", type: "select", value: "in", options: [{ value: "in", label: "入站" }, { value: "out", label: "出站" }] },
+      { name: "protocol", label: "协议", type: "select", value: "tcp", options: [{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }, { value: "tcp/udp", label: "TCP/UDP" }] },
+      { name: "port", label: "端口", placeholder: "例如 80 或 8000-9000" },
+      { name: "source", label: "来源 IP", value: "0.0.0.0/0", hint: "0.0.0.0/0 表示所有地址" },
+      { name: "action", label: "动作", type: "select", value: "allow", options: [{ value: "allow", label: "放行" }, { value: "deny", label: "拒绝" }] },
+      { name: "remark", label: "备注（可选）" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.port) return Sanyi.toast("请输入端口", "error");
+      try {
+        await Sanyi.api("/api/firewall", "POST", data);
+        Sanyi.toast("规则添加成功");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function delRule(id, port) {
+  const ok = await Sanyi.confirmDialog({ title: "删除规则", message: `确定删除端口 ${Sanyi.esc(port)} 的规则吗？` });
+  if (!ok) return;
+  try { await Sanyi.api(`/api/firewall/${id}`, "DELETE"); Sanyi.toast("规则已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

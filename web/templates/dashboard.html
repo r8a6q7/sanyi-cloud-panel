@@ -1,0 +1,288 @@
+{{define "page_title"}}首页{{end}}
+{{define "crumb"}}先看这里：这台服务器现在怎么样{{end}}
+
+{{define "content"}}
+{{if or .DefaultPassInUse (eq .SiteCount 0)}}
+<!-- ============ 新手三步 ============ -->
+<div class="card onboard">
+  <div class="card-head">
+    <h3>新手三步，把服务器用起来</h3>
+    <span class="sub">照着点就行，不用敲命令</span>
+  </div>
+  <div class="card-body">
+    <div class="ob-step{{if not .DefaultPassInUse}} done{{end}}">
+      <div class="ob-num">{{if .DefaultPassInUse}}1{{else}}✓{{end}}</div>
+      <div class="ob-main">
+        <b>改掉默认密码</b>
+        <span>出厂密码人人都知道，先换成只有你知道的</span>
+      </div>
+      {{if .DefaultPassInUse}}
+        <a class="btn btn-sm btn-primary" href="/settings">去改密码</a>
+      {{else}}<i class="ob-tag">已完成</i>{{end}}
+    </div>
+    <div class="ob-step{{if gt .SiteCount 0}} done{{end}}">
+      <div class="ob-num">{{if gt .SiteCount 0}}✓{{else}}2{{end}}</div>
+      <div class="ob-main">
+        <b>建第一个网站</b>
+        <span>填个名字和域名就行，目录和配置面板会自己建</span>
+      </div>
+      {{if eq .SiteCount 0}}
+        <a class="btn btn-sm btn-primary" href="/sites">去建站</a>
+      {{else}}<i class="ob-tag">已完成</i>{{end}}
+    </div>
+    <div class="ob-step{{if gt .CertCount 0}} done{{end}}">
+      <div class="ob-num">{{if gt .CertCount 0}}✓{{else}}3{{end}}</div>
+      <div class="ob-main">
+        <b>给网站加个“小锁”（HTTPS）<span class="ob-opt">可选</span></b>
+        <span>加了之后浏览器地址栏显示小锁，访客更放心</span>
+      </div>
+      {{if eq .CertCount 0}}
+        <a class="btn btn-sm" href="/ssl">了解怎么做</a>
+      {{else}}<i class="ob-tag">已完成</i>{{end}}
+    </div>
+  </div>
+</div>
+{{end}}
+
+<!-- ============ 状态灯 + 三项自检 ============ -->
+<div class="card">
+  <div class="card-head">
+    <h3>现在状态怎么样</h3>
+    <span class="sub">
+      <button class="btn btn-sm" id="btn-recheck" onclick="loadSelfCheck()">重新自检</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
+      <span id="status-light" class="status-light" style="background:#94a3b8"></span>
+      <div>
+        <b id="status-text" style="font-size:16px">正在自检…</b>
+        <div style="color:var(--text-2);font-size:12px" id="status-time"></div>
+      </div>
+    </div>
+    <div id="check-rows"></div>
+  </div>
+</div>
+
+<!-- ============ 统计卡片 ============ -->
+<div class="grid grid-4">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#2dd4bf"></span>CPU 使用率</div>
+    <div class="value"><span id="stat-cpu">--</span><small>%</small></div>
+    <div class="progress" id="prog-cpu"><i style="width:0%"></i></div>
+    <div class="extra" id="stat-cpu-extra">核心数 --</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>内存使用</div>
+    <div class="value"><span id="stat-mem">--</span><small>%</small></div>
+    <div class="progress" id="prog-mem"><i style="width:0%"></i></div>
+    <div class="extra" id="stat-mem-extra">-- / -- MB</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>磁盘使用</div>
+    <div class="value"><span id="stat-disk">--</span><small>%</small></div>
+    <div class="progress" id="prog-disk"><i style="width:0%"></i></div>
+    <div class="extra" id="stat-disk-extra">-- / -- GB</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#eab308"></span>运行时间</div>
+    <div class="value" style="font-size:20px" id="stat-uptime">--</div>
+    <div class="extra" id="stat-load">负载 --</div>
+    <div class="extra" id="stat-time">--</div>
+  </div>
+</div>
+
+<!-- ============ 白话说明 ============ -->
+<div class="plain-note">
+  <b>这几个数字什么意思？</b>
+  <span><b>CPU</b>：服务器干活累不累，长期 90% 以上说明有点扛不住</span>
+  <span><b>内存</b>：能同时开多少程序，满了网站会变慢甚至打不开</span>
+  <span><b>磁盘</b>：硬盘还能放多少东西，快满了要清理或扩容</span>
+  <span><b>运行时间</b>：这台服务器多久没重启了，一般不用管</span>
+</div>
+
+<!-- ============ 实时曲线 ============ -->
+<div class="grid grid-2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-head">
+      <h3>最近的使用情况（折线图）</h3>
+      <span class="sub" id="cpu-live">采样中…</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-box"><canvas id="chart-cpu"></canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <h3>网络的快慢</h3>
+      <span class="sub" id="net-live">采样中…</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-box"><canvas id="chart-net"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 系统信息 / 磁盘 ============ -->
+<div class="grid grid-2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-head"><h3>这台服务器是谁</h3></div>
+    <div class="card-body">
+      <div class="mini-cell"><span>主机名</span><span id="sys-host">--</span></div>
+      <div class="mini-cell"><span>操作系统</span><span id="sys-os">--</span></div>
+      <div class="mini-cell"><span>内核版本</span><span id="sys-kernel">--</span></div>
+      <div class="mini-cell"><span>CPU 型号</span><span id="sys-cpu">--</span></div>
+      <div class="mini-cell"><span>当前时间</span><span id="sys-time">--</span></div>
+      <div class="mini-cell"><span>面板版本</span><span>v{{.PanelVersion}}</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>硬盘还剩多少</h3><span class="sub" id="disk-sum">--</span></div>
+    <div class="card-body" id="disk-list"></div>
+  </div>
+</div>
+
+<!-- ============ 进程 TOP ============ -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head"><h3>最费资源的 15 个程序</h3><span class="sub">看不懂可以不管，别乱点</span></div>
+  <div class="card-body table-wrap">
+    <table class="table">
+      <thead><tr><th>PID</th><th>用户</th><th>CPU%</th><th>内存%</th><th>进程名</th></tr></thead>
+      <tbody id="proc-body"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+let cpuChart, netChart;
+const COL = { cpu: "#2dd4bf", mem: "#3b82f6", rx: "#22c55e", tx: "#eab308" };
+
+const LIGHT_COLOR = { ok: "#22c55e", warn: "#eab308", error: "#ef4444" };
+const LIGHT_TEXT = { ok: "一切正常", warn: "有要注意的事", error: "有东西坏了" };
+const ROW_MARK = { ok: "✅", warn: "⚠️", error: "❌" };
+
+async function loadSelfCheck() {
+  try {
+    const d = await Sanyi.api("/api/selfcheck");
+    const light = document.getElementById("status-light");
+    light.style.background = LIGHT_COLOR[d.overall] || "#94a3b8";
+    document.getElementById("status-text").textContent = LIGHT_TEXT[d.overall] || "状态未知";
+    document.getElementById("status-time").textContent = "自检时间 " + d.checked_at;
+    const box = document.getElementById("check-rows");
+    box.innerHTML = d.items.map((it) => {
+      let action = it.action ? `<div style="font-size:12px;color:#c25e00;margin-top:4px">怎么办：${Sanyi.esc(it.action)}</div>` : "";
+      return `<div style="padding:10px 0;border-top:1px solid var(--border)">
+        <div style="display:flex;gap:8px;align-items:baseline">
+          <span>${ROW_MARK[it.status] || "•"}</span><b>${Sanyi.esc(it.name)}</b>
+          <span style="color:var(--text-2)">${Sanyi.esc(it.msg)}</span>
+        </div>${action}
+      </div>`;
+    }).join("");
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function loadOverview() {
+  try {
+    const d = await Sanyi.api("/api/system/overview");
+    document.getElementById("stat-cpu").textContent = d.cpu.percent.toFixed(1);
+    document.getElementById("prog-cpu").querySelector("i").style.width = d.cpu.percent + "%";
+    document.getElementById("stat-cpu-extra").textContent = "核心数 " + d.cpu.cores;
+
+    document.getElementById("stat-mem").textContent = d.memory.percent.toFixed(1);
+    document.getElementById("prog-mem").querySelector("i").style.width = d.memory.percent + "%";
+    document.getElementById("stat-mem-extra").textContent = d.memory.used + " / " + d.memory.total + " MB";
+
+    document.getElementById("stat-disk").textContent = d.disk.percent.toFixed(1);
+    document.getElementById("prog-disk").querySelector("i").style.width = d.disk.percent + "%";
+    document.getElementById("stat-disk-extra").textContent = d.disk.used + " / " + d.disk.total + " GB";
+
+    document.getElementById("stat-uptime").textContent = d.uptime;
+    document.getElementById("stat-load").textContent = "负载 " + d.cpu.load.join(" / ");
+    document.getElementById("stat-time").textContent = d.system_time;
+
+    ["cpu", "mem", "disk"].forEach((k) => {
+      const bar = document.getElementById("prog-" + k);
+      const key = k === "cpu" ? "cpu" : k === "mem" ? "memory" : "disk";
+      const p = d[key].percent;
+      bar.classList.toggle("warn", p > 70 && p <= 90);
+      bar.classList.toggle("danger", p > 90);
+    });
+
+    document.getElementById("sys-host").textContent = d.hostname;
+    document.getElementById("sys-os").textContent = d.os;
+    document.getElementById("sys-kernel").textContent = d.kernel;
+    document.getElementById("sys-cpu").textContent = d.cpu.model;
+    document.getElementById("sys-time").textContent = d.system_time;
+
+    const diskList = document.getElementById("disk-list");
+    diskList.innerHTML = "";
+    d.disk.partitions.forEach((p) => {
+      const row = document.createElement("div");
+      row.style.marginBottom = "14px";
+      row.innerHTML =
+        `<div class="mini-cell" style="border:none;padding:2px 0"><span>${Sanyi.esc(p.mount)} (${Sanyi.esc(p.device)})</span><span>${p.used} / ${p.total} GB</span></div>` +
+        `<div class="progress ${p.percent > 90 ? "danger" : p.percent > 70 ? "warn" : ""}" style="height:6px"><i style="width:${p.percent}%"></i></div>`;
+      diskList.appendChild(row);
+    });
+    document.getElementById("disk-sum").textContent = "共 " + d.disk.partitions.length + " 个分区";
+
+    const procs = await Sanyi.api("/api/system/processes");
+    const tbody = document.getElementById("proc-body");
+    tbody.innerHTML = procs.slice(0, 15).map((p) =>
+      `<tr><td class="mono">${p.pid}</td><td>${Sanyi.esc(p.user)}</td><td>${p.cpu}</td><td>${p.mem}</td><td class="mono">${Sanyi.esc(p.name)}</td></tr>`
+    ).join("") || `<tr><td colspan="5" style="color:var(--text-3)">暂无进程数据</td></tr>`;
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function loadMonitor() {
+  try {
+    const d = await Sanyi.api("/api/system/monitor");
+    document.getElementById("cpu-live").textContent = `CPU ${d.now.cpu.toFixed(1)}% · 内存 ${d.now.mem.toFixed(1)}%`;
+    document.getElementById("net-live").textContent = `↓ ${d.now.net_rx.toFixed(1)} KB/s · ↑ ${d.now.net_tx.toFixed(1)} KB/s`;
+
+    if (!cpuChart) {
+      cpuChart = new LineChart(document.getElementById("chart-cpu"), {
+        series: [
+          { name: "CPU", color: COL.cpu, data: d.cpu },
+          { name: "内存", color: COL.mem, data: d.mem },
+        ],
+      });
+    } else {
+      cpuChart.options.series[0].data = d.cpu;
+      cpuChart.options.series[1].data = d.mem;
+      cpuChart.render();
+    }
+
+    if (!netChart) {
+      netChart = new LineChart(document.getElementById("chart-net"), {
+        series: [
+          { name: "下行", color: COL.rx, data: d.net_rx },
+          { name: "上行", color: COL.tx, data: d.net_tx },
+        ],
+        ySuffix: "KB/s",
+      });
+    } else {
+      netChart.options.series[0].data = d.net_rx;
+      netChart.options.series[1].data = d.net_tx;
+      netChart.render();
+    }
+  } catch (e) { /* 忽略瞬时错误 */ }
+}
+
+window.addEventListener("resize", () => {
+  if (cpuChart) cpuChart.resize();
+  if (netChart) netChart.resize();
+});
+
+loadSelfCheck();
+loadOverview();
+loadMonitor();
+setInterval(loadMonitor, 2000);
+setInterval(loadOverview, 15000);
+setInterval(loadSelfCheck, 60000);
+</script>
+{{end}}

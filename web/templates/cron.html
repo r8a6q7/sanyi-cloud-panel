@@ -1,0 +1,95 @@
+{{define "page_title"}}定时任务{{end}}
+{{define "crumb"}}让服务器自己到点干活，比如每天凌晨备份一次{{end}}
+
+{{define "tools"}}
+  <button class="btn btn-primary" onclick="openAddCron()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    添加任务
+  </button>
+{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>一点保存就真的生效</b>，不用再登服务器敲命令。停用或删掉，系统里的任务也会一起撤掉。
+  时间那栏填 5 个格子：<b>分 时 日 月 周</b>。记不住就照这几个现成的抄：
+  <code>0 3 * * *</code> 每天凌晨 3 点 · <code>0 * * * *</code> 每小时 · <code>*/10 * * * *</code> 每 10 分钟。
+  <b>「立即执行一次」会真跑</b>，慢的命令要等一会儿才出结果。
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>任务叫啥</th><th>类型</th><th>什么时候跑</th><th>让它干啥</th><th>上次跑的时间</th><th>开着没</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Jobs}}
+        <tr>
+          <td><b>{{.Name}}</b></td>
+          <td><span class="tag {{if eq .Type "shell"}}tag-teal{{else}}tag-blue{{end}}">{{.Type}}</span></td>
+          <td class="mono">{{.Timing}}</td>
+          <td class="mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{.Command}}</td>
+          <td class="mono" style="color:var(--text-2)">{{if .LastRun}}{{.LastRun}}{{else}}-{{end}}</td>
+          <td>
+            {{if .Status}}
+              <span class="tag tag-green"><i class="t-dot"></i>启用</span>
+            {{else}}
+              <span class="tag tag-gray"><i class="t-dot"></i>停用</span>
+            {{end}}
+          </td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="runCron({{.ID}})">立即执行</button>
+              <button class="btn btn-sm" onclick="toggleCron({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
+              <button class="btn btn-sm btn-danger" onclick="delCron({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="7"><div class="empty"><p>还没有定时任务。点右上角「添加任务」，比如设一个每天备份的</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function openAddCron() {
+  Sanyi.formDialog({
+    title: "加一个定时任务",
+    fields: [
+      { name: "name", label: "给这个任务起个名", placeholder: "例如 每天备份数据库" },
+      { name: "timing", label: "什么时候跑（分 时 日 月 周）", value: "0 3 * * *", placeholder: "0 3 * * *", hint: "0 3 * * * 每天凌晨3点 · 0 * * * * 每小时 · */10 * * * * 每10分钟" },
+      { name: "command", label: "让它干啥（填命令或脚本路径）", placeholder: "例如 /root/backup.sh", hint: "就是平时在服务器上敲的那条命令，照抄进来" },
+      { name: "type", label: "用哪种方式跑", type: "select", value: "shell", advanced: true, options: [{ value: "shell", label: "Shell 脚本" }, { value: "php", label: "PHP 脚本" }] },
+      { name: "remark", label: "备注（给自己看的）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.name || !data.timing || !data.command) return Sanyi.toast("名字、时间、命令这三样都得填", "error");
+      try {
+        await Sanyi.api("/api/cron", "POST", data);
+        Sanyi.toast("加好了，到点会自动跑");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function toggleCron(id) {
+  try { await Sanyi.api(`/api/cron/${id}/toggle`, "POST"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+async function delCron(id, name) {
+  const ok = await Sanyi.confirmDialog({ title: "删掉这个定时任务？", message: `「${Sanyi.esc(name)}」以后不会再自动跑了，系统里的定时记录也会一起撤掉。<br><br>已经跑过的结果不受影响。` });
+  if (!ok) return;
+  try { await Sanyi.api(`/api/cron/${id}`, "DELETE"); Sanyi.toast("任务已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+async function runCron(id) {
+  try {
+    const d = await Sanyi.api(`/api/cron/${id}/run`, "POST");
+    Sanyi.toast(d.ok ? "执行完成" : "执行失败", d.ok ? "success" : "error");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

@@ -1,0 +1,134 @@
+{{define "page_title"}}网站加密锁{{end}}
+{{define "crumb"}}给网站加个小锁，浏览器显示“安全”{{end}}
+
+{{define "tools"}}
+  <button class="btn" onclick="openApply()">申请免费证书</button>
+  <button class="btn btn-primary" onclick="openAddCert()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    登记证书
+  </button>
+{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>加锁有什么用？</b> 加了之后浏览器地址栏显示小锁，访客填东西更放心。
+  点上面「申请免费证书」，<b>面板会自动用 acme.sh 向 Let's Encrypt 申请并装好，不用你敲命令</b>。
+  申请前先确认两件事：域名已经解析到这台服务器、云服务器安全组放行了 80 端口。
+  证书到期前会自动续期；万一没续上，点这一行的「续期」就行。
+</div>
+<div class="grid grid-3" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
+    <div class="value">{{.ValidCount}}</div>
+    <div class="extra">状态正常</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#f87171"></span>已过期</div>
+    <div class="value">{{.ExpiredCount}}</div>
+    <div class="extra">需尽快续期</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>证书总数</div>
+    <div class="value">{{len .Certs}}</div>
+    <div class="extra">已纳管证书</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>哪个网站（域名）</th><th>谁签的</th><th>到期时间</th><th>状态</th><th>备注</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Certs}}
+        <tr>
+          <td class="mono"><b>{{.Domain}}</b></td>
+          <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
+          <td class="mono" style="color:var(--text-2)">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
+          <td>
+            {{if eq .Status "valid"}}
+              <span class="tag tag-green"><i class="t-dot"></i>有效</span>
+            {{else if eq .Status "expired"}}
+              <span class="tag tag-red"><i class="t-dot"></i>已过期</span>
+            {{else}}
+              <span class="tag tag-yellow"><i class="t-dot"></i>{{.Status}}</span>
+            {{end}}
+          </td>
+          <td style="color:var(--text-2)">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="renewCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">续期</button>
+              <button class="btn btn-sm btn-danger" onclick="delCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="6"><div class="empty"><p>暂无证书，点右上角「申请免费证书」就能自动申请</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function openAddCert() {
+  Sanyi.formDialog({
+    title: "登记证书",
+    fields: [
+      { name: "domain", label: "域名", placeholder: "example.com" },
+      { name: "issuer", label: "签发机构", placeholder: "例如 Let's Encrypt" },
+      { name: "valid_from", label: "生效日期", type: "date" },
+      { name: "valid_to", label: "到期日期", type: "date" },
+      { name: "remark", label: "备注（可选）" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.domain) return Sanyi.toast("请输入域名", "error");
+      try {
+        await Sanyi.api("/api/ssl", "POST", data);
+        Sanyi.toast("证书登记成功");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+function openApply() {
+  Sanyi.formDialog({
+    title: "申请 Let's Encrypt 免费证书",
+    fields: [
+      { name: "domain", label: "域名", placeholder: "example.com" },
+      { name: "email", label: "联系邮箱（可选）" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.domain) return Sanyi.toast("请输入域名", "error");
+      Sanyi.toast("正在申请，大约要几十秒，别关页面");
+      try {
+        await Sanyi.api("/api/ssl/apply", "POST", data);
+        Sanyi.toast("证书申请成功，已经装好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function renewCert(id, domain) {
+  const ok = await Sanyi.confirmDialog({ title: "续期证书", message: `现在给 ${Sanyi.esc(domain)} 续期吗？` });
+  if (!ok) return;
+  Sanyi.toast("正在续期，稍等");
+  try {
+    await Sanyi.api(`/api/ssl/${id}/renew`, "POST");
+    Sanyi.toast("证书已续期");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function delCert(id, domain) {
+  const ok = await Sanyi.confirmDialog({ title: "删除证书", message: `确定删除 ${Sanyi.esc(domain)} 的证书记录吗？` });
+  if (!ok) return;
+  try { await Sanyi.api(`/api/ssl/${id}`, "DELETE"); Sanyi.toast("证书已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

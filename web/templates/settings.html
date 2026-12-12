@@ -1,0 +1,118 @@
+{{define "page_title"}}设置{{end}}
+{{define "crumb"}}改密码、改面板名字、看谁登录过{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>这一页管你账号的事。</b> 刚装好面板，<b>第一件事就是在这里把默认密码改成你自己的</b>，不然谁拿到地址都能进来。
+  下面的「操作日志」能看谁登录过，出现陌生账号要留神。
+</div>
+<div class="grid grid-settings">
+  <!-- 左侧 -->
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <div class="card-head"><h3>面板叫啥名</h3></div>
+      <div class="card-body">
+        <div class="settings-group">
+          <h3>想改名字就改这里</h3>
+          <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
+          <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>我这里有多少东西</h3></div>
+      <div class="card-body">
+        <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
+        <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
+        <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
+        <div class="mini-cell"><span>数据库数量</span><span id="stat-db">--</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右侧 -->
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="card">
+      <div class="card-head"><h3>修改密码</h3></div>
+      <div class="card-body">
+        <div class="field"><label>原密码</label><input id="pw-old" type="password" placeholder="请输入原密码"></div>
+        <div class="field"><label>新密码</label><input id="pw-new" type="password" placeholder="至少 6 位"></div>
+        <div class="field"><label>确认新密码</label><input id="pw-confirm" type="password" placeholder="再次输入新密码"></div>
+        <button class="btn btn-primary" onclick="changePwd()">修改密码</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>操作日志</h3>
+    <span class="sub">最近 50 条</span>
+    <div class="tools">
+      <button class="btn btn-sm" onclick="loadLogs('operation')">操作日志</button>
+      <button class="btn btn-sm" onclick="loadLogs('login')">登录日志</button>
+    </div>
+  </div>
+  <div class="card-body table-wrap">
+    <table class="table">
+      <thead><tr><th style="width:150px">时间</th><th>用户</th><th>动作</th><th>详情</th></tr></thead>
+      <tbody id="log-body"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+let logType = "operation";
+
+async function loadSettings() {
+  const d = await Sanyi.api("/api/settings");
+  document.getElementById("set-name").value = d.panel_name;
+  document.getElementById("stat-login").textContent = d.login_count;
+  document.getElementById("stat-op").textContent = d.operation_count;
+  document.getElementById("stat-site").textContent = d.site_count;
+  document.getElementById("stat-db").textContent = d.db_count;
+  loadLogs("operation");
+}
+
+async function savePanel() {
+  const name = document.getElementById("set-name").value.trim();
+  if (!name) return Sanyi.toast("面板名称不能为空", "error");
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { panel_name: name });
+    Sanyi.toast("面板信息已保存");
+    setTimeout(() => location.reload(), 500);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function changePwd() {
+  const old = document.getElementById("pw-old").value;
+  const nw = document.getElementById("pw-new").value;
+  const cf = document.getElementById("pw-confirm").value;
+  try {
+    await Sanyi.api("/api/settings/password", "POST", { old, new: nw, confirm: cf });
+    Sanyi.toast("密码修改成功，请重新登录");
+    setTimeout(() => (location.href = "/logout"), 800);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function loadLogs(type) {
+  logType = type;
+  const rows = await Sanyi.api(`/api/settings/logs?type=${type}`);
+  const tbody = document.getElementById("log-body");
+  if (type === "operation") {
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.action)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.detail)}</td></tr>`
+    ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.result)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.ip)} · ${Sanyi.esc(r.msg)}</td></tr>`
+    ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
+  }
+}
+
+loadSettings();
+</script>
+{{end}}

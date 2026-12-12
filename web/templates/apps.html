@@ -1,0 +1,123 @@
+{{define "page_title"}}常用软件{{end}}
+{{define "crumb"}}看看这台服务器上装了哪些常用软件{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>这一页能干啥：</b>只帮你检查软件装没装，<b>不会自己给你装</b>（面板不敢在你正式服务器上乱装东西）。
+  想装的话，复制下面这行命令到服务器上执行（照抄就行）：<code>apt install nginx mysql-server php-fpm redis-server -y</code>。
+</div>
+<div class="alert-tip" id="apps-tip" style="display:none">
+  <strong>正在处理，请稍候…</strong>
+  <span>安装环境需要下载软件，可能需要 1-3 分钟，请勿关闭页面。</span>
+</div>
+
+<!-- ============ 一键安装环境 ============ -->
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>一键安装运行环境</h3>
+    <span class="sub">装上才能跑网站，点一下自动安装，装好就能用</span>
+  </div>
+  <div class="card-body">
+    <div class="grid grid-3">
+      {{range .Components}}
+      <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px;border-color:var(--border-soft)">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="app-icon app-{{index . "icon"}}">{{slice (index . "name") 0 1}}</div>
+          <div style="flex:1">
+            <div style="font-weight:600;font-size:15px">{{index . "name"}}</div>
+            <div style="font-size:12px;color:var(--text-3)">{{index . "desc"}}</div>
+          </div>
+          {{if index . "installed"}}
+            <span class="tag tag-green"><i class="t-dot"></i>已安装</span>
+          {{else}}
+            <span class="tag tag-gray"><i class="t-dot"></i>未安装</span>
+          {{end}}
+        </div>
+        <div style="font-size:12px;color:var(--text-2);background:var(--panel-2);border-radius:8px;padding:8px 10px;line-height:1.6">
+          💡 {{index . "tips"}}
+        </div>
+        {{if not (index . "implemented")}}
+          <button class="btn btn-ghost btn-sm" style="justify-content:center" disabled>预览中 · 请手动安装</button>
+        {{else if index . "installed"}}
+          <button class="btn btn-ghost btn-sm" style="justify-content:center" disabled>已就绪</button>
+        {{else}}
+          <button class="btn btn-primary btn-sm" style="justify-content:center" onclick="installComp('{{index . "key"}}','{{index . "name"}}')">一键安装</button>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </div>
+</div>
+
+<!-- ============ 一键部署程序 ============ -->
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-head"><h3>一键部署 WordPress（预览项）</h3><span class="sub">当前尚未接入自动部署，请手动上传 WordPress 到站点目录</span></div>
+    <div class="card-body">
+      <div style="font-size:13px;color:var(--text-2);margin-bottom:16px;line-height:1.8">
+        三亿控云会自动帮你完成：<b style="color:var(--text)">建站点 → 建数据库 → 下载安装 WordPress</b>，
+        全程不需要懂任何技术，装完用浏览器打开网址就能开始建站。
+      </div>
+      <div class="field"><label>站点名称</label><input id="wp-name" placeholder="例如 myblog（网站名，可随意填）"></div>
+      <div class="field"><label>绑定域名</label><input id="wp-domain" placeholder="例如 myblog.example.com" hint="留空则自动生成"></div>
+      <button class="btn btn-primary" onclick="deployWp()">开始一键部署</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>部署前必读</h3><span class="sub">给不太熟悉技术的你</span></div>
+    <div class="card-body" style="font-size:13px;color:var(--text-2);line-height:2">
+      <div>✅ <b style="color:var(--text)">先装环境</b>：部署前请先在左侧把 Nginx、MySQL、PHP 装好。</div>
+      <div>✅ <b style="color:var(--text)">域名解析</b>：把网站域名解析到本服务器，用户才能访问。</div>
+      <div>✅ <b style="color:var(--text)">SSH/防火墙</b>：80、443 端口需放行（防火墙模块可一键放行）。</div>
+      <div>ℹ️ 完成后在「网站」里就能看到并管理你的站点。</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function installComp(key, name) {
+  Sanyi.confirmDialog({
+    title: "安装 " + name,
+    message: `确定要一键安装 ${name} 吗？安装需要联网下载，约 1-3 分钟。`,
+  }).then(async (ok) => {
+    if (!ok) return;
+    const tip = document.getElementById("apps-tip");
+    tip.style.display = "block";
+    try {
+      const d = await Sanyi.api("/api/market/install", "POST", { key });
+      Sanyi.toast(d.ok ? d.msg : "安装失败", d.ok ? "success" : "error");
+      setTimeout(() => location.reload(), 800);
+    } catch (e) {
+      tip.style.display = "none";
+      Sanyi.toast(e.message, "error");
+    }
+  });
+}
+
+async function deployWp() {
+  const name = document.getElementById("wp-name").value.trim();
+  const domain = document.getElementById("wp-domain").value.trim();
+  if (!name) return Sanyi.toast("请填写站点名称", "error");
+  Sanyi.confirmDialog({
+    title: "一键部署 WordPress",
+    message: `将为「${name}」自动建站、建库并安装 WordPress，确定开始吗？`,
+  }).then(async (ok) => {
+    if (!ok) return;
+    const tip = document.getElementById("apps-tip");
+    tip.style.display = "block";
+    try {
+      const d = await Sanyi.api("/api/market/wordpress", "POST", { name, domain });
+      Sanyi.toast(d.ok ? d.msg : "部署失败", d.ok ? "success" : "error");
+      tip.style.display = "none";
+      setTimeout(() => location.reload(), 900);
+    } catch (e) {
+      tip.style.display = "none";
+      Sanyi.toast(e.message, "error");
+    }
+  });
+}
+</script>
+{{end}}
