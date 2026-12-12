@@ -113,9 +113,21 @@ func ensurePhpFpmRunning() error {
 
 // findFpmSocket 探测 PHP-FPM 的 socket 路径，兼容不同 PHP 版本。
 func findFpmSocket() string {
-	matches, _ := filepath.Glob("/run/php/php*-fpm.sock")
-	if len(matches) > 0 {
-		return matches[0]
+	// 不同发行版 PHP-FPM 的 socket 位置不一样：
+	//   Debian/Ubuntu → /run/php/php8.x-fpm.sock
+	//   RHEL 系（OpenCloudOS / Rocky / Alma / CentOS）→ /run/php-fpm/www.sock
+	// 只认第一种的话，国产/企业版系统上开 PHP 站点会退到 127.0.0.1:9000，
+	// 而 php-fpm 默认根本不听 TCP，站点直接 502。
+	for _, pat := range []string{
+		"/run/php/php*-fpm.sock",
+		"/run/php-fpm/*.sock",
+		"/var/run/php-fpm/*.sock",
+		"/run/php-fpm.sock",
+		"/tmp/php-fpm.sock",
+	} {
+		if m, _ := filepath.Glob(pat); len(m) > 0 {
+			return m[0]
+		}
 	}
 	return ""
 }

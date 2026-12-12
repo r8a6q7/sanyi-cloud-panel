@@ -188,13 +188,43 @@ func dockerInstall() error {
 	if dockerInstalled() {
 		return fmt.Errorf("已经装过了")
 	}
-	if err := dockerInstallApt(); err != nil {
-		if err2 := dockerInstallStatic(); err2 != nil {
-			return fmt.Errorf("装不上 Docker：%s", err2)
+	// 按系统走：dnf 系（OpenCloudOS / Rocky / Alma / CentOS Stream）优先 docker-ce，
+	// 仓库里没有就退到 moby-engine。只写 apt 的话，国内大量云主机上这个按钮等于坏的。
+	pm := detectPkgManager()
+	var lastErr error
+	installed := false
+	switch pm {
+	case pmApt:
+		if err := pkgInstall(10*time.Minute, "docker.io"); err != nil {
+			lastErr = err
+		} else {
+			installed = true
+		}
+	case pmDnf, pmYum:
+		for _, name := range []string{"docker-ce", "moby-engine", "docker"} {
+			if err := pkgInstall(10*time.Minute, name); err == nil {
+				installed = true
+				break
+			} else {
+				lastErr = err
+			}
+		}
+	}
+	if !installed {
+		// 包管理器这条路走不通再上官方静态包
+		if err := dockerInstallStatic(); err != nil {
+			if lastErr != nil {
+				return fmt.Errorf("装不上 Docker。包管理器报错：%v；静态包也失败：%v", lastErr, err)
+			}
+			return fmt.Errorf("装不上 Docker：%v", err)
 		}
 	}
 	dockerBinCache = ""
-	return startDockerDaemon()
+	if err := startDockerDaemon(); err != nil {
+		return err
+	}
+	dockerMirrorSetup()
+	return nil
 }
 
 // dockerInstallApt 走系统包（Ubuntu/Debian 的标准做法）。
@@ -361,3 +391,33 @@ func dockerZhDur(s string) string {
 	s = dockerDurReplacer.Replace(s)
 	return strings.TrimSpace(s)
 }
+
+// dockerMirrorSetup 给国内机器配上镜像加速。
+// 不加这一步，「Docker 装好了」也是半成品：docker.io 在国内基本拉不动，
+// 用户点开容器页永远只能看到报错。只在没有 daemon.json 时写，不覆盖用户自己的配置。
+func dockerMirrorSetup() {
+	const path = "/etc/docker/daemon.json"
+	if _, err := os.Stat(path); err == nil {
+		return // 用户已经配过，尊重原样
+	}
+	_ = os.MkdirAll("/etc/docker", 0o755)
+	if err := os.WriteFile(path, []byte(dockerDaemonDefault), 0o644); err != nil {
+		return
+	}
+	// 配置要重启守护进程才生效；失败不打断安装流程，后面 dockerReady 会如实反馈
+	_, _, _ = runRoot("systemctl", []string{"restart", "docker"}, 120*time.Second)
+}
+
+const dockerDaemonDefault = `{
+  "registry-mirrors": [
+    "https://mirror.ccs.tencentyun.com",
+    "https://docker.m.daocloud.io",
+    "https://docker.1panel.live"
+  ],
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "20m",
+    "max-file": "3"
+  }
+}
+`

@@ -679,30 +679,6 @@ func apiDockerCtl(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------- 应用商店 ----------
-func marketComponents() []map[string]any {
-	return []map[string]any{
-		{"key": "nginx", "name": "Nginx", "installed": isInstalled("nginx"), "implemented": false,
-			"desc": "Web 服务器，负责跑网站、处理请求", "icon": "nginx",
-			"tips": "Nginx 用于把访问请求交给你的网站，几乎所有站点都离不开它。预览版：请用 apt/yum 手动安装。"},
-		{"key": "mysql", "name": "MySQL", "installed": isInstalled("mysql"), "implemented": false,
-			"desc": "数据库，存放网站数据", "icon": "mysql",
-			"tips": "数据库用来存网站的正文、会员、订单等数据。预览版：请用 apt/yum 手动安装。"},
-		{"key": "php", "name": "PHP", "installed": isInstalled("php"), "implemented": false,
-			"desc": "脚本语言，跑 PHP 网站", "icon": "php",
-			"tips": "像 WordPress 这类建站程序是用 PHP 写的。预览版：请用 apt/yum 手动安装。"},
-		{"key": "redis", "name": "Redis", "installed": isInstalled("redis-server"), "implemented": false,
-			"desc": "缓存数据库，加速网站", "icon": "redis",
-			"tips": "Redis 把常用数据存在内存里，网站访问更快。预览版：请用 apt/yum 手动安装。"},
-		{"key": "docker", "name": "Docker", "installed": isInstalled("docker"), "implemented": false,
-			"desc": "容器技术，装应用更简单", "icon": "docker",
-			"tips": "Docker 像小盒子装应用，互不干扰。预览版：请用官方脚本手动安装。"},
-	}
-}
-
-func apiMarketComponents(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, marketComponents(), "ok")
-}
-
 // isInstalled 查命令是否存在。用 LookPath 而不是拼 shell 命令，
 // 免得哪天有人把用户输入传进来造成命令注入。
 func isInstalled(name string) bool {
@@ -716,7 +692,12 @@ func isInstalled(name string) bool {
 func apiMarketInstall(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	key := strVal(m, "key")
-	failJSON(w, "「"+key+"」当前为预览项，尚未接入真实安装；请用 apt/yum 手动安装", 1)
+	if err := marketInstall(key); err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	db.logOp(sessionOf(r).Username, "应用商店安装", key)
+	okJSON(w, nil, "装好了，服务已经跑起来")
 }
 
 func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
