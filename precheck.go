@@ -138,20 +138,66 @@ func renderResults(results []pcResult, fix bool) []string {
 }
 
 // ---------- PRE-01 系统版本 ----------
+// 原则：只有「明确跑不了」才阻断；不认识的 Linux 发行版给警告放行。
+// 早先按白名单（只认 Debian 12 / Ubuntu 22.04 / 24.04）判定，把 OpenCloudOS 9、
+// Rocky 9、Alma 9 这类完全能跑的国产/企业版全拦在门外，属于误杀。
 func checkOS() pcResult {
 	m := readOSRelease()
-	id, ver := m["ID"], m["VERSION_ID"]
+	id := strings.ToLower(m["ID"])
+	like := " " + strings.ToLower(m["ID_LIKE"]) + " "
+	ver := m["VERSION_ID"]
 	pretty := m["PRETTY_NAME"]
 	if pretty == "" {
-		pretty = id + " " + ver
+		pretty = strings.TrimSpace(id + " " + ver)
 	}
-	ok := (id == "debian" && ver == "12") ||
-		(id == "ubuntu" && (ver == "22.04" || ver == "24.04"))
-	if ok {
+	major := 0
+	if i := strings.Index(ver, "."); i > 0 {
+		major, _ = strconv.Atoi(ver[:i])
+	} else {
+		major, _ = strconv.Atoi(ver)
+	}
+	rhelLike := id == "rhel" || id == "rocky" || id == "almalinux" || id == "opencloudos" ||
+		id == "centos" || id == "anolis" || id == "tencentos" || id == "kylin" || id == "uos" ||
+		id == "openeuler" || strings.Contains(like, "rhel") || strings.Contains(like, "centos") ||
+		strings.Contains(like, "fedora")
+	debianLike := id == "debian" || id == "ubuntu" || strings.Contains(like, "debian") || strings.Contains(like, "ubuntu")
+
+	// —— 明确装不了的，硬阻断 ——
+	if id == "alpine" {
+		return pcResult{"PRE-01", "系统", false, "A",
+			pretty + " 用的是 musl 库，面板要 glibc，装不了。换 Debian 12 或 Ubuntu 22.04。"}
+	}
+	if id == "centos" && major > 0 && major <= 7 {
+		return pcResult{"PRE-01", "系统", false, "A",
+			pretty + " 已经停止维护、软件源失效，装不了。换 Rocky 9 或 Debian 12。"}
+	}
+	if id == "debian" && major > 0 && major < 10 {
+		return pcResult{"PRE-01", "系统", false, "A",
+			pretty + " 太老（Debian 10 以下），软件源里的组件版本不够。换 Debian 12。"}
+	}
+	if id == "ubuntu" && major > 0 && major < 20 {
+		return pcResult{"PRE-01", "系统", false, "A",
+			pretty + " 太老（Ubuntu 20 以下），装不了。换 Ubuntu 22.04。"}
+	}
+
+	// —— 主推组合：一路绿灯 ——
+	if (id == "debian" && major >= 12) || (id == "ubuntu" && major >= 22) || (rhelLike && major >= 8) {
 		return pcResult{"PRE-01", "系统", true, "A", pretty}
 	}
+
+	// —— 同类但版本偏老：能装，提示一句 ——
+	if debianLike || rhelLike {
+		return pcResult{"PRE-01", "系统", true, "C",
+			pretty + " 不是主推版本（Debian 12 / Ubuntu 22.04 / Rocky 9 最稳），能装，出问题先看诊断包。"}
+	}
+
+	// —— 不认识的 Linux：放行，别拦 ——
+	if strings.Contains(strings.ToLower(m["NAME"]), "linux") || id != "" {
+		return pcResult{"PRE-01", "系统", true, "C",
+			pretty + " 不在常用列表里，按通用 Linux 继续装；万一装不上，把诊断包导出来看。"}
+	}
 	return pcResult{"PRE-01", "系统", false, "A",
-		pretty + " 暂不支持。支持 Debian 12、Ubuntu 22.04、Ubuntu 24.04。"}
+		"认不出这是什么系统（/etc/os-release 里没有 ID）。面板只能装在 Linux 上。"}
 }
 
 func readOSRelease() map[string]string {

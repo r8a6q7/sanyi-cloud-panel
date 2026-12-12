@@ -1,5 +1,33 @@
 # 更新记录
 
+## v1.0.7（2026-12-12）
+
+在真实云服务器上从零装一遍，把「装上就能用」这条路上的坑全填了。
+
+**装不上 / 装不全的问题（都是致命的）**
+
+- **安装包下载必 404 的 bug**：安装脚本按 `sanyi-cloud-panel-source.zip` 找包，发布资产却叫带版本号的名字，任何人在任何机器上跑一键安装都会立刻失败。资产名改回固定不带版本号，以后发版不再改它
+- **国内拉 GitHub 基本拉不动**：实测直连下载 2MB 源码包，60 秒只走 528KB。安装器改为「直连 → ghfast → gh-proxy → ghproxy」四通道自动切换，慢于 30KB/s 持续 12 秒就放弃换下一个，并且每个通道下完都校验压缩包完整性，残缺就换，绝不拿半个包去编译
+- **体检把能跑的系统全拦了**：原来只认 Debian 12 / Ubuntu 22.04 / 24.04，OpenCloudOS 9、Rocky 9、Alma 9、Anolis、TencentOS 这些 dnf 系一律硬阻断。改成「只拦真跑不了的」：Alpine（musl）、CentOS 7（已停维护）、Debian 10 以下、Ubuntu 18 以下；其余按 apt / dnf 系判断，不认识的 Linux 给提示但放行
+
+**环境一键装（应用商店从「预览」变真功能）**
+
+- 之前商店四个组件全是「预览版，请手动 apt/yum 安装」——对小白价值为零。现在 Nginx、MariaDB、PHP、Redis、Docker 都是真装：选包名、装、启动、设为开机自启，一条龙
+- 新增包管理抽象层（apt / dnf / yum 三种），同一份组件表按系统取对应包名，不再只认 Debian 系
+- **Docker 一键装在 dnf 系上原本是坏的**：只写了 `apt-get install docker.io`，国产/企业版系统上点按钮 0.3 秒就报「装不上」。现在 dnf 系优先 `docker-ce`（OpenCloudOS 9 的 EPOL 仓库自带 29.7.2），再退 `moby-engine`、`docker`
+- **装完 Docker 自动配国内镜像加速**：不配的话 docker.io 在国内拉镜像是超时的，「装好了」也只是个空壳。首次安装且没有 `daemon.json` 时自动写入腾讯云内网镜像 + 国内公共镜像，并限制容器日志大小防止撑爆磁盘；已有配置不动
+- **PHP 站点的 socket 路径跨发行版修正**：原来只找 Debian 系的 `/run/php/php8.x-fpm.sock`，RHEL 系（socket 在 `/run/php-fpm/www.sock`）会退回 `127.0.0.1:9000`，而 php-fpm 默认不听 TCP，PHP 站点直接 502
+
+**真机验证记录（OpenCloudOS 9.6 / 2G / 腾讯云轻量）**
+
+- 一键安装 → 面板起来、随机密码、强制改密、改密后明文文件自动删除：全部通过
+- 建站 → nginx 配置真实落盘、`nginx -t` 通过、按 Host 访问返回 200
+- 建库 → MariaDB 里真有库和用户，新账号能登录、建表、插入查询；改库密码同样生效
+- 计划任务 → 真写进 `/etc/cron.d/sanyi-cron-N`，格式正确
+- 文件管理 → 写入的文件经 nginx 能直接访问
+- 应用商店 → Redis 7.2.15 / PHP 8.3.37 / Docker 29.7.2 一键装全部成功且服务在跑，PHP 页面返回 `PHP_OK ver=8.3.37`
+- 镜像加速 → 配好之后 `docker pull hello-world` 成功
+
 ## v1.0.6（2026-12-12）
 
 只修问题，功能没加。

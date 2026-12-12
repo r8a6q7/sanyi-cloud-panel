@@ -76,11 +76,27 @@ else
   TMP_ZIP="/tmp/sanyi-cloud-panel-source-$$.zip"
   case "$SANYI_URL" in
     http://*|https://*)
+      # 1) 先直连 GitHub：海外机最快；慢于 30KB/s 持续 12 秒就主动放弃，不干等
+      # 2) 再依次换国内镜像（ghfast / gh-proxy / ghproxy）
+      # 3) 每个通道下完都做一次压缩包完整性校验，残缺就换下一个，绝不拿半个包去编译
       ok "下载：$SANYI_URL"
-      if ! curl -fL --retry 3 --connect-timeout 20 -o "$TMP_ZIP" "$SANYI_URL"; then
-        err "下载失败。国内网络拉 GitHub 经常抽风，两个办法："
-        echo "   1) 浏览器打开 https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest 手动下载源码包"
-        echo "   2) 传上服务器后执行：bash install.sh --url /路径/sanyi-cloud-panel-source.zip"
+      GOT_ZIP=""
+      for MIRROR in "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/"; do
+        [ -n "$MIRROR" ] && warn "直连太慢或失败，换镜像重试：$MIRROR"
+        if curl -fL --connect-timeout 8 --speed-limit 30720 --speed-time 12 --max-time 300 \
+             -o "$TMP_ZIP" "${MIRROR}${SANYI_URL}" 2>/dev/null \
+           && unzip -tq "$TMP_ZIP" >/dev/null 2>&1; then
+          GOT_ZIP=1
+          [ -n "$MIRROR" ] && ok "镜像下载成功"
+          break
+        fi
+        rm -f "$TMP_ZIP"
+      done
+      if [ -z "$GOT_ZIP" ]; then
+        err "所有下载通道都不通（直连 + 3 个镜像）。三个办法："
+        echo "   1) 换个网络再跑一次（手机热点经常比机房好使）"
+        echo "   2) 浏览器打开 https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest 手动下载源码包"
+        echo "   3) 传上服务器后执行：bash install.sh --url /路径/sanyi-cloud-panel-source.zip"
         exit 1
       fi
       ;;
@@ -98,6 +114,8 @@ else
   SRC="$(find "$INSTALL_DIR" -maxdepth 3 -name go.mod -printf '%h\n' 2>/dev/null | head -n1)"
   [ -n "$SRC" ] || { err "解压后没找到源码（缺 go.mod），请确认下载的是源码包"; exit 1; }
   ok "源码已解压到 $SRC"
+  PKG_VER=$(sed -n 's/^## \(v[0-9][^（(]*\).*/\1/p' "$SRC/CHANGELOG.md" 2>/dev/null | head -n1)
+  [ -n "$PKG_VER" ] && ok "源码包版本：$PKG_VER"
   rm -f "$TMP_ZIP"
 fi
 cd "$SRC"
