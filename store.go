@@ -187,6 +187,11 @@ func loadStore() *Store {
 			s.Settings[k] = v
 		}
 	}
+	// 版本号跟着二进制走。台账里存的是首次安装时的号，
+	// 换了新版本二进制后不刷新，设置页就会一直显示旧版本（用户以为升级没生效）。
+	if s.Settings["panel_version"] != PanelVersion {
+		s.Settings["panel_version"] = PanelVersion
+	}
 	s.save()
 	return s
 }
