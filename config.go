@@ -22,9 +22,8 @@ var (
 
 	// 面板信息
 	PanelName        = "三亿控云"
-	PanelVersion     = "1.0.5"
+	PanelVersion     = "1.0.6"
 	DefaultAdminUser = "admin"
-	DefaultAdminPass = "sanyi@2026"
 
 	// 服务
 	Port = 8888

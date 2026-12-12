@@ -18,7 +18,10 @@ func validDbIdent(s string) bool {
 
 // sqlEscape 转义字符串里的单引号：SQL 标准写法是把单引号双写（两个单引号）。
 // 这样即便密码允许特殊字符，也不会破坏 SQL 结构。
+// sqlEscape 把密码放进 SQL 单引号字面量。反斜杠必须先处理：
+// MySQL 默认把 \ 当转义符，只转义单引号的话 "x\'; ..." 仍能把引号闭合掉。
 func sqlEscape(s string) string {
+	s = strings.ReplaceAll(s, "\\", "\\\\")
 	return strings.ReplaceAll(s, "'", "''")
 }
 
@@ -133,10 +136,12 @@ func createDatabaseManual(in createDatabaseInput) (*Database, error) {
 		fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';", name, account),
 		"FLUSH PRIVILEGES;",
 	}
-	for _, sql := range stmts {
-		if _, code, err := runRoot("mariadb", []string{"--default-character-set", "utf8mb4", "-e", sql},
-			acmeOtherTimeout); err != nil || code != 0 {
-			return nil, fmt.Errorf("建库没成功：%s", sql)
+	for i, sql := range stmts {
+		// SQL 从标准输入喂进去：命令行参数会出现在 ps 里，密码不能走参数。
+		if _, code, err := runRootStdinText("mariadb", []string{"--default-character-set", "utf8mb4"},
+			sql, acmeOtherTimeout); err != nil || code != 0 {
+			// 不回显整条 SQL：里面有明文密码，回显会漏进响应、日志和浏览器历史。
+			return nil, fmt.Errorf("建库没成功（第 %d 步），请检查数据库服务是否正常", i+1)
 		}
 	}
 
@@ -173,7 +178,8 @@ func changeDatabasePassword(id int, newPass string) error {
 	}
 	sql := fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s'; FLUSH PRIVILEGES;",
 		rec.Account, sqlEscape(newPass))
-	if _, code, err := runRoot("mariadb", []string{"-e", sql}, acmeOtherTimeout); err != nil || code != 0 {
+	// 同样走标准输入，密码别进命令行参数。
+	if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
 		return fmt.Errorf("密码没改成功")
 	}
 	db.Dbs[idx].Password = newPass

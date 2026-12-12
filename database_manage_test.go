@@ -32,11 +32,14 @@ func TestValidDbIdent(t *testing.T) {
 
 func TestSqlEscape(t *testing.T) {
 	cases := map[string]string{
-		"plain":    "plain",
-		"a'b":      "a''b",
-		"'":        "''",
-		"a''b":     "a''''b",
-		"no quote": "no quote",
+		"plain":     "plain",
+		"a'b":       "a''b",
+		"'":         "''",
+		"a''b":      "a''''b",
+		"no quote":  "no quote",
+		`a\b`:       `a\\b`,
+		`x\'; DROP`: `x\\''; DROP`,
+		`\`:         `\\`,
 	}
 	for in, want := range cases {
 		if got := sqlEscape(in); got != want {

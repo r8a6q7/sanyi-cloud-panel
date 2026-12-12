@@ -163,6 +163,12 @@ func pageAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		r = withSession(r, sess)
+		// 还在用初始密码：先押到设置页改掉，别让面板带着初始密码在公网上跑。
+		if db != nil && db.getSetting("default_password_in_use") == "1" &&
+			r.URL.Path != "/settings" && r.URL.Path != "/logout" {
+			http.Redirect(w, r, "/settings?force=1", http.StatusFound)
+			return
+		}
 		next(w, r)
 	}
 }
@@ -177,6 +183,15 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		r = withSession(r, sess)
+		// 初始密码没改之前，只放开设置相关的接口（改密、看日志），
+		// 其它接口一律拒绝，避免拿着初始密码就能建站、删库。
+		if db != nil && db.getSetting("default_password_in_use") == "1" &&
+			!strings.HasPrefix(r.URL.Path, "/api/settings") {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 403, "msg": "请先在「系统设置」里改掉初始密码"})
+			return
+		}
 		next(w, r)
 	}
 }

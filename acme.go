@@ -79,6 +79,29 @@ func runArgsStdin(bin string, args []string, stdinPath string, timeout time.Dura
 	return strings.TrimSpace(out.String()), code, runErr
 }
 
+// runRootStdinText 以 root 运行，并把一段文本从标准输入喂进去。
+// 用于执行带密码的 SQL：命令行参数会出现在 ps 里，走 stdin 就不会暴露。
+func runRootStdinText(bin string, args []string, stdin string, timeout time.Duration) (string, int, error) {
+	if os.Geteuid() != 0 {
+		bin, args = "sudo", append([]string{"-n", bin}, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, bin, args...)
+	c.Stdin = strings.NewReader(stdin)
+	out := &capBuffer{limit: 128 << 10}
+	c.Stdout = out
+	c.Stderr = out
+	runErr := c.Run()
+	code := 0
+	if ee, ok := runErr.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if runErr != nil && ctx.Err() != nil {
+		return strings.TrimSpace(out.String()), -1, fmt.Errorf("执行超时")
+	}
+	return strings.TrimSpace(out.String()), code, runErr
+}
+
 // findAcmeBin 按顺序找 acme.sh：运行用户家目录、root 家目录、PATH。
 func findAcmeBin() string {
 	candidates := []string{}

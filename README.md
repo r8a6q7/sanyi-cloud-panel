@@ -98,7 +98,7 @@ curl -fsSL https://raw.githubusercontent.com/r8a6q7/sanyi-cloud-panel/main/insta
 
 装完直接访问：**`http://你的服务器IP:8888`**（不用域名）
 
-- 默认账号：`admin`　默认密码：`sanyi@2026`
+- 登录账号：`admin`　初始密码：安装时随机生成并打印（也可 `cat /var/lib/sanyi-panel/initial_password.txt`），首次登录强制先改密码
 - ⚠️ 首次登录后务必在「设置」页修改密码
 - 🆘 忘了密码：`systemctl stop sanyi-panel`，然后 `SANYI_DATA_DIR=/var/lib/sanyi-panel sanyi-panel --reset-password`，再启动服务
 

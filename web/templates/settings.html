@@ -2,8 +2,13 @@
 {{define "crumb"}}改密码、改面板名字、看谁登录过{{end}}
 
 {{define "content"}}
+<div id="force-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c">
+  <b>先把密码改掉，否则别的地方用不了。</b>
+  现在这个密码是安装时随机生成的初始密码，只能用来进这一页。
+  改完密码，其他页面才会放开。
+</div>
 <div class="hint-box">
-  <b>这一页管你账号的事。</b> 刚装好面板，<b>第一件事就是在这里把默认密码改成你自己的</b>，不然谁拿到地址都能进来。
+  <b>这一页管你账号的事。</b> 刚装好面板，<b>第一件事就是在这里把密码改成你自己的</b>，不然谁拿到地址都能进来。
   下面的「操作日志」能看谁登录过，出现陌生账号要留神。
 </div>
 <div class="grid grid-settings">
@@ -66,6 +71,16 @@
 {{define "scripts"}}
 <script>
 let logType = "operation";
+
+// 被强制押到这一页时，把提示亮出来，并把光标送到新密码框
+(function () {
+  const forced = new URLSearchParams(location.search).get("force") === "1";
+  if (!forced) return;
+  const box = document.getElementById("force-box");
+  if (box) box.style.display = "";
+  const el = document.getElementById("pw-new");
+  if (el) setTimeout(() => el.focus(), 200);
+})();
 
 async function loadSettings() {
   const d = await Sanyi.api("/api/settings");

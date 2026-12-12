@@ -102,11 +102,11 @@ else
 fi
 cd "$SRC"
 
-# ---------- 3. 检查 / 安装 Go（需 1.22+） ----------
+# ---------- 3. 检查 / 安装 Go（需 1.23+，go.mod 要求） ----------
 has_go_ok() {
   if command -v go >/dev/null 2>&1; then
     GV=$(go version | sed -nE 's/.*go([0-9]+)\.([0-9]+).*/\1\2/p')
-    [ "${GV:-0}" -ge 122 ]
+    [ "${GV:-0}" -ge 123 ]
   else
     return 1
   fi
@@ -119,7 +119,7 @@ for d in /usr/local/go/bin /opt/go/bin /usr/lib/go-1.23/bin /usr/lib/go/bin; do
 done
 
 if ! has_go_ok; then
-  warn "没找到满足要求的 Go（需 1.22+），先试系统包管理器…"
+  warn "没找到满足要求的 Go（需 1.23+），先试系统包管理器…"
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update -y >/dev/null 2>&1 || true
     apt-get install -y golang-go >/dev/null 2>&1 || true
@@ -135,7 +135,7 @@ if ! has_go_ok; then
   done
 fi
 
-# 系统仓库里的 Go 普遍低于 1.22（Ubuntu 22.04 只有 1.18），直接拿官方二进制包最稳
+# 系统仓库里的 Go 普遍低于 1.23（Ubuntu 22.04 只有 1.18），直接拿官方二进制包最稳
 if ! has_go_ok; then
   case "$(uname -m)" in
     x86_64|amd64)  GOARCH=amd64 ;;
@@ -158,7 +158,7 @@ if ! has_go_ok; then
 fi
 
 if ! has_go_ok; then
-  err "Go 仍不可用（$(go version 2>/dev/null || echo 未安装)），请手动装 1.22+ 后重试：https://go.dev/dl"
+  err "Go 仍不可用（$(go version 2>/dev/null || echo 未安装)），请手动装 1.23+ 后重试：https://go.dev/dl"
   exit 1
 fi
 ok "Go 版本满足要求：$(go version | awk '{print $3}')"
@@ -259,9 +259,15 @@ echo "=============================================="
 echo "  安装完成！三亿控云 · Go 版"
 echo "=============================================="
 echo -e "  访问地址： ${G}http://$IP:$PANEL_PORT${N}"
-echo "  默认账号： admin"
-echo "  默认密码： sanyi@2026"
-echo -e "  ${Y}⚠️  首次登录后请务必在「系统设置」里修改密码${N}"
+echo "  登录账号： admin"
+INIT_PW_FILE="$DATA_DIR/initial_password.txt"
+if [ -f "$INIT_PW_FILE" ]; then
+  INIT_PW=$(sed -n 's/^密码：//p' "$INIT_PW_FILE" 2>/dev/null | head -1)
+  echo -e "  初始密码： ${G}${INIT_PW}${N}"
+  echo -e "  ${Y}⚠️  随机生成的，只显示这一次。请立刻记下来，首次登录会强制你先改密码${N}"
+else
+  echo -e "  ${Y}这次是升级安装，沿用它原来设置的密码（没有重置）${N}"
+fi
 echo "------------------------------------------------"
 echo -e "  数据目录： $DATA_DIR （含账号数据，已设为 700 权限，请定期备份）"
 if [ "$SVC_MODE" = "systemd" ]; then
