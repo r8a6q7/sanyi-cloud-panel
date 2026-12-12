@@ -4,7 +4,7 @@
 
 公开源码的云服务器可视化控制面板，**装完就能用**：在自己的服务器上一条命令装好，打开网页就能管自己的网站、数据库、文件、计划任务、防火墙、SSL 证书与 Docker 容器。面向**不太懂技术的运维人员**，全程中文提示、按钮化操作。
 
-> 纯 **Go 标准库** 实现（net/http + 自研会话 + JSON 存储），**零第三方依赖、离线可编译**，编译成单个可执行文件，比 Python 版更轻更快，更适合生产部署与个人自用。
+> 主体用 **Go 标准库** 实现（net/http + 自研会话 + JSON 存储），全项目只有一个外部库（密码哈希用的 `golang.org/x/crypto`，BSD-3 许可），**已内置到 `vendor/`，离线可编译**。编译成单个可执行文件，比 Python 版更轻更快，更适合生产部署与个人自用。
 
 ---
 
@@ -115,7 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/r8a6q7/sanyi-cloud-panel/main/insta
 ### 手动启动（开发调试用）
 
 ```bash
-go build -o sanyi-panel .     # 编译（需 Go 1.22+，零第三方依赖）
+go build -o sanyi-panel .     # 编译（需 Go 1.23+，依赖已 vendor 内置，不用联网）
 ./sanyi-panel --port 8888     # 启动，访问 http://服务器IP:8888
 ```
 
