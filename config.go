@@ -22,7 +22,7 @@ var (
 
 	// 面板信息
 	PanelName        = "三亿控云"
-	PanelVersion     = "1.1.0"
+	PanelVersion     = "1.1.1"
 	DefaultAdminUser = "admin"
 
 	// 服务
