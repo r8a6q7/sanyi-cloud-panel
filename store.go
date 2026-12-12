@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -150,12 +151,20 @@ func loadStore() *Store {
 	}
 	// 默认管理员与面板设置（首次启动）
 	if len(s.Users) == 0 {
+		// 不再用全网都知道的固定密码：首次启动随机生成一个，
+		// 落到数据目录里（0600），安装脚本会打印出来。改过密码后这文件就没用了。
+		initPw := randomPassword(16)
 		s.Users = append(s.Users, User{
 			ID: 1, Username: DefaultAdminUser,
-			Password: hashPassword(DefaultAdminPass),
+			Password: hashPassword(initPw),
 			Role:     "admin", Status: 1, SessToken: randomToken(), CreatedAt: now(),
 		})
 		s.Seq["users"] = 1
+		s.Settings["default_password_in_use"] = "1"
+		pwFile := filepath.Join(DataDir, "initial_password.txt")
+		_ = os.WriteFile(pwFile, []byte("账号："+DefaultAdminUser+"\n密码："+initPw+
+			"\n\n首次登录必须先改掉这个密码，改完这个文件就没用了。\n"), 0o600)
+		log.Printf("【首次启动】已生成随机管理员密码，查看：cat %s", pwFile)
 	}
 	// 迁移：为旧数据中缺少会话令牌的用户补齐
 	for i := range s.Users {

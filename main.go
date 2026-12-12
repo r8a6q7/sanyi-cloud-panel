@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -45,12 +46,17 @@ func main() {
 			os.Exit(1)
 		}
 		u := &db.Users[0]
-		u.Password = hashPassword(DefaultAdminPass)
+		newPw := randomPassword(16)
+		u.Password = hashPassword(newPw)
 		u.SessToken = randomToken() // 旧登录一并失效
 		u.Status = 1
 		db.Settings["default_password_in_use"] = "1"
 		db.save()
-		fmt.Printf("已重置：账号 %s 密码 %s（登录后请立刻改掉）\n", u.Username, DefaultAdminPass)
+		pwFile := filepath.Join(DataDir, "initial_password.txt")
+		_ = os.WriteFile(pwFile, []byte("账号："+u.Username+"\n密码："+newPw+
+			"\n\n这是重置后的临时密码，登录后必须先改掉。\n"), 0o600)
+		fmt.Printf("已重置：账号 %s，临时密码 %s\n", u.Username, newPw)
+		fmt.Printf("密码也写在了 %s（改完密码自动删除）\n", pwFile)
 		fmt.Println("提示：如果面板服务正在运行，它内存里还是旧数据，请先重启服务（systemctl restart sanyi-panel）再用新密码登录")
 		return
 	}
@@ -69,6 +75,14 @@ func main() {
 	}
 
 	log.Printf("访问地址: http://服务器IP:%d", Port)
+	// 面板走的是明文 HTTP，登录密码、会话 Cookie 都是裸传。
+	// 只要监听在非回环地址上就明确提醒，别让人以为默认就是安全的。
+	if Host != "127.0.0.1" && Host != "localhost" && Host != "::1" {
+		log.Printf("【安全提醒】面板正在明文 HTTP 上对公网提供服务（监听 %s）。建议：", Host)
+		log.Printf("  1) 用 Nginx 反代并配 SSL 证书，只把 127.0.0.1:%d 暴露给本机；", Port)
+		log.Printf("  2) 或在云服务器安全组/防火墙里只放行你自己的 IP；")
+		log.Printf("  3) 上线后第一件事就是改掉初始密码，别用安装时那个。")
+	}
 
 	// 优雅退出：收到 SIGINT/SIGTERM 时等待在途请求结束再停，
 	// 避免执行中的写操作被打断导致数据只写了一半。

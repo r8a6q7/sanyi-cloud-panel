@@ -769,6 +769,8 @@ func apiSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	u.SessToken = randomToken() // 轮换会话令牌：使所有旧会话立即失效
 	db.save()
 	db.setSetting("default_password_in_use", "0")
+	// 初始密码已经作废，把记录它明文的文件删掉，别在机器上留个没人再看的密码。
+	_ = os.Remove(filepath.Join(DataDir, "initial_password.txt"))
 	db.logOp(s.Username, "修改密码", "")
 	okJSON(w, nil, "密码修改成功，请重新登录")
 }

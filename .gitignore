@@ -17,3 +17,6 @@ sc*.txt
 # Release 附件用的编译产物
 sanyi-panel-linux-amd64
 sanyi-panel-linux-arm64
+
+# 内部台账，不进公开仓库
+待办清单.md

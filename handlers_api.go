@@ -386,7 +386,7 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 				"FLUSH PRIVILEGES;",
 			}
 			for _, sql := range stmts {
-				if _, code, err := runRoot("mariadb", []string{"-e", sql}, acmeOtherTimeout); err != nil || code != 0 {
+				if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
 					failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
 					return
 				}

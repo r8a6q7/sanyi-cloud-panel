@@ -119,6 +119,11 @@ func handleLoginPost(w http.ResponseWriter, r *http.Request) {
 
 	user := db.findUser(username)
 	if user != nil && user.Status == 1 && checkPassword(user.Password, password) {
+		// 老账号第一次用新版本登录：趁密码还在手上，静默升级成 bcrypt。
+		if isLegacyHash(user.Password) {
+			user.Password = hashPassword(password)
+			db.save()
+		}
 		failMu.Lock()
 		delete(failures, key)
 		failMu.Unlock()

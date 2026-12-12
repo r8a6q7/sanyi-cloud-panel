@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ---------- PBKDF2-HMAC-SHA256 ----------
@@ -35,7 +37,15 @@ func pbkdf2(password, salt []byte, iter int) []byte {
 
 const pbkdf2Iter = 120000
 
+// bcryptCost 12：单次约 0.2 秒，爆破成本高，登录体感无影响。
+const bcryptCost = 12
+
+// hashPassword 新密码一律用 bcrypt 存；万一 bcrypt 出错（如密码超 72 字节），
+// 退回老的 PBKDF2，保证账号还能登进来。
 func hashPassword(pw string) string {
+	if b, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost); err == nil {
+		return string(b)
+	}
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt)
 	hash := pbkdf2([]byte(pw), salt, pbkdf2Iter)
@@ -44,7 +54,16 @@ func hashPassword(pw string) string {
 		base64.RawStdEncoding.EncodeToString(hash))
 }
 
+// isLegacyHash 判断是不是老格式（PBKDF2），用于登录成功后静默升级。
+func isLegacyHash(hashed string) bool {
+	return strings.HasPrefix(hashed, "pbkdf2$")
+}
+
 func checkPassword(hashed, pw string) bool {
+	// 新格式：$2a$ / $2b$ / $2y$
+	if strings.HasPrefix(hashed, "$2") {
+		return bcrypt.CompareHashAndPassword([]byte(hashed), []byte(pw)) == nil
+	}
 	parts := strings.Split(hashed, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2" {
 		return false

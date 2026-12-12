@@ -109,17 +109,23 @@ window.Sanyi = {
   // fields 支持 advanced:true —— 这类字段收进「高级设置（不懂就别动）」折叠区，
   // 新手只看到最必要的两三项，不会被一堆技术参数吓到。
   formDialog({ title = "表单", fields = [], onSubmit, submitText = "确定", cancelText = "先不" } = {}) {
+    // 所有文案一律转义：字段里可能带文件名、库名等外部可控内容，
+    // 直接拼进 innerHTML 会被构造成标签注入。
     const renderField = (f) => {
-      const val = f.value || "";
+      const val = Sanyi.escAttr(f.value || "");
+      const label = Sanyi.esc(f.label);
+      const name = Sanyi.escAttr(f.name);
+      const ph = Sanyi.escAttr(f.placeholder || "");
+      const hint = f.hint ? `<span class="hint">${Sanyi.esc(f.hint)}</span>` : "";
       if (f.type === "textarea")
-        return `<div class="field"><label>${f.label}</label><textarea name="${f.name}" placeholder="${f.placeholder || ""}">${val}</textarea>${f.hint ? `<span class="hint">${f.hint}</span>` : ""}</div>`;
+        return `<div class="field"><label>${label}</label><textarea name="${name}" placeholder="${ph}">${Sanyi.esc(f.value || "")}</textarea>${hint}</div>`;
       if (f.type === "select") {
         const opts = (f.options || [])
-          .map((o) => `<option value="${o.value}" ${String(o.value) === String(val) ? "selected" : ""}>${o.label}</option>`)
+          .map((o) => `<option value="${Sanyi.escAttr(o.value)}" ${String(o.value) === String(f.value || "") ? "selected" : ""}>${Sanyi.esc(o.label)}</option>`)
           .join("");
-        return `<div class="field"><label>${f.label}</label><select name="${f.name}">${opts}</select>${f.hint ? `<span class="hint">${f.hint}</span>` : ""}</div>`;
+        return `<div class="field"><label>${label}</label><select name="${name}">${opts}</select>${hint}</div>`;
       }
-      return `<div class="field"><label>${f.label}</label><input name="${f.name}" type="${f.type || "text"}" value="${val}" placeholder="${f.placeholder || ""}"/>${f.hint ? `<span class="hint">${f.hint}</span>` : ""}</div>`;
+      return `<div class="field"><label>${label}</label><input name="${name}" type="${Sanyi.escAttr(f.type || "text")}" value="${val}" placeholder="${ph}"/>${hint}</div>`;
     };
 
     const basic = fields.filter((f) => !f.advanced).map(renderField).join("");
@@ -130,11 +136,11 @@ window.Sanyi = {
 
     const mask = Sanyi._createModal(
       `<div class="modal">
-        <div class="modal-head"><h3>${title}</h3><button class="close" data-close>×</button></div>
+        <div class="modal-head"><h3>${Sanyi.esc(title)}</h3><button class="close" data-close>×</button></div>
         <div class="modal-body"><form id="f-dialog">${html}</form></div>
         <div class="modal-foot">
-          <button class="btn" data-close>${cancelText}</button>
-          <button class="btn btn-primary" data-submit>${submitText}</button>
+          <button class="btn" data-close>${Sanyi.esc(cancelText)}</button>
+          <button class="btn btn-primary" data-submit>${Sanyi.esc(submitText)}</button>
         </div>
       </div>`
     );
