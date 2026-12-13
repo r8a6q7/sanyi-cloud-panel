@@ -181,13 +181,12 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 				failJSON(w, err.Error(), 1)
 				return
 			}
+			// 本地那份配置直接删，不进回收站。
+			// 回收站只收站点根目录里的东西（还原也只认站点目录内），
+			// 配置放进去永远还不回来，只是给用户堆一堆点不动的"还原"。
+			// 配置本来就是可以随时重新生成的东西，值得留的只有用户的文件。
 			confPath := filepath.Join(nginxConfDir(), site.Name+".conf")
-			if _, err := os.Lstat(confPath); err == nil {
-				if _, terr := moveToTrash(confPath); terr != nil {
-					failJSON(w, "站点配置没挪进回收站（"+terr.Error()+"），先别重复删", 1)
-					return
-				}
-			}
+			_ = os.Remove(confPath)
 			var trouble []string
 			if site.RootPath != "" {
 				if _, err := os.Lstat(site.RootPath); err == nil {
@@ -459,12 +458,18 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if strings.HasPrefix(domain, "www.") {
 		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
 	}
+	// 开 PHP 的站让 index.php 先走：建站时生成的占位 index.html
+	// 要是排在前面，用户传了自己的程序首页还是那个"站点已就绪"。
+	idx := "index index.html index.php;"
+	if php == 1 {
+		idx = "index index.php index.html;"
+	}
 	return "# 三亿控云生成 - 站点 " + name + "\n" +
 		"server {\n" +
 		"    listen " + itoa(port) + ";\n" +
 		"    server_name " + serverName + ";\n" +
 		"    root " + root + ";\n" +
-		"    index index.html index.php;\n" +
+		"    " + idx + "\n" +
 		"    client_max_body_size 100m;\n" +
 		"    location / {\n" +
 		"        try_files $uri $uri/ " + fallback + ";\n" +

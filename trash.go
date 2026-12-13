@@ -255,11 +255,25 @@ func apiTrashList(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
-	if err := restoreTrash(pathID(r, "id")); err != nil {
+	id := pathID(r, "id")
+	orig := ""
+	for _, t := range db.Trash {
+		if t.ID == id {
+			orig = t.OriginalPath
+			break
+		}
+	}
+	if err := restoreTrash(id); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
 	}
-	db.logOp(sessionOf(r).Username, "回收站还原", itoa(pathID(r, "id")))
+	db.logOp(sessionOf(r).Username, "回收站还原", itoa(id))
+	// 还原一个整个站点目录：文件回来了，但面板里的站是删掉了的，
+	// 不说清楚，用户会以为站已经恢复、刷新一下就能打开。
+	if filepath.Dir(orig) == filepath.Clean(NginxWebRoot) {
+		okJSON(w, nil, "文件已还原到 "+orig+"。站本身还得去「我的网站」按同样的名字重建一个才会接上")
+		return
+	}
 	okJSON(w, nil, "已还原到原位置")
 }
 

@@ -201,8 +201,9 @@ func TestSiteDeleteSaysTruthWhenDirStuck(t *testing.T) {
 	}
 }
 
-// 配置文件挪不动时，得把真实原因说出来，别只甩一句「没挪进回收站」。
-func TestSiteDeleteShowsReasonWhenConfStuck(t *testing.T) {
+// 删站时本地配置直接清掉：回收站只认站点目录内的路径，
+// 配置放进去永远还不回来，留着只会堆一堆点不动的「还原」。
+func TestSiteDeleteDropsConf(t *testing.T) {
 	root := t.TempDir()
 	oldData, oldDB, oldWeb := DataDir, db, NginxWebRoot
 	DataDir = root
@@ -216,14 +217,11 @@ func TestSiteDeleteShowsReasonWhenConfStuck(t *testing.T) {
 	if err := os.MkdirAll(nginxConfDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(trashRoot(), []byte("not a dir"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	conf := filepath.Join(nginxConfDir(), "stuck.conf")
+	conf := filepath.Join(nginxConfDir(), "gone.conf")
 	if err := os.WriteFile(conf, []byte("server{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db.Sites = []Site{{ID: 7, Name: "stuck"}}
+	db.Sites = []Site{{ID: 7, Name: "gone"}}
 	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1, SessToken: "t"}}
 
 	r := httptest.NewRequest("DELETE", "/api/sites/7", nil)
@@ -237,13 +235,13 @@ func TestSiteDeleteShowsReasonWhenConfStuck(t *testing.T) {
 		Msg  string `json:"msg"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
-	if resp.Code == 0 {
-		t.Fatalf("配置没挪走却报了成功：%s", w.Body.String())
+	if resp.Code != 0 {
+		t.Fatalf("删站没成功：%s", w.Body.String())
 	}
-	if !strings.Contains(resp.Msg, "回收站建不起来") {
-		t.Fatalf("只说没挪进回收站，不说为什么，用户没法处理：%s", resp.Msg)
+	if _, err := os.Stat(conf); err == nil {
+		t.Fatal("配置应该直接删掉，不该留在盘上")
 	}
-	if _, err := os.Stat(conf); err != nil {
-		t.Fatal("配置被删了，可它没进回收站，还原不回来")
+	if len(db.Sites) != 0 {
+		t.Fatal("台账没删掉")
 	}
 }

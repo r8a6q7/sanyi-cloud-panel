@@ -77,6 +77,11 @@ func repairSiteConfs() (fixed int, failed int) {
 
 // repairSiteConfsOnBoot 在开始接请求之前跑，避免和"改站"撞车。
 func repairSiteConfsOnBoot() {
+	if ok, err := ensureDefaultServer(); ok {
+		log.Printf("启动自检：装上了未绑定域名的兜底页面（避免停用的站串到别人的站上）")
+	} else if err != nil {
+		log.Printf("启动自检：兜底页面没装上：%v", err)
+	}
 	made, mfail := ensureSiteConfs()
 	if made > 0 || mfail > 0 {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)

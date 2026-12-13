@@ -369,3 +369,20 @@ func TestConfMissingPHPGuard(t *testing.T) {
 		t.Fatal("已经有 php 段的配置不该再动")
 	}
 }
+
+// 兜底配置必须挡住未绑定域名，并且不能碰 ACME 验证路径。
+func TestRenderDefaultConf(t *testing.T) {
+	c := renderDefaultConf()
+	if !strings.Contains(c, "listen 80 default_server;") {
+		t.Fatalf("兜底 server 没声明 default_server：\n%s", c)
+	}
+	if !strings.Contains(c, "server_name _;") {
+		t.Fatalf("兜底 server 没写 server_name _：\n%s", c)
+	}
+	if !strings.Contains(c, "acme-challenge") {
+		t.Fatalf("兜底把证书验证路径也挡了，证书会签不下来：\n%s", c)
+	}
+	if !strings.Contains(c, "return 404") {
+		t.Fatalf("兜底没返回 404：\n%s", c)
+	}
+}

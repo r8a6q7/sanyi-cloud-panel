@@ -1199,12 +1199,16 @@ func renderNginxConfAdopt(name, domain, root string, port int, php bool, phpVer,
 		loc = "    location / {\n        try_files $uri $uri/ " + fallback + ";\n    }\n"
 	}
 
+	idx := "index index.html index.php;"
+	if php {
+		idx = "index index.php index.html;"
+	}
 	return "# 三亿控云生成 - 从宝塔接管 " + name + "\n" +
 		"server {\n" +
 		"    listen " + itoa(port) + ";\n" +
 		"    server_name " + serverName + ";\n" +
 		"    root " + root + ";\n" +
-		"    index index.html index.php;\n" +
+		"    " + idx + "\n" +
 		"    client_max_body_size 100m;\n" +
 		loc +
 		phpBlock +
