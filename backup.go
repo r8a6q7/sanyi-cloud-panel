@@ -201,7 +201,7 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "临时目录建不起来", 1)
 		return
 	}
-	if err := extractTarGz(archive, staging); err != nil {
+	if _, err := extractTarGz(archive, staging, false); err != nil {
 		// 失败当场清掉，别让半截解压物留在盘上占着地方——
 		// 磁盘本来就不够的时候，这份垃圾会让下一次恢复更难成功。
 		_ = os.RemoveAll(staging)

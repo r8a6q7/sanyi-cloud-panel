@@ -182,24 +182,32 @@ func checkArchiveFits(archive, destRoot string) error {
 	return nil
 }
 
-func extractTarGz(archive, destRoot string) error {
+// skipLinks 为 true 时，包里的软链接一个都不落盘（搬迁用）。
+//
+// 为什么搬迁要跳：包是外人给的，里面塞一个 foo -> /etc/shadow，
+// 落盘之后 nginx 默认会把目标内容原样吐到公网上。自己打的备份包则要保留，
+// 软的链接也是站点的一部分（wp-content/cache 之类）。
+//
+// 跳过而不是整包拒绝：宝塔的站经常带几个无害的软链接，整包拒了用户就卡死在这，
+// 而且他也不知道怎么改包。跳过了顶多少一个链接，站照样能跑。
+func extractTarGz(archive, destRoot string, skipLinks bool) (skipped int, err error) {
 	if err := checkArchiveFits(archive, destRoot); err != nil {
-		return err
+		return 0, err
 	}
 	f, err := os.Open(archive) // #nosec G304 -- 归档文件路径由本程序生成
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return fmt.Errorf("备份包格式不对")
+		return 0, fmt.Errorf("备份包格式不对")
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
 	rootAbs, err := filepath.Abs(destRoot)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	for {
@@ -208,54 +216,58 @@ func extractTarGz(archive, destRoot string) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("备份包读不完整")
+			return skipped, fmt.Errorf("备份包读不完整")
 		}
 		// 名字清洗：不许绝对路径、不许 ..
 		name := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
 		if strings.HasPrefix(name, "/") || strings.Contains(name, "../") {
-			return fmt.Errorf("备份包里有越界路径，已停止")
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
 		}
 		target := filepath.Join(rootAbs, name)
 		targetAbs, err := filepath.Abs(target)
 		if err != nil {
-			return err
+			return skipped, err
 		}
 		if !isWithin(rootAbs, targetAbs) {
-			return fmt.Errorf("备份包里有越界路径，已停止")
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
 		}
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, os.FileMode(hdr.Mode)); err != nil {
-				return err
+				return skipped, err
 			}
 		case tar.TypeSymlink:
+			if skipLinks {
+				skipped++
+				continue
+			}
 			link := hdr.Linkname
 			if filepath.IsAbs(link) || strings.Contains(link, "..") {
-				return fmt.Errorf("备份包里有越界链接，已停止")
+				return skipped, fmt.Errorf("备份包里有越界链接，已停止")
 			}
 			_ = os.MkdirAll(filepath.Dir(target), 0o755)
 			_ = os.Remove(target)
 			if err := os.Symlink(link, target); err != nil {
-				return err
+				return skipped, err
 			}
 		default:
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
+				return skipped, err
 			}
 			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
 				os.FileMode(hdr.Mode))
 			if err != nil {
-				return err
+				return skipped, err
 			}
 			if _, err := io.Copy(out, tr); err != nil { // #nosec G110 -- 解压前已由 checkArchiveFits 预估并比对磁盘剩余空间，tar 头声明的长度也限制了单文件读取
 				out.Close()
-				return err
+				return skipped, err
 			}
 			out.Close()
 		}
 	}
-	return nil
+	return skipped, nil
 }
 
 func isWithin(base, target string) bool {

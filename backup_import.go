@@ -94,7 +94,7 @@ func apiBackupImportUpload(w http.ResponseWriter, r *http.Request) {
 	out.Close()
 
 	xdir := filepath.Join(dir, "x")
-	if err := extractTarGz(pkg, xdir); err != nil {
+	if _, err := extractTarGz(pkg, xdir, false); err != nil {
 		_ = os.RemoveAll(dir)
 		// 不要一律说成"包坏了"：空间不够、文件太多，这些原因用户能自己处理，
 		// 糊成一句"解不开"等于让人白折腾。

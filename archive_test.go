@@ -9,7 +9,7 @@ import (
 func TestExtractSlip(t *testing.T) {
 	dst := t.TempDir()
 	// 含 ../ 越界条目，解包必须报错
-	if err := extractTarGz("/tmp/evil.tar.gz", dst); err == nil {
+	if _, err := extractTarGz("/tmp/evil.tar.gz", dst, false); err == nil {
 		t.Fatal("越界压缩包应该被拒绝")
 	}
 	// 目标目录外不能出现文件
@@ -30,7 +30,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(work, "dst")
-	if err := extractTarGz(archive, dst); err != nil {
+	if _, err := extractTarGz(archive, dst, false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dst, "files", "src", "sub", "b.txt"))

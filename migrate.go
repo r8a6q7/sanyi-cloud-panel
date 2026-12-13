@@ -959,7 +959,8 @@ func sniffBtPackage(pkg, lowerName, origName string) (*btPackage, error) {
 	if !isArchiveName(lowerName) {
 		return nil, fmt.Errorf("不认识的格式。宝塔备份一般是 .tar.gz、.zip 或 .sql.gz")
 	}
-	if err := extractAny(pkg, lowerName, xdir); err != nil {
+	skippedLinks, err := extractAny(pkg, lowerName, xdir)
+	if err != nil {
 		return nil, fmt.Errorf("这个包解不开：%s", err.Error())
 	}
 	ents, err := os.ReadDir(xdir)
@@ -995,6 +996,11 @@ func sniffBtPackage(pkg, lowerName, origName string) (*btPackage, error) {
 	default:
 		p.Kind = "unknown"
 		p.Note = "认不出这是什么。里面既没有网站首页也没有 SQL 文件"
+	}
+	// 软链接在解包那一步就丢掉了，得让用户知道——万一站里真有靠链接的东西，
+	// 他心里有个数，而不是等站跑起来才发现少了东西。
+	if skippedLinks > 0 {
+		p.Note += "。另外包里 " + itoa(skippedLinks) + " 个软链接没有解出来，不会跟随到系统里的任何位置"
 	}
 	return p, nil
 }
@@ -1177,11 +1183,11 @@ func indentText(s, prefix string) string {
 
 // extractAny 按后缀挑解包方式。zip 是宝塔的另一个选项，
 // 很多用户备份出来就是 zip。
-func extractAny(pkg, lowerName, dest string) error {
+func extractAny(pkg, lowerName, dest string) (int, error) {
 	if strings.HasSuffix(lowerName, ".zip") {
-		return extractZip(pkg, dest)
+		return 0, extractZip(pkg, dest) // zip 里的软链接在解的时候就没写，不计数
 	}
-	return extractTarGz(pkg, dest)
+	return extractTarGz(pkg, dest, true)
 }
 
 // extractZip 解 zip 包。防护跟 tar 那边一个口径：不许绝对路径、

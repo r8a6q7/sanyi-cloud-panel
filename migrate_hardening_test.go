@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"os"
@@ -190,5 +191,62 @@ func TestSafeToken(t *testing.T) {
 		if !safeToken(v) {
 			t.Fatalf("%q 应该放行", v)
 		}
+	}
+}
+
+// 搬迁包里的软链接要"跳过"而不是"整包拒绝"：
+// 宝塔的站常带几个无害软链接，整包拒了用户就卡在这，还不知道怎么改包。
+func TestExtractTarGzSkipLinks(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "p.tar.gz")
+	f, err := os.Create(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	add := func(name, body string, mode int64, typ byte, link string) {
+		h := &tar.Header{Name: name, Mode: mode, Typeflag: typ, Linkname: link}
+		if typ == tar.TypeReg {
+			h.Size = int64(len(body))
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if typ == tar.TypeReg {
+			if _, err := tw.Write([]byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add("www.a.com/", "", 0o755, tar.TypeDir, "")
+	add("www.a.com/index.php", "<?php echo 1;", 0o644, tar.TypeReg, "")
+	add("www.a.com/leak", "", 0o777, tar.TypeSymlink, "/etc/shadow")
+	add("www.a.com/up", "", 0o777, tar.TypeSymlink, "../../../etc")
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	out := t.TempDir()
+	if _, err := extractTarGz(pkg, out, true); err != nil {
+		t.Fatalf("带软链接的包应该能解开（跳过链接），实际报错：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(out, "www.a.com", "leak")); err == nil {
+		t.Fatal("指向 /etc/shadow 的链接被落盘了")
+	}
+	if _, err := os.Lstat(filepath.Join(out, "www.a.com", "up")); err == nil {
+		t.Fatal("越界相对链接被落盘了")
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "www.a.com", "index.php")); err != nil || string(b) != "<?php echo 1;" {
+		t.Fatalf("正常文件没解开：%v", err)
+	}
+
+	// 反过来：自己的备份包要保留站内软链接
+	if _, err := extractTarGz(pkg, t.TempDir(), false); err == nil {
+		t.Fatal("不跳过时，越界链接应该整包拒绝")
 	}
 }

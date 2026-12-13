@@ -76,7 +76,7 @@ func TestExtractRefusesWhenDiskTooSmall(t *testing.T) {
 	// 假装目标盘只剩 1KB，而这包解开要 8KB
 	freeBytesAt = func(string) int64 { return 1024 }
 
-	err := extractTarGz(pkg, out)
+	_, err := extractTarGz(pkg, out, false)
 	if err == nil {
 		t.Fatal("空间明明不够，还是往下解了——真机上这会把盘写满")
 	}
@@ -92,7 +92,7 @@ func TestExtractRefusesWhenDiskTooSmall(t *testing.T) {
 
 	// 空间够了就得放行
 	freeBytesAt = func(string) int64 { return 1 << 30 }
-	if err := extractTarGz(pkg, out); err != nil {
+	if _, err := extractTarGz(pkg, out, false); err != nil {
 		t.Fatalf("空间够却被拦：%v", err)
 	}
 	if _, err := os.Stat(filepath.Join(out, "files", "big.bin")); err != nil {
@@ -119,7 +119,7 @@ func TestExtractRejectsTooManyEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := extractTarGz(pkg, out)
+	_, err := extractTarGz(pkg, out, false)
 	if err == nil {
 		t.Fatal("条目数超上限却没拦，异常包可以靠海量小文件拖死面板")
 	}
@@ -141,7 +141,7 @@ func TestExtractRejectsTraversal(t *testing.T) {
 	}
 	writeTarGz(t, pkg, map[string]string{"../../etc/passwd": "pwned"})
 
-	err := extractTarGz(pkg, out)
+	_, err := extractTarGz(pkg, out, false)
 	if err == nil {
 		t.Fatal("带 ../ 的包必须直接拒绝")
 	}
