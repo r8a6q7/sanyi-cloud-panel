@@ -282,7 +282,7 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "本机没有在跑的 PHP-FPM。先去「应用商店」装 PHP，或者启动 php-fpm 再来", 1)
 		return
 	}
-	conf, cerr := renderNginxConf(site.Name, site.Domain, site.RootPath, site.Port, site.PHPEnabled, site.PHPVersion)
+	conf, cerr := renderNginxConf(site.Name, site.Domain, siteDocRoot(*site), site.Port, site.PHPEnabled, site.PHPVersion)
 	if cerr != nil {
 		failJSON(w, cerr.Error(), 1)
 		return

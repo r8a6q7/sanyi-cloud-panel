@@ -45,6 +45,11 @@ type manifestSite struct {
 	// 老站（比如 7.4 写的程序）落到 8.3 上就是白屏。
 	PHPVersion string `json:"php_version"`
 	Remark     string `json:"remark"`
+	// DocSub 网站根相对站点目录的那一段（框架站是 "public"，普通站为空）。
+	//
+	// 只能存相对路径：清单是跨机器搬的，存绝对路径导到另一台机器上
+	// 就指到一个不存在的地方，站直接 404。
+	DocSub string `json:"doc_sub,omitempty"`
 }
 
 type manifestDB struct {
@@ -70,6 +75,23 @@ type manifestCert struct {
 }
 
 // siteRoot 站点目录，台账里没写就用站点名兜底。
+// docSubOf 网站根相对站点目录的那一段，给备份清单用。
+//
+// 存相对而不是绝对：清单要能跨机器用。根不在站点目录里面的（手改过数据、
+// 或者从别处接过来的）就当没有，导入时退回站点目录，至少不会指到别处去。
+func docSubOf(s Site) string {
+	dr := strings.TrimSpace(s.DocRoot)
+	if dr == "" {
+		return ""
+	}
+	root := siteRoot(s)
+	rel, err := filepath.Rel(root, dr)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return rel
+}
+
 func siteRoot(s Site) string {
 	if strings.TrimSpace(s.RootPath) != "" {
 		return s.RootPath
@@ -210,6 +232,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		man.Sites = append(man.Sites, manifestSite{
 			Name: s.Name, Domain: s.Domain, RootPath: root,
 			Port: s.Port, PHP: s.PHPEnabled, PHPVersion: s.PHPVersion, Remark: s.Remark,
+			DocSub: docSubOf(s),
 		})
 	}
 

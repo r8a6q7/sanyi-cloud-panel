@@ -278,7 +278,7 @@ func readBtVhost(name string) (domain, phpVer, docRoot string, has bool, from st
 			// server_name 可能是 "a.com www.a.com"，取第一个不带 www 的当主域名。
 			// `_`、localhost、带 * 的通配符都不是真域名：前两个是占位写法，
 			// 通配符写进我们生成的配置里会变成非法 server_name。
-			names := strings.Fields(string(m[1]))
+			names := strings.Fields(trimQuotes(string(m[1])))
 			for _, f := range names {
 				if btNameUnusable(f) || strings.HasPrefix(f, "www.") {
 					continue
@@ -298,7 +298,7 @@ func readBtVhost(name string) (domain, phpVer, docRoot string, has bool, from st
 		}
 		phpVer = btPHPVersionOf(raw)
 		if m := btRootRe.FindSubmatch(raw); m != nil {
-			docRoot = strings.TrimSpace(string(m[1]))
+			docRoot = trimQuotes(strings.TrimSpace(string(m[1])))
 		}
 		return domain, phpVer, docRoot, true, p
 	}
@@ -361,6 +361,14 @@ func pickImportDocRoot(root string) string {
 		return pub
 	}
 	return root
+}
+
+// trimQuotes 去掉 nginx 配置里可能存在的引号：root "/www/x"; 是合法写法。
+func trimQuotes(v string) string {
+	if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 // btNameUnusable 这个 server_name 值能不能当域名用。
@@ -740,7 +748,11 @@ func adoptOneSite(name string) (bool, string) {
 	siteDir := root
 	realRoot := siteDir
 	if docRoot != "" && doctRootInside(siteDir, docRoot) {
-		realRoot = filepath.Clean(docRoot)
+		// 配置里写着 public，但那个目录可能早被删了。指过去就是整站 403，
+		// 还不如退回站点目录——至少首页还在，用户能看见东西。
+		if st, err := os.Stat(docRoot); err == nil && st.IsDir() {
+			realRoot = filepath.Clean(docRoot)
+		}
 	}
 
 	php, phpVer, phpNote := resolvePHP(name, realRoot)
@@ -1185,21 +1197,21 @@ func indentText(s, prefix string) string {
 // 很多用户备份出来就是 zip。
 func extractAny(pkg, lowerName, dest string) (int, error) {
 	if strings.HasSuffix(lowerName, ".zip") {
-		return 0, extractZip(pkg, dest) // zip 里的软链接在解的时候就没写，不计数
+		return extractZip(pkg, dest)
 	}
 	return extractTarGz(pkg, dest, true)
 }
 
 // extractZip 解 zip 包。防护跟 tar 那边一个口径：不许绝对路径、
 // 不许 .. 穿越、不许炸弹（条目数上限）。
-func extractZip(pkg, destRoot string) error {
+func extractZip(pkg, destRoot string) (skipped int, err error) {
 	zr, err := zip.OpenReader(pkg)
 	if err != nil {
-		return fmt.Errorf("备份包格式不对")
+		return 0, fmt.Errorf("备份包格式不对")
 	}
 	defer zr.Close()
 	if len(zr.File) > maxArchiveEntries {
-		return fmt.Errorf("这个包里有超过 %d 个文件，不像是正常备份，已停止", maxArchiveEntries)
+		return 0, fmt.Errorf("这个包里有超过 %d 个文件，不像是正常备份，已停止", maxArchiveEntries)
 	}
 	// 动手前先算账。zip 的每个条目头里都写了原始大小，加起来就是解压后的体积；
 	// tar.gz 那条路有 checkArchiveFits，zip 这条路原来漏了——一个几十 KB 的包
@@ -1215,30 +1227,30 @@ func extractZip(pkg, destRoot string) error {
 	}
 	free := freeBytesAt(destRoot)
 	if free > 0 && declared > 0 && declared > free*9/10 {
-		return fmt.Errorf("这个包解开要占 %s，可目标盘只剩 %s。先腾出空间再来，这次一个文件都没动",
+		return 0, fmt.Errorf("这个包解开要占 %s，可目标盘只剩 %s。先腾出空间再来，这次一个文件都没动",
 			humanSize(declared), humanSize(free))
 	}
 	rootAbs, err := filepath.Abs(destRoot)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var written int64
 	for _, f := range zr.File {
 		name := strings.TrimPrefix(filepath.ToSlash(f.Name), "./")
 		if strings.HasPrefix(name, "/") || strings.Contains(name, "../") || name == "" {
-			return fmt.Errorf("备份包里有越界路径，已停止")
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
 		}
 		target := filepath.Join(rootAbs, name)
 		targetAbs, err := filepath.Abs(target)
 		if err != nil {
-			return err
+			return skipped, err
 		}
 		if !isWithin(rootAbs, targetAbs) {
-			return fmt.Errorf("备份包里有越界路径，已停止")
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
 		}
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
+				return skipped, err
 			}
 			continue
 		}
@@ -1246,19 +1258,20 @@ func extractZip(pkg, destRoot string) error {
 		// 但一个网站备份用不着它，放了只会给穿越留口子。
 		mode := f.Mode()
 		if mode&os.ModeSymlink != 0 || !mode.IsRegular() {
+			skipped++
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+			return skipped, err
 		}
 		src, err := f.Open()
 		if err != nil {
-			return err
+			return skipped, err
 		}
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) // #nosec G304
 		if err != nil {
 			src.Close()
-			return err
+			return skipped, err
 		}
 		// 头里的大小是可以撒谎的：声明 1KB、实际吐 10GB。多读一个字节就能识破。
 		want := int64(f.UncompressedSize64)
@@ -1270,17 +1283,17 @@ func extractZip(pkg, destRoot string) error {
 		out.Close()
 		src.Close()
 		if cerr != nil {
-			return cerr
+			return skipped, cerr
 		}
 		if want > 0 && n > want {
-			return fmt.Errorf("包里的文件比它声明的大，像是压缩炸弹，已停止")
+			return skipped, fmt.Errorf("包里的文件比它声明的大，像是压缩炸弹，已停止")
 		}
 		written += n
 		if free > 0 && written > free*9/10 {
-			return fmt.Errorf("解出来的东西已经超过目标盘剩余空间，已停止")
+			return skipped, fmt.Errorf("解出来的东西已经超过目标盘剩余空间，已停止")
 		}
 	}
-	return nil
+	return skipped, nil
 }
 
 // apiMigrateImport 用户确认了名字之后，真把包导成站或库。
@@ -1369,7 +1382,14 @@ func importBtSite(xdir, name string) string {
 			return "文件到位了，但这台机器没有能跑的 PHP-FPM，网站会白屏。装好 PHP 再接管"
 		}
 	}
-	conf, cerr := renderNginxConf(name, name, pickImportDocRoot(root), 80, b2i(php), phpVer)
+	// 框架站（Laravel/ThinkPHP）的入口在 public 里，nginx 要用它；
+	// 台账里也要记下来，否则用户改一次站设置，配置就被打回站点目录，站立刻 404。
+	docRoot := pickImportDocRoot(root)
+	docField := ""
+	if docRoot != root {
+		docField = docRoot
+	}
+	conf, cerr := renderNginxConf(name, name, docRoot, 80, b2i(php), phpVer)
 	if cerr != nil {
 		return "文件到位了，但配置生成失败：" + cerr.Error()
 	}
@@ -1384,7 +1404,7 @@ func importBtSite(xdir, name string) string {
 
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
-		ID: id, Name: name, Domain: name, RootPath: root, Port: 80,
+		ID: id, Name: name, Domain: name, RootPath: root, DocRoot: docField, Port: 80,
 		PHPEnabled: b2i(php), PHPVersion: phpVer, Status: 1,
 		Remark: "从宝塔备份包导入", CreatedAt: now(),
 	})

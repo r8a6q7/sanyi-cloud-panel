@@ -306,7 +306,18 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	if s.PHP == 1 && phpVer == "" {
 		phpVer = firstRunningPHPVersion()
 	}
-	conf, cerr := renderNginxConf(name, domain, root, port, s.PHP, phpVer)
+	// 框架站的根在子目录里，清单里存的是相对段，拼到这次新建的目录上。
+	docRoot := ""
+	if sub := strings.TrimSpace(s.DocSub); sub != "" && docSubSafe(sub) {
+		docRoot = filepath.Join(root, sub)
+	} else if sub != "" {
+		return nil, "包里的网站根目录写得不对（" + sub + "），不敢照它配，这个站跳过"
+	}
+	nginxRoot := root
+	if docRoot != "" {
+		nginxRoot = docRoot
+	}
+	conf, cerr := renderNginxConf(name, domain, nginxRoot, port, s.PHP, phpVer)
 	if cerr != nil {
 		return nil, cerr.Error()
 	}
@@ -331,7 +342,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	}
 	id := db.next("sites")
 	site := Site{
-		ID: id, Name: name, Domain: domain, RootPath: root,
+		ID: id, Name: name, Domain: domain, RootPath: root, DocRoot: docRoot,
 		Port: port, PHPEnabled: s.PHP, PHPVersion: phpVer, Status: 1, Remark: s.Remark,
 		OwnerID: owner, CreatedAt: now(),
 	}
@@ -403,4 +414,17 @@ func freeBytesOf(dir string) int64 {
 		return 0
 	}
 	return int64(st.Bavail) * int64(st.Bsize)
+}
+
+// docSubSafe 清单里的相对段能不能用：不许绝对路径、不许 .. 跳出去。
+// 清单是外来文件，跟备份包里的其他东西一样不能直接信。
+func docSubSafe(sub string) bool {
+	if sub == "" || filepath.IsAbs(sub) || strings.HasPrefix(sub, "/") {
+		return false
+	}
+	clean := filepath.Clean(sub)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return !strings.Contains(clean, ".."+string(filepath.Separator))
 }

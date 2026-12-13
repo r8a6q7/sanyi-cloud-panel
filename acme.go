@@ -142,10 +142,16 @@ func ensureAcmeBin() (string, error) {
 }
 
 // webrootForDomain 找到域名对应站点的根目录；没有匹配站点就用统一的验证目录。
+//
+// 要给的是 nginx 真正在用的那个根（siteDocRoot），不是站点目录：
+// 框架站的根在 public，验证文件写进站点目录的话 nginx 根本找不到，
+// 证书会一直验证失败，而用户看到的是"签发失败"，摸不着头脑。
 func webrootForDomain(domain string) string {
 	for _, s := range db.Sites {
-		if strings.EqualFold(strings.TrimSpace(s.Domain), domain) && s.RootPath != "" {
-			return s.RootPath
+		if strings.EqualFold(strings.TrimSpace(s.Domain), domain) {
+			if r := siteDocRoot(s); r != "" {
+				return r
+			}
 		}
 	}
 	dir := filepath.Join(DataDir, "acme-webroot")

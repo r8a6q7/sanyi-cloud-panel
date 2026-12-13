@@ -121,7 +121,7 @@ func TestExtractZipRejectsTraversal(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := extractZip(zpath, dest)
+	_, err := extractZip(zpath, dest)
 	if err == nil {
 		t.Fatal("越界路径必须被拒绝，实际通过了")
 	}
@@ -141,7 +141,7 @@ func TestExtractZipHappyPath(t *testing.T) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := extractZip(zpath, dest); err != nil {
+	if _, err := extractZip(zpath, dest); err != nil {
 		t.Fatalf("正常包不该失败：%v", err)
 	}
 	got := filepath.Join(dest, "www.example.com", "index.php")

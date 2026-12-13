@@ -250,3 +250,70 @@ func TestExtractTarGzSkipLinks(t *testing.T) {
 		t.Fatal("不跳过时，越界链接应该整包拒绝")
 	}
 }
+
+// 框架站的网站根在备份清单里必须存成相对段。
+// 存绝对路径的话，包导到另一台机器上就指到一个不存在的地方，站直接 404。
+func TestDocSubRoundTrip(t *testing.T) {
+	s := Site{Name: "a.com", RootPath: "/www/wwwroot/a.com", DocRoot: "/www/wwwroot/a.com/public"}
+	if got := docSubOf(s); got != "public" {
+		t.Fatalf("应该得到 public，实际 %q", got)
+	}
+	// 普通站
+	if got := docSubOf(Site{Name: "b.com", RootPath: "/www/wwwroot/b.com"}); got != "" {
+		t.Fatalf("普通站不该有 doc_sub，实际 %q", got)
+	}
+	// 根在站点目录外面：当没有，别把绝对路径写进清单
+	if got := docSubOf(Site{Name: "c.com", RootPath: "/www/wwwroot/c.com", DocRoot: "/etc"}); got != "" {
+		t.Fatalf("站点目录外的根不该被写进清单，实际 %q", got)
+	}
+}
+
+func TestDocSubSafe(t *testing.T) {
+	bad := []string{"", "/etc", "../etc", "../../etc/passwd", "a/../../b"}
+	for _, v := range bad {
+		if docSubSafe(v) {
+			t.Fatalf("%q 应该被拒", v)
+		}
+	}
+	good := []string{"public", "web/public", "www"}
+	for _, v := range good {
+		if !docSubSafe(v) {
+			t.Fatalf("%q 应该放行", v)
+		}
+	}
+}
+
+func TestTrimQuotes(t *testing.T) {
+	cases := map[string]string{
+		`"/www/a"`: "/www/a",
+		`'/www/a'`: "/www/a",
+		`/www/a`:   "/www/a",
+		`"/www/a`:  `"/www/a`,
+		`""`:       "",
+	}
+	for in, want := range cases {
+		if got := trimQuotes(in); got != want {
+			t.Fatalf("trimQuotes(%q) = %q，想要 %q", in, got, want)
+		}
+	}
+}
+
+// 导入时认出的框架站根，必须同时写进台账，否则改一次站设置就被打回站点目录。
+func TestPickImportDocRoot(t *testing.T) {
+	root := t.TempDir()
+	if got := pickImportDocRoot(root); got != root {
+		t.Fatalf("空目录应该返回站点目录，得到 %s", got)
+	}
+	_ = os.WriteFile(filepath.Join(root, "index.php"), []byte("x"), 0o644)
+	if got := pickImportDocRoot(root); got != root {
+		t.Fatalf("根上有 index.php 应该用根，得到 %s", got)
+	}
+
+	root2 := t.TempDir()
+	pub := filepath.Join(root2, "public")
+	_ = os.MkdirAll(pub, 0o755)
+	_ = os.WriteFile(filepath.Join(pub, "index.php"), []byte("x"), 0o644)
+	if got := pickImportDocRoot(root2); got != pub {
+		t.Fatalf("只有 public 里有入口时应该用 public，得到 %s", got)
+	}
+}
