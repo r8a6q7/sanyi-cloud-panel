@@ -120,3 +120,59 @@ func TestUsersUpdateRejectsSiteIDsInsteadOfPretending(t *testing.T) {
 		})
 	})
 }
+
+// 站点管理员能不能翻到系统设置页？
+// 设置页里是令牌、用户、HTTPS、系统闸门这些整机级的东西，站点管理员进去只会
+// 看到一个到处报"只有管理员能做"的空壳，等于把人往坑里带。
+// 顺带守住死循环：初始密码还没改时，pageAuth 会把管理员押去设置页；
+// 这个"押送"只该对管理员生效，否则站点管理员会被设置页弹回仪表盘、再弹回设置页。
+func TestSiteAdminCannotOpenSettingsPage(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			admin := mkUser(1, "admin", RoleAdmin)
+			siteAdmin := mkUser(2, "siteguy", RoleSite)
+			db.Users = []User{admin, siteAdmin}
+			db.Settings["multi_user_enabled"] = "1"
+			db.Settings["default_password_in_use"] = "1"
+
+			page := pageAuthAdmin(handleSettings)
+
+			// 站点管理员：必须被送回仪表盘
+			w := httptest.NewRecorder()
+			page(w, reqAs(t, siteAdmin))
+			if w.Code != http.StatusFound {
+				t.Fatalf("站点管理员打开设置页返回 %d，应该 302 送回仪表盘", w.Code)
+			}
+			if loc := w.Header().Get("Location"); loc != "/dashboard" {
+				t.Fatalf("跳到了 %q，应该是 /dashboard（不能是 /settings，否则来回死循环）", loc)
+			}
+
+			// 管理员：初始密码还没改，必须能进设置页改密码
+			w2 := httptest.NewRecorder()
+			page(w2, reqAs(t, admin))
+			if w2.Code == http.StatusFound && strings.Contains(w2.Header().Get("Location"), "/login") {
+				t.Fatal("管理员被挡在设置页外面了，初始密码就改不掉了")
+			}
+		})
+	})
+}
+
+// 初始密码没改 + 站点管理员登录，会不会在仪表盘和设置页之间来回弹？
+// 前端表现就是"一直转圈、页面打不开"，看起来像面板挂了。
+func TestSiteAdminNotForcedIntoLoopWhenDefaultPasswordInUse(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			admin := mkUser(1, "admin", RoleAdmin)
+			siteAdmin := mkUser(2, "siteguy", RoleSite)
+			db.Users = []User{admin, siteAdmin}
+			db.Settings["multi_user_enabled"] = "1"
+			db.Settings["default_password_in_use"] = "1"
+
+			w := httptest.NewRecorder()
+			pageAuth(handleDashboard)(w, reqAs(t, siteAdmin))
+			if loc := w.Header().Get("Location"); loc == "/settings" || loc == "/settings?force=1" {
+				t.Fatalf("站点管理员被押去设置页（%s），进去又被弹回来，就是死循环", loc)
+			}
+		})
+	})
+}

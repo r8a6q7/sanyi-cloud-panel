@@ -272,7 +272,9 @@ func pageAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		r = withSession(r, sess)
 		// 还在用初始密码：先押到设置页改掉，别让面板带着初始密码在公网上跑。
-		if db != nil && db.getSetting("default_password_in_use") == "1" &&
+		// 只押管理员：站点管理员的号是管理员开出来的，密码不归他改，押过去只会
+		// 被管理员页闸门弹回仪表盘、再弹回设置页，来回死循环。
+		if db != nil && db.getSetting("default_password_in_use") == "1" && isAdmin(r) &&
 			r.URL.Path != "/settings" && r.URL.Path != "/logout" {
 			http.Redirect(w, r, "/settings?force=1", http.StatusFound)
 			return
@@ -480,7 +482,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
 	mux.HandleFunc("GET /docker", pageAuthAdmin(handleDocker))
 	mux.HandleFunc("GET /apps", pageAuthAdmin(handleApps))
-	mux.HandleFunc("GET /settings", pageAuth(handleSettings))
+	mux.HandleFunc("GET /settings", pageAuthAdmin(handleSettings))
 
 	// API - 系统
 	mux.HandleFunc("GET /healthz", handleHealthz)
