@@ -20,3 +20,6 @@ sanyi-panel-linux-arm64
 
 # 内部台账，不进公开仓库
 待办清单.md
+
+# go build ./... 产生的同名二进制
+sanyi-cloud-panel

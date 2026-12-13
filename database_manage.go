@@ -25,13 +25,14 @@ func sqlEscape(s string) string {
 	return strings.ReplaceAll(s, "'", "''")
 }
 
-// mariadbReady 判断 mariadb 命令存在且能连上（root 走 unix_socket 免密）。
+// mariadbReady 判断数据库连得上。cli 模式要求 mariadb 命令在；
+// driver 模式不依赖那个命令，所以不查 hasBin。
 func mariadbReady() bool {
-	if !hasBin("mariadb") {
+	if dbMode() == dbModeCLI && !hasBin("mariadb") {
 		return false
 	}
-	_, code, err := runRoot("mariadb", []string{"-N", "-B", "-e", "SELECT 1;"}, 15*time.Second)
-	return err == nil && code == 0
+	_, err := dbQueryRows("SELECT 1;", 15*time.Second)
+	return err == nil
 }
 
 // ensureMariaDBOnly 只装 MariaDB（不拖 PHP / wp-cli），并确保它在跑。
@@ -47,14 +48,14 @@ func ensureMariaDBOnly() error {
 
 // realDatabaseNames 拉真实库列表，用来核对台账与实际是否一致。
 func realDatabaseNames() (map[string]bool, error) {
-	out, code, err := runRoot("mariadb", []string{"-N", "-B", "-e", "SHOW DATABASES;"}, 15*time.Second)
-	if err != nil || code != 0 {
+	rows, err := dbQueryRows("SHOW DATABASES;", 15*time.Second)
+	if err != nil {
 		return nil, fmt.Errorf("读不到真实库列表")
 	}
 	set := map[string]bool{}
-	for _, n := range strings.Split(strings.TrimSpace(out), "\n") {
-		if n = strings.TrimSpace(n); n != "" {
-			set[n] = true
+	for _, r := range rows {
+		if len(r) > 0 && strings.TrimSpace(r[0]) != "" {
+			set[strings.TrimSpace(r[0])] = true
 		}
 	}
 	return set, nil
@@ -68,11 +69,11 @@ func realDatabaseSize(name string) string {
 	q := fmt.Sprintf(
 		"SELECT ROUND(SUM(data_length+index_length)/1048576,2) FROM information_schema.TABLES WHERE table_schema='%s';",
 		sqlEscape(name))
-	out, code, err := runRoot("mariadb", []string{"-N", "-B", "-e", q}, 15*time.Second)
-	if err != nil || code != 0 {
+	rows, err := dbQueryRows(q, 15*time.Second)
+	if err != nil || len(rows) == 0 || len(rows[0]) == 0 {
 		return ""
 	}
-	v := strings.TrimSpace(out)
+	v := strings.TrimSpace(rows[0][0])
 	if v == "" || v == "NULL" {
 		return "0.00"
 	}

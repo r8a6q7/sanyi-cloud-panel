@@ -21,6 +21,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "precheck" {
 		os.Exit(runPrecheck(os.Args[2:]))
 	}
+	// 子命令：数据库连接自检，只说两条路通不通、要不要切模式
+	if len(os.Args) > 1 && os.Args[1] == "db-check" {
+		os.Exit(runDBCheck(os.Args[2:]))
+	}
 
 	port := flag.Int("port", Port, "面板监听端口")
 	host := flag.String("host", Host, "监听地址（默认 0.0.0.0）")

@@ -80,8 +80,8 @@ func ensureAppStack() error {
 
 func ensureMariaDBRunning() error {
 	// 生产由 systemd 管理；容器里手动拉起，仅监听本机。
-	out, code, err := runRoot("mariadb", []string{"-e", "SELECT 1;"}, acmeOtherTimeout)
-	if err == nil && code == 0 {
+	_, probeErr := dbQueryRows("SELECT 1;", acmeOtherTimeout)
+	if probeErr == nil {
 		return nil
 	}
 	if os.Geteuid() == 0 {
@@ -91,10 +91,10 @@ func ensureMariaDBRunning() error {
 		"nohup mariadbd --user=mysql --bind-address=127.0.0.1 >/tmp/mariadbd.log 2>&1 &"
 	runCmdTimeout(start, acmeOtherTimeout)
 	if err := waitFor(func() bool {
-		_, c, e := runRoot("mariadb", []string{"-e", "SELECT 1;"}, 10*time.Second)
-		return e == nil && c == 0
+		_, e := dbQueryRows("SELECT 1;", 10*time.Second)
+		return e == nil
 	}, 30*time.Second); err != nil {
-		return fmt.Errorf("数据库起不来：%s", out)
+		return fmt.Errorf("数据库起不来：%v（详细日志见 /tmp/mariadbd.log）", probeErr)
 	}
 	return nil
 }
