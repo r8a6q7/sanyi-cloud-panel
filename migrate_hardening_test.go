@@ -317,3 +317,55 @@ func TestPickImportDocRoot(t *testing.T) {
 		t.Fatalf("只有 public 里有入口时应该用 public，得到 %s", got)
 	}
 }
+
+// 纯静态站的配置必须把 .php 挡掉，否则 config.php 会被当文件下载。
+func TestStaticConfBlocksPHP(t *testing.T) {
+	conf, err := renderNginxConf("a.com", "a.com", "/www/wwwroot/a.com", 80, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf, `location ~ \.php$ {`) || !strings.Contains(conf, "return 404;") {
+		t.Fatalf("静态站配置没有挡住 .php：\n%s", conf)
+	}
+	if strings.Contains(conf, "fastcgi_pass") {
+		t.Fatalf("静态站不该接 fastcgi：\n%s", conf)
+	}
+
+	conf2, err := renderNginxConfAdopt("b.com", "b.com", "/www/wwwroot/b.com", 80, false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(conf2, "return 404;") || strings.Contains(conf2, "fastcgi_pass") {
+		t.Fatalf("接管的静态站也没挡住 .php：\n%s", conf2)
+	}
+}
+
+// 入口在 public 里的框架站，必须判成 PHP 站。
+func TestFileHasPHPNested(t *testing.T) {
+	root := t.TempDir()
+	if fileHasPHP(root) {
+		t.Fatal("空目录不该判成 PHP")
+	}
+	_ = os.WriteFile(filepath.Join(root, "index.html"), []byte("x"), 0o644)
+	if fileHasPHP(root) {
+		t.Fatal("只有 html 不该判成 PHP")
+	}
+	pub := filepath.Join(root, "public")
+	_ = os.MkdirAll(pub, 0o755)
+	_ = os.WriteFile(filepath.Join(pub, "index.php"), []byte("x"), 0o644)
+	if !fileHasPHP(root) {
+		t.Fatal("public/index.php 应该判成 PHP 站")
+	}
+}
+
+// 升级后补配置：只认缺 php 段的面板生成文件。
+func TestConfMissingPHPGuard(t *testing.T) {
+	static := []byte("# 三亿控云生成 - 站点 a.com\nserver {\n    root /www/wwwroot/a.com;\n}\n")
+	if !confMissingPHPGuard(static) {
+		t.Fatal("没有 php 段的老配置应该被判为要补")
+	}
+	fixed := []byte("# 三亿控云生成 - 站点 a.com\nserver {\n    location ~ \\.php$ {\n        return 404;\n    }\n}\n")
+	if confMissingPHPGuard(fixed) {
+		t.Fatal("已经有 php 段的配置不该再动")
+	}
+}

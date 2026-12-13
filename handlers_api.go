@@ -437,12 +437,19 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		}
 		sock := phpSocketFor(phpVer)
 		fallback = "/index.php?$args"
-		phpBlock = `            location ~ \.php$ {
-                fastcgi_pass unix:` + sock + `;
-                fastcgi_index index.php;
-                fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-                include fastcgi_params;
-            }
+		phpBlock = `    location ~ \.php$ {
+        fastcgi_pass unix:` + sock + `;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+`
+	} else {
+		// 没开 PHP 的站，.php 文件必须挡住。否则 nginx 会把它当普通文件直接
+		// 下载，config.php、wp-config.php 里的库密码就摊在公网上了。
+		phpBlock = `    location ~ \.php$ {
+        return 404;
+    }
 `
 	}
 	// 域名带不带 www 都写上，两个都能访问；本来就带 www 就别再加一层 www.www

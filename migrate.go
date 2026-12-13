@@ -450,7 +450,34 @@ func parseWpConfig(raw []byte) (name, user, pass string) {
 
 // fileHasPHP 目录里有没有 .php 文件（只看一层，够判断了）。
 func fileHasPHP(root string) bool {
+	if dirHasPHP(root) {
+		return true
+	}
+	// 框架站（Laravel、ThinkPHP）入口全在 public 里，根上只有目录。
+	// 只看根这一层会把 PHP 站判成静态站，配置里就不接 fastcgi，
+	// 结果 index.php 被当普通文件下载。这里再往下一层看一眼。
 	ents, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	seen := 0
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		seen++
+		if seen > 200 {
+			break
+		}
+		if dirHasPHP(filepath.Join(root, e.Name())) {
+			return true
+		}
+	}
+	return false
+}
+
+func dirHasPHP(dir string) bool {
+	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return false
 	}
@@ -1152,6 +1179,11 @@ func renderNginxConfAdopt(name, domain, root string, port int, php bool, phpVer,
 			"        fastcgi_index index.php;\n" +
 			"        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n" +
 			"        include fastcgi_params;\n" +
+			"    }\n"
+	} else {
+		// 纯静态站也要挡住 .php，不然源码会被当文件下载。
+		phpBlock = "    location ~ \\.php$ {\n" +
+			"        return 404;\n" +
 			"    }\n"
 	}
 
