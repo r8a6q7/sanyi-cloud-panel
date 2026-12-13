@@ -243,9 +243,26 @@ func handleFirewall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	pd.AllowCount = allow
-	avail, msg := firewallStatus()
-	pd.FwAvailable = avail
-	pd.FwMsg = msg
+	be := detectFirewall()
+	pd.FwAvailable = be.Active
+	pd.FwKind = be.Kind
+	pd.FwNote = be.Note
+	pd.FwMsg = map[string]string{
+		fwKindFirewalld: "firewalld 正在运行",
+		fwKindUFW:       "ufw 正在运行",
+		fwKindIptables:  "直接写 iptables",
+	}[be.Kind]
+	if pd.FwMsg == "" {
+		pd.FwMsg = "没有可用后端"
+	}
+	applied := 0
+	for _, rl := range db.Rules {
+		if rl.Applied == 1 {
+			applied++
+		}
+	}
+	pd.FwApplied = applied
+	pd.FwPanelPort = Port
 	renderPage(w, "firewall", pd)
 }
 
@@ -267,12 +284,11 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 }
 
 func firewallStatus() (bool, string) {
-	for _, t := range []string{"firewalld", "ufw", "iptables"} {
-		if runCmd("command -v "+t) != "" {
-			return true, "运行中"
-		}
+	be := detectFirewall()
+	if be.Active {
+		return true, be.Note
 	}
-	return false, "当前环境未检测到防火墙工具"
+	return false, be.Note
 }
 
 func handleDocker(w http.ResponseWriter, r *http.Request) {

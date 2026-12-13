@@ -499,46 +499,110 @@ func apiFirewallList(w http.ResponseWriter, r *http.Request) {
 
 func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
-	port := strVal(m, "port")
+	port := strings.TrimSpace(strVal(m, "port"))
 	if port == "" {
 		failJSON(w, "端口不能为空", 1)
+		return
+	}
+	if _, why := fwPorts(port); why != "" {
+		failJSON(w, why, 1)
 		return
 	}
 	direction := strVal(m, "direction")
 	if direction == "" {
 		direction = "in"
 	}
-	protocol := strVal(m, "protocol")
+	if direction != "in" {
+		failJSON(w, "只管「谁能连进来」这一头。限制这台机器往外连（出站）先不做：写错了会让系统更新、证书续期全都失败，还特别难查", 1)
+		return
+	}
+	protocol := strings.ToLower(strVal(m, "protocol"))
 	if protocol == "" {
 		protocol = "tcp"
 	}
-	src := strVal(m, "source")
+	if protocol != "tcp" && protocol != "udp" {
+		failJSON(w, "协议只有 tcp 和 udp 两种", 1)
+		return
+	}
+	src := strings.TrimSpace(strVal(m, "source"))
 	if src == "" {
 		src = "0.0.0.0/0"
 	}
-	action := strVal(m, "action")
+	action := strings.ToLower(strVal(m, "action"))
 	if action == "" {
 		action = "allow"
 	}
-	id := db.next("firewall_rules")
-	db.Rules = append(db.Rules, FirewallRule{
-		ID: id, Direction: direction, Protocol: protocol, Port: port,
+	if action != "allow" && action != "deny" {
+		failJSON(w, "动作只有「放行」和「拒绝」两种", 1)
+		return
+	}
+
+	rule := FirewallRule{
+		Direction: direction, Protocol: protocol, Port: port,
 		Source: src, Action: action, Remark: strVal(m, "remark"), Status: 1, CreatedAt: now(),
-	})
+	}
+
+	// 会把自己锁在门外的规则，连登记都不登记：留着它迟早有人手滑点「生效」
+	if d := fwRuleDanger(rule, itoa(Port)); d != "" {
+		failJSON(w, d, 1)
+		return
+	}
+
+	// 要先下发，成功后再落台账。
+	// 反过来做的话：改前确认档位会先回 code=2，前端带确认头重发一次，
+	// 台账里就会多出一条重复规则。
+	applyNow := strVal(m, "apply") == "1"
+	if applyNow {
+		zh := "把这台机器的防火墙改成：" +
+			map[bool]string{true: "放行", false: "拒绝"}[action == "allow"] +
+			" " + port + "/" + protocol + "（来源 " + src + "）"
+		if !sysGuardGate(w, r, zh) {
+			return
+		}
+		if err := fwApply(rule); err != nil {
+			failJSON(w, err.Error(), 1)
+			return
+		}
+	}
+
+	id := db.next("firewall_rules")
+	rule.ID = id
+	if applyNow {
+		rule.Applied = 1
+		rule.Backend = detectFirewall().Kind
+		rule.AppliedAt = now()
+	}
+	db.mu.Lock()
+	db.Rules = append(db.Rules, rule)
+	db.mu.Unlock()
 	db.save()
 	db.logOp(sessionOf(r).Username, "新增防火墙规则", port)
-	okJSON(w, map[string]any{"id": id}, "规则已登记（仅记录，不会自动改动系统防火墙）")
+	if applyNow {
+		okJSON(w, map[string]any{"id": id}, "规则已在这台机器的防火墙上生效")
+		return
+	}
+	okJSON(w, map[string]any{"id": id}, "规则已登记。要它真的生效，点右边「生效」")
 }
 
 func apiFirewallDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for i := range db.Rules {
-		if db.Rules[i].ID == id {
-			db.Rules = append(db.Rules[:i], db.Rules[i+1:]...)
-			db.save()
-			okJSON(w, nil, "规则已删除")
+		if db.Rules[i].ID != id {
+			continue
+		}
+		// 已经打到系统上的规则，不能只在台账里删掉——那样系统里会留一条
+		// 谁也看不见、谁也撤不掉的规则，下次重装面板就彻底没人知道它了
+		if db.Rules[i].Applied == 1 {
+			failJSON(w, "这条规则还在系统防火墙上生效，先点「撤回」再删", 1)
 			return
 		}
+		db.mu.Lock()
+		db.Rules = append(db.Rules[:i], db.Rules[i+1:]...)
+		db.mu.Unlock()
+		db.save()
+		db.logOp(sessionOf(r).Username, "删除防火墙规则", itoa(id))
+		okJSON(w, nil, "规则已删除")
+		return
 	}
 	failJSON(w, "规则不存在", 1)
 }

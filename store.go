@@ -76,6 +76,10 @@ type FirewallRule struct {
 	Remark    string `json:"remark"`
 	Status    int    `json:"status"`
 	CreatedAt string `json:"created_at"`
+	// 下发状态：0 只登记 / 1 已在系统防火墙上生效
+	Applied   int    `json:"applied"`
+	Backend   string `json:"backend,omitempty"`
+	AppliedAt string `json:"applied_at,omitempty"`
 }
 
 type SSLCert struct {
