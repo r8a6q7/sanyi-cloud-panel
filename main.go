@@ -82,8 +82,9 @@ func main() {
 	// 上次切 HTTPS 如果没站稳（nginx 没起来、配置被删），这里会自动退回 HTTP，
 	// 免得用户被永久锁在门外。
 	panelHTTPSBootCheck()
-	// 老版本生成的站点配置可能缺 .php 拦截段，等启动稳下来补一次。
-	repairSiteConfsAsync()
+	// 老版本生成的站点配置可能缺 .php 拦截段。趁还没接请求，先补一遍，
+	// 这样不会和"正在改站"的操作撞车。
+	repairSiteConfsOnBoot()
 
 	log.Printf("三亿控云 Go 版 v%s 启动，监听 %s:%d（演示模式=%v，数据目录=%s）",
 		PanelVersion, Host, Port, DemoMode, DataDir)

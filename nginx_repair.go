@@ -7,10 +7,10 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // confMissingPHPGuard 判断一份站点配置是不是缺了 .php 处理段。
@@ -43,7 +43,15 @@ func repairSiteConfs() (fixed int, failed int) {
 		if !strings.Contains(string(raw), "# 三亿控云生成") {
 			continue
 		}
-		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), s.Port, s.PHPEnabled, s.PHPVersion)
+		domain := s.Domain
+		if domain == "" {
+			domain = s.Name
+		}
+		port := s.Port
+		if port == 0 {
+			port = 80
+		}
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
 		if err != nil {
 			failed++
 			continue
@@ -55,6 +63,9 @@ func repairSiteConfs() (fixed int, failed int) {
 		// 停用的站只改本地文件，别把它重新发布上线。
 		if s.Status == 1 {
 			if err := publishNginx(s.Name, local); err != nil {
+				// 系统里没接上，本地也退回原样。否则下次启动会以为"已经是新配置"
+				// 而跳过这一站，系统那份就永远差一段。
+				_ = os.WriteFile(local, raw, 0o644)
 				failed++
 				continue
 			}
@@ -64,15 +75,12 @@ func repairSiteConfs() (fixed int, failed int) {
 	return fixed, failed
 }
 
-// repairSiteConfsAsync 等服务和 nginx 都静下来再补，不跟启动抢时间。
-func repairSiteConfsAsync() {
-	go func() {
-		time.Sleep(5 * time.Second)
-		fixed, failed := repairSiteConfs()
-		if fixed == 0 && failed == 0 {
-			return
-		}
-		fmt.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成\n", fixed, failed)
-		db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段）", fixed, failed))
-	}()
+// repairSiteConfsOnBoot 在开始接请求之前跑，避免和"改站"撞车。
+func repairSiteConfsOnBoot() {
+	fixed, failed := repairSiteConfs()
+	if fixed == 0 && failed == 0 {
+		return
+	}
+	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段）", fixed, failed)
+	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段）", fixed, failed))
 }
