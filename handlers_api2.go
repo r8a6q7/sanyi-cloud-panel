@@ -504,10 +504,13 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "端口不能为空", 1)
 		return
 	}
-	if _, why := fwPorts(port); why != "" {
+	portsNorm, why := fwPorts(port)
+	if why != "" {
 		failJSON(w, why, 1)
 		return
 	}
+	// 存规范形式：填 "09996" 也存成 "9996"，台账和下发命令用同一个值
+	port = strings.Join(portsNorm, ",")
 	direction := strVal(m, "direction")
 	if direction == "" {
 		direction = "in"
@@ -524,9 +527,10 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "协议只有 tcp 和 udp 两种", 1)
 		return
 	}
-	src := strings.TrimSpace(strVal(m, "source"))
-	if src == "" {
-		src = "0.0.0.0/0"
+	src, whySrc := fwSource(strVal(m, "source"))
+	if whySrc != "" {
+		failJSON(w, whySrc, 1)
+		return
 	}
 	action := strings.ToLower(strVal(m, "action"))
 	if action == "" {
@@ -543,7 +547,7 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 会把自己锁在门外的规则，连登记都不登记：留着它迟早有人手滑点「生效」
-	if d := fwRuleDanger(rule, itoa(Port)); d != "" {
+	if d := fwRuleDanger(rule, Port); d != "" {
 		failJSON(w, d, 1)
 		return
 	}

@@ -283,14 +283,6 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "ssl", pd)
 }
 
-func firewallStatus() (bool, string) {
-	be := detectFirewall()
-	if be.Active {
-		return true, be.Note
-	}
-	return false, be.Note
-}
-
 func handleDocker(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "docker")
 	pd.DockerInstalled = dockerInstalled()

@@ -37,10 +37,44 @@ func TestFwPorts(t *testing.T) {
 	}
 }
 
+func TestFwSource(t *testing.T) {
+	cases := []struct {
+		in     string
+		want   string
+		wantOK bool
+	}{
+		{"", "0.0.0.0/0", true},
+		{"*", "0.0.0.0/0", true},
+		{"any", "0.0.0.0/0", true},
+		{"0.0.0.0/0", "0.0.0.0/0", true},
+		{"1.2.3.4", "1.2.3.4", true}, // 单个 IP 原样保留，三种后端都认裸地址
+		{"10.0.0.0/8", "10.0.0.0/8", true},
+		{"192.168.1.0/24", "192.168.1.0/24", true},
+		{"::1", "", false},               // IPv6 暂不支持，要明确拒绝
+		{"2001:db8::/32", "", false},     // 同上
+		{"abc", "", false},               // 乱填
+		{"1.2.3.4/99", "", false},        // 掩码不合法
+		{"1.2.3.4; rm -rf /", "", false}, // 注入
+	}
+	for _, c := range cases {
+		got, why := fwSource(c.in)
+		if c.wantOK {
+			if why != "" || got != c.want {
+				t.Errorf("fwSource(%q) = %q, %q; 期望 %q", c.in, got, why, c.want)
+			}
+		} else if why == "" {
+			t.Errorf("fwSource(%q) 应当被拒，却给出 %q", c.in, got)
+		}
+	}
+	// 拒绝理由必须是人话
+	if _, why := fwSource("::1"); !strings.Contains(why, "IPv4") {
+		t.Errorf("IPv6 的拒绝理由要提到 IPv4，实际：%s", why)
+	}
+}
+
 // 这个测试是整套功能的安全底线：这些规则一旦执行，人就被锁在门外了。
 func TestFwRuleDangerBlocksLockout(t *testing.T) {
-	const panel = "8888"
-	denyAll := FirewallRule{Action: "deny", Protocol: "tcp", Source: "0.0.0.0/0"}
+	const panel = 8888
 
 	cases := []struct {
 		name    string
@@ -49,12 +83,18 @@ func TestFwRuleDangerBlocksLockout(t *testing.T) {
 	}{
 		{"拒绝 22 且对全网红", FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: "0.0.0.0/0"}, true},
 		{"拒绝 22 来源留空", FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: ""}, true},
+		{"拒绝 22 来源写星号", FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: "*"}, true},
 		{"拒绝 22 加面板端口一起", FirewallRule{Action: "deny", Protocol: "tcp", Port: "80,22", Source: "0.0.0.0/0"}, true},
-		{"拒绝面板端口", FirewallRule{Action: "deny", Protocol: "tcp", Port: panel, Source: "0.0.0.0/0"}, true},
-		{"拒绝面板端口 IPv6 全网", FirewallRule{Action: "deny", Protocol: "tcp", Port: panel, Source: "::/0"}, true},
+		{"拒绝面板端口", FirewallRule{Action: "deny", Protocol: "tcp", Port: "8888", Source: "0.0.0.0/0"}, true},
+		// 下面两条是补上的漏洞用例：字符串比较时 "022" != "22"、"08888" != "8888"，
+		// 但 iptables 和 firewalld 都按数字解析，照样会把人锁在门外。
+		{"写成 022 也要拦", FirewallRule{Action: "deny", Protocol: "tcp", Port: "022", Source: "0.0.0.0/0"}, true},
+		{"写成 08888 也要拦", FirewallRule{Action: "deny", Protocol: "tcp", Port: "08888", Source: "0.0.0.0/0"}, true},
+		{"22 前面带空格也要拦", FirewallRule{Action: "deny", Protocol: "tcp", Port: " 22 ", Source: "0.0.0.0/0"}, true},
 		{"拒绝 22 但只封某个 IP（安全）", FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: "1.2.3.4/32"}, false},
 		{"放行 22 不拦（安全）", FirewallRule{Action: "allow", Protocol: "tcp", Port: "22", Source: "0.0.0.0/0"}, false},
 		{"拒绝 80 全网红（安全）", FirewallRule{Action: "deny", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}, false},
+		{"来源乱填也要拦下来说清", FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: "abc"}, true},
 	}
 	for _, c := range cases {
 		msg := fwRuleDanger(c.rule, panel)
@@ -69,7 +109,6 @@ func TestFwRuleDangerBlocksLockout(t *testing.T) {
 	if msg := fwRuleDanger(FirewallRule{Action: "deny", Protocol: "tcp", Port: "22", Source: "0.0.0.0/0"}, panel); !strings.Contains(msg, "连不上") {
 		t.Errorf("拦截理由要说清后果，实际是：%s", msg)
 	}
-	_ = denyAll
 }
 
 func TestFwBuildArgs(t *testing.T) {
@@ -77,7 +116,7 @@ func TestFwBuildArgs(t *testing.T) {
 	deny := FirewallRule{Action: "deny", Protocol: "tcp", Port: "3306", Source: "10.0.0.5"}
 
 	// firewalld：永久规则 + reload 才生效
-	bin, args, rbin, rargs, err := fwBuildArgs(fwKindFirewalld, rule, "80", "8888")
+	bin, args, rbin, rargs, err := fwBuildArgs(fwKindFirewalld, rule, "80")
 	if err != nil || bin != "firewall-cmd" {
 		t.Fatalf("firewalld 下发命令不对：%v %v", bin, err)
 	}
@@ -90,13 +129,18 @@ func TestFwBuildArgs(t *testing.T) {
 		t.Errorf("firewalld 撤回命令不对：%s %s", rbin, strings.Join(rargs, " "))
 	}
 
-	_, args, _, _, _ = fwBuildArgs(fwKindFirewalld, deny, "3306", "8888")
-	if !strings.Contains(strings.Join(args, " "), "drop") {
+	_, args, _, _, _ = fwBuildArgs(fwKindFirewalld, deny, "3306")
+	joined = strings.Join(args, " ")
+	if !strings.Contains(joined, "drop") {
 		t.Errorf("拒绝类规则应当写成 drop：%v", args)
+	}
+	// 单个 IP 原样用，不补 /32
+	if !strings.Contains(joined, `source address="10.0.0.5"`) {
+		t.Errorf("firewalld 的单个 IP 应当原样带上：%s", joined)
 	}
 
 	// ufw：全网来源要写成 any，否则 ufw 不认 0.0.0.0/0
-	bin, args, _, rargs, _ = fwBuildArgs(fwKindUFW, rule, "80", "8888")
+	bin, args, _, rargs, _ = fwBuildArgs(fwKindUFW, rule, "80")
 	if bin != "ufw" {
 		t.Fatalf("ufw 二进制不对：%s", bin)
 	}
@@ -108,32 +152,78 @@ func TestFwBuildArgs(t *testing.T) {
 		t.Errorf("ufw 撤回应当是 delete 前缀，实际：%s", strings.Join(rargs, " "))
 	}
 
-	_, args, _, _, _ = fwBuildArgs(fwKindUFW, deny, "3306", "8888")
+	_, args, _, _, _ = fwBuildArgs(fwKindUFW, deny, "3306")
 	if !strings.Contains(strings.Join(args, " "), "deny from 10.0.0.5") {
 		t.Errorf("ufw 拒绝命令不对：%v", args)
 	}
 
 	// iptables：插在 INPUT 最前面，撤回用 -D
-	bin, args, _, rargs, _ = fwBuildArgs(fwKindIptables, rule, "80", "8888")
+	bin, args, _, rargs, _ = fwBuildArgs(fwKindIptables, rule, "80")
 	joined = strings.Join(args, " ")
 	if bin != "iptables" || !strings.Contains(joined, "-I INPUT") || !strings.Contains(joined, "-j ACCEPT") {
 		t.Errorf("iptables 放行命令不对：%s %s", bin, joined)
 	}
+	if !strings.Contains(joined, "-s 0.0.0.0/0") {
+		t.Errorf("iptables 全网来源要写 0.0.0.0/0：%s", joined)
+	}
 	if !strings.Contains(strings.Join(rargs, " "), "-D INPUT") {
 		t.Errorf("iptables 撤回命令不对：%v", rargs)
 	}
-	_, args, _, _, _ = fwBuildArgs(fwKindIptables, deny, "3306", "8888")
+	_, args, _, _, _ = fwBuildArgs(fwKindIptables, deny, "3306")
 	if !strings.Contains(strings.Join(args, " "), "-j DROP") {
 		t.Errorf("iptables 拒绝应当写 DROP：%v", args)
 	}
 
 	// 未知后端要报错，不能瞎跑命令
-	if _, _, _, _, err := fwBuildArgs(fwKindNone, rule, "80", "8888"); err == nil {
+	if _, _, _, _, err := fwBuildArgs(fwKindNone, rule, "80"); err == nil {
 		t.Error("没有后端时应当报错")
 	}
 	// 非法协议要报错
-	if _, _, _, _, err := fwBuildArgs(fwKindUFW, FirewallRule{Action: "allow", Protocol: "icmp", Source: ""}, "80", "8888"); err == nil {
+	if _, _, _, _, err := fwBuildArgs(fwKindUFW, FirewallRule{Action: "allow", Protocol: "icmp", Source: ""}, "80"); err == nil {
 		t.Error("icmp 协议应当被拒")
+	}
+	// 非法来源要报错，不能把 "abc" 拼进命令里
+	if _, _, _, _, err := fwBuildArgs(fwKindIptables, FirewallRule{Action: "allow", Protocol: "tcp", Source: "abc"}, "80"); err == nil {
+		t.Error("来源乱填时应当报错")
+	}
+}
+
+// 下发和撤回必须是同一组命令参数，否则撤不干净。
+func TestFwApplyRevokeArgsMirror(t *testing.T) {
+	rules := []FirewallRule{
+		{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"},
+		{Action: "deny", Protocol: "udp", Port: "53", Source: "1.2.3.4"},
+		{Action: "allow", Protocol: "tcp", Port: "443", Source: "10.1.0.0/16"},
+	}
+	for _, kind := range []string{fwKindFirewalld, fwKindUFW, fwKindIptables} {
+		for _, rl := range rules {
+			_, aargs, _, rargs, err := fwBuildArgs(kind, rl, rl.Port)
+			if err != nil {
+				t.Fatalf("%s/%s 生成命令失败：%v", kind, rl.Port, err)
+			}
+			if kind == fwKindFirewalld {
+				// firewalld 一加一删，规则串必须完全一样
+				a := strings.TrimPrefix(strings.Join(aargs, " "), "--permanent --add-rich-rule=")
+				r := strings.TrimPrefix(strings.Join(rargs, " "), "--permanent --remove-rich-rule=")
+				if a != r {
+					t.Errorf("firewalld 下发与撤回的规则串不一致：\n下发 %s\n撤回 %s", a, r)
+				}
+				continue
+			}
+			if kind == fwKindUFW {
+				// ufw 撤回 = delete + 同参数
+				if strings.Join(rargs, " ") != "delete "+strings.Join(aargs, " ") {
+					t.Errorf("ufw 下发与撤回不镜像：%v / %v", aargs, rargs)
+				}
+				continue
+			}
+			// iptables：只有 -I / -D 一位之差
+			ai := strings.Join(aargs, " ")
+			ri := strings.Join(rargs, " ")
+			if strings.Replace(ai, "-I INPUT", "-D INPUT", 1) != ri {
+				t.Errorf("iptables 下发与撤回不镜像：\n%s\n%s", ai, ri)
+			}
+		}
 	}
 }
 

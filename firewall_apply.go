@@ -12,6 +12,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,7 +25,13 @@ const (
 	fwKindIptables  = "iptables"
 	fwKindNone      = "none"
 
-	fwOpTimeout = 30 * time.Second
+	// 单条防火墙命令的超时。正常毫秒级，12 秒足够；万一系统卡住也不能没完没了。
+	fwOpTimeout = 12 * time.Second
+	// 一次下发/撤回的总预算。
+	// 这些操作是在面板的全局写锁里跑的：真卡住的话整站都会连着没响应，
+	// 所以必须有个硬上限，超了就停手、并且把已经打进去的撤回来。
+	fwTotalBudget = 40 * time.Second
+	fwUndoTimeout = 5 * time.Second
 )
 
 type fwBackend struct {
@@ -79,7 +86,8 @@ func fwPorts(port string) ([]string, string) {
 		if err != nil || n < 1 || n > 65535 {
 			return nil, "端口只能填数字，多个用逗号分开，比如 80,443（不支持 8000-9000 这种段）"
 		}
-		out = append(out, seg)
+		// 存规范形式：填 "022" 也存成 "22"，否则台账里看着像另一个端口
+		out = append(out, strconv.Itoa(n))
 	}
 	if len(out) == 0 {
 		return nil, "端口没填"
@@ -90,22 +98,51 @@ func fwPorts(port string) ([]string, string) {
 	return out, ""
 }
 
+// fwSource 把用户填的来源规范化，顺手挡住写进去也跑不通的写法。
+// 返回（规范值，为什么不行）。
+func fwSource(src string) (string, string) {
+	s := strings.TrimSpace(src)
+	if s == "" || s == "*" || s == "any" || s == "all" {
+		return "0.0.0.0/0", ""
+	}
+	if strings.Contains(s, ":") {
+		return "", "来源只支持 IPv4。这台机器上 firewalld 和 iptables 对 IPv6 的处理不一致，写进去容易只生效一半，先不做"
+	}
+	// 单个 IP 原样留着，不补 /32：firewalld 的 source address、iptables 的 -s
+	// 都认裸地址，而 ufw 最标准的写法也是裸地址，补了反而多一层不确定。
+	if ip := net.ParseIP(s); ip != nil {
+		return s, ""
+	}
+	if _, _, err := net.ParseCIDR(s); err == nil {
+		return s, ""
+	}
+	return "", "来源得是 IPv4 地址（像 1.2.3.4）或网段（像 10.0.0.0/8）。全部都放就填 0.0.0.0/0"
+}
+
 // fwRuleDanger 这单规则执行完会不会把用户自己关在外面。返回空字符串表示安全。
-func fwRuleDanger(rule FirewallRule, panelPort string) string {
+func fwRuleDanger(rule FirewallRule, panelPort int) string {
 	if rule.Action != "deny" {
 		return ""
 	}
-	src := strings.TrimSpace(rule.Source)
-	if src != "" && src != "0.0.0.0/0" && src != "::/0" && src != "*" {
+	src, why := fwSource(rule.Source)
+	if why != "" {
+		return why
+	}
+	if src != "0.0.0.0/0" {
 		return "" // 只封某个来源，不会连自己一起封死
 	}
+	// 必须按数字比，不能比字符串：填 "022" 或 "08888" 也是同一个端口，
+	// 字符串比不出相等，但 iptables 照样会把它当成 22 / 8888 执行。
 	for _, p := range strings.Split(rule.Port, ",") {
-		p = strings.TrimSpace(p)
-		if p == "22" {
+		n, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil {
+			continue
+		}
+		if n == 22 {
 			return "这条会把 22 端口（SSH 远程登录）对整个互联网关掉。执行完你就连不上服务器了，只能去云控制台救——所以面板不执行它"
 		}
-		if p == panelPort {
-			return "这条会把面板自己的 " + panelPort + " 端口关掉。执行完这个页面就打不开了——所以面板不执行它"
+		if n == panelPort {
+			return "这条会把面板自己的 " + strconv.Itoa(panelPort) + " 端口关掉。执行完这个页面就打不开了——所以面板不执行它"
 		}
 	}
 	return ""
@@ -113,14 +150,14 @@ func fwRuleDanger(rule FirewallRule, panelPort string) string {
 
 // fwBuildArgs 按后端算出"下发"和"撤回"各要跑什么。两条命令都由规则本身推导，
 // 不缓存上次执行的字符串，改了规则也能正确撤回。
-func fwBuildArgs(kind string, rule FirewallRule, port, panelPort string) (applyBin string, applyArgs []string, revokeBin string, revokeArgs []string, err error) {
+func fwBuildArgs(kind string, rule FirewallRule, port string) (applyBin string, applyArgs []string, revokeBin string, revokeArgs []string, err error) {
 	proto := strings.ToLower(rule.Protocol)
 	if proto != "tcp" && proto != "udp" {
 		return "", nil, "", nil, fmt.Errorf("协议只支持 tcp 或 udp")
 	}
-	src := strings.TrimSpace(rule.Source)
-	if src == "" {
-		src = "0.0.0.0/0"
+	src, why := fwSource(rule.Source)
+	if why != "" {
+		return "", nil, "", nil, fmt.Errorf("%s", why)
 	}
 	allow := rule.Action != "deny"
 
@@ -141,7 +178,7 @@ func fwBuildArgs(kind string, rule FirewallRule, port, panelPort string) (applyB
 		}
 		// ufw 的 from 不接受 0.0.0.0/0 当"任意"，写成 any
 		from := src
-		if src == "0.0.0.0/0" || src == "::/0" || src == "*" {
+		if src == "0.0.0.0/0" {
 			from = "any"
 		}
 		args := []string{verb, "from", from, "to", "any", "port", port, "proto", proto}
@@ -161,12 +198,25 @@ func fwBuildArgs(kind string, rule FirewallRule, port, panelPort string) (applyB
 
 // fwRun 跑一条防火墙命令。code != 0 时报中文原因，把原始输出带上，别让人猜。
 func fwRun(bin string, args []string) (string, error) {
-	out, code, err := runRoot(bin, args, fwOpTimeout)
+	return fwRunT(bin, args, fwOpTimeout)
+}
+
+func fwRunT(bin string, args []string, timeout time.Duration) (string, error) {
+	out, code, err := runRoot(bin, args, timeout)
+	// 超时的时候输出经常是空的，这时候得把"为什么"说清楚，
+	// 否则用户只看到"没成功："后面一片空白。
+	reason := firstLine(out)
+	if reason == "" && err != nil {
+		reason = err.Error()
+	}
+	if reason == "" && code != 0 {
+		reason = "退出码 " + strconv.Itoa(code)
+	}
 	if err != nil {
-		return out, fmt.Errorf("执行 %s 没成功：%s", bin, firstLine(out))
+		return out, fmt.Errorf("执行 %s 没成功：%s", bin, reason)
 	}
 	if code != 0 {
-		return out, fmt.Errorf("%s 报错：%s", bin, firstLine(out))
+		return out, fmt.Errorf("%s 报错：%s", bin, reason)
 	}
 	return out, nil
 }
@@ -181,11 +231,16 @@ func fwApply(rule FirewallRule) error {
 	if why != "" {
 		return fmt.Errorf("%s", why)
 	}
-	if d := fwRuleDanger(rule, itoa(Port)); d != "" {
+	if d := fwRuleDanger(rule, Port); d != "" {
 		return fmt.Errorf("%s", d)
 	}
+	start := time.Now()
 	for _, p := range ports {
-		bin, args, _, _, err := fwBuildArgs(be.Kind, rule, p, itoa(Port))
+		if time.Since(start) > fwTotalBudget {
+			fwRollback(be.Kind, rule, ports, p)
+			return fmt.Errorf("防火墙命令响应太慢，%d 个端口跑了 %s 还没完。已经停下并撤回了前面生效的部分，过一会儿再试", len(ports), fwTotalBudget)
+		}
+		bin, args, _, _, err := fwBuildArgs(be.Kind, rule, p)
 		if err != nil {
 			return err
 		}
@@ -212,14 +267,14 @@ func fwRollback(kind string, rule FirewallRule, ports []string, failedAt string)
 		if p == failedAt {
 			return // 到失败那个就停，后面的本来就没打进去
 		}
-		_, _, bin, args, err := fwBuildArgs(kind, rule, p, itoa(Port))
+		_, _, bin, args, err := fwBuildArgs(kind, rule, p)
 		if err != nil {
 			continue
 		}
-		fwRun(bin, args)
+		fwRunT(bin, args, fwUndoTimeout)
 	}
 	if kind == fwKindFirewalld {
-		fwRun("firewall-cmd", []string{"--reload"})
+		fwRunT("firewall-cmd", []string{"--reload"}, fwUndoTimeout)
 	}
 }
 
@@ -235,8 +290,15 @@ func fwRevoke(rule FirewallRule) error {
 		return fmt.Errorf("%s", why)
 	}
 	var lastErr error
+	start := time.Now()
 	for _, p := range ports {
-		_, _, bin, args, err := fwBuildArgs(be.Kind, rule, p, itoa(Port))
+		if time.Since(start) > fwTotalBudget {
+			if lastErr == nil {
+				lastErr = fmt.Errorf("防火墙命令响应太慢，撤到一半先停下了。刷新看看还有没有标着「已生效」的，再点一次撤回")
+			}
+			break
+		}
+		_, _, bin, args, err := fwBuildArgs(be.Kind, rule, p)
 		if err != nil {
 			return err
 		}
@@ -289,7 +351,7 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 	}
 	rule := db.Rules[idx]
 	// 自保检查放在闸门之前：这种规则连确认都不给点，说清楚为什么不执行
-	if d := fwRuleDanger(rule, itoa(Port)); d != "" {
+	if d := fwRuleDanger(rule, Port); d != "" {
 		failJSON(w, d, 1)
 		return
 	}
