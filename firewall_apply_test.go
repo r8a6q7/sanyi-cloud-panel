@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -240,5 +241,50 @@ func TestDetectFirewallReturnsKnownKind(t *testing.T) {
 	}
 	if be.Kind == fwKindNone && be.Active {
 		t.Error("没有后端时不能标成可用")
+	}
+}
+
+// firewalld 的报错措辞很好认，但认错一次就是"点多少次都失败"或者"撤不掉"。
+func TestFwErrClassification(t *testing.T) {
+	cases := []struct {
+		msg             string
+		exists, missing bool
+	}{
+		{"firewall-cmd 报错：Error: ALREADY_ENABLED: rule family=\"ipv4\" ...", true, false},
+		{"firewall-cmd 报错：Warning: NOT_ENABLED: rule family=\"ipv4\" ...", false, true},
+		{"iptables 报错：Bad rule (does a matching rule exist in that chain?).", false, true},
+		{"ufw 报错：Could not delete non-existent rule", false, true},
+		{"iptables 报错：No chain/target/match by that name.", false, true},
+		{"firewall-cmd 报错：Error: INVALID_RULE: bad action", false, false},
+		{"执行 iptables 没成功：context deadline exceeded", false, false},
+	}
+	for _, c := range cases {
+		err := errors.New(c.msg)
+		if got := fwErrSaysExists(err); got != c.exists {
+			t.Errorf("fwErrSaysExists(%q) = %v，期望 %v", c.msg, got, c.exists)
+		}
+		if got := fwErrSaysMissing(err); got != c.missing {
+			t.Errorf("fwErrSaysMissing(%q) = %v，期望 %v", c.msg, got, c.missing)
+		}
+	}
+	if fwErrSaysExists(nil) || fwErrSaysMissing(nil) {
+		t.Error("nil 错误不该被判成任何一类")
+	}
+}
+
+func TestClipRunes(t *testing.T) {
+	if got := clipRunes("  放行 80  ", 200); got != "放行 80" {
+		t.Errorf("不该改内容，只去首尾空格，实际 %q", got)
+	}
+	if got := clipRunes("", 10); got != "" {
+		t.Errorf("空串应当还是空串，实际 %q", got)
+	}
+	// 中文按字符截，不能截成半个字
+	got := clipRunes(strings.Repeat("放", 300), 200)
+	if n := len([]rune(got)); n != 201 { // 200 个字符 + 省略号
+		t.Errorf("截断后应当是 200 个字符加省略号，实际 %d 个字符", n)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Error("截断了要留个省略号，让人知道后面还有")
 	}
 }

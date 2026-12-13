@@ -541,9 +541,16 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 规则条数上限：每多一条就多一次系统调用，页面也要多渲染一行，
+	// 不设上限的话台账和页面都能被拖垮。
+	if len(db.Rules) >= maxFwRules {
+		failJSON(w, "规则太多了（最多 "+itoa(maxFwRules)+" 条），先把不用的删掉", 1)
+		return
+	}
+
 	rule := FirewallRule{
 		Direction: direction, Protocol: protocol, Port: port,
-		Source: src, Action: action, Remark: strVal(m, "remark"), Status: 1, CreatedAt: now(),
+		Source: src, Action: action, Remark: clipRunes(strVal(m, "remark"), 200), Status: 1, CreatedAt: now(),
 	}
 
 	// 会把自己锁在门外的规则，连登记都不登记：留着它迟早有人手滑点「生效」

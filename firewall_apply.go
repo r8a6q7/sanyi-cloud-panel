@@ -32,7 +32,20 @@ const (
 	// 所以必须有个硬上限，超了就停手、并且把已经打进去的撤回来。
 	fwTotalBudget = 40 * time.Second
 	fwUndoTimeout = 5 * time.Second
+
+	// 规则条数上限。每多一条就多一次系统调用、页面多渲染一行，
+	// 不封顶的话台账和页面都能被拖垮。
+	maxFwRules = 200
 )
+
+// clipRunes 按字符数截断，避免把中文截成半个；超了就在末尾加个省略号。
+func clipRunes(s string, n int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= n {
+		return string(r)
+	}
+	return string(r[:n]) + "…"
+}
 
 type fwBackend struct {
 	Kind   string `json:"kind"`
@@ -221,6 +234,40 @@ func fwRunT(bin string, args []string, timeout time.Duration) (string, error) {
 	return out, nil
 }
 
+// fwErrSaysExists 这条规则在系统里本来就有一模一样的。
+// firewalld 重复添加会报 ALREADY_ENABLED 且退出码非 0——不认这个的话，
+// 用户点两次「生效」以后就永远失败，而且因为台账没标生效、撤回按钮都不出现。
+func fwErrSaysExists(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "already_enabled") || strings.Contains(m, "already enabled")
+}
+
+// fwErrSaysMissing 系统里本来就没有这条规则，撤回时算已经撤掉了。
+// 各家措辞不一样，全列上：
+//
+//	firewalld  -> Warning: NOT_ENABLED: ...
+//	ufw        -> Could not delete non-existent rule
+//	iptables   -> Bad rule (does a matching rule exist in that chain?)
+func fwErrSaysMissing(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	for _, s := range []string{
+		"not_enabled", "not enabled", "no rule", "not exist", "nonexistent",
+		"could not find", "could not delete", "bad rule", "does a matching rule exist",
+		"no chain",
+	} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // fwApply 把单条规则真的打到系统上。成功后调用方负责标记 applied。
 func fwApply(rule FirewallRule) error {
 	be := detectFirewall()
@@ -245,6 +292,11 @@ func fwApply(rule FirewallRule) error {
 			return err
 		}
 		if _, err := fwRun(bin, args); err != nil {
+			// firewalld 里已经有这条一模一样的永久规则：说明之前下发过，
+			// 当作成功，别再报错把人卡在"点多少次都失败"的状态里。
+			if be.Kind == fwKindFirewalld && fwErrSaysExists(err) {
+				continue
+			}
 			// 一条规则带多个端口时，前面的已经打进去了。
 			// 不能留下"台账说没生效、系统里其实生效了"的半截状态，
 			// 否则用户以后既看不到也撤不掉。回滚已经成功的端口。
@@ -303,9 +355,7 @@ func fwRevoke(rule FirewallRule) error {
 			return err
 		}
 		if _, err := fwRun(bin, args); err != nil {
-			out := strings.ToLower(err.Error())
-			if strings.Contains(out, "no rule") || strings.Contains(out, "not exist") ||
-				strings.Contains(out, "could not find") || strings.Contains(out, "bad rule") {
+			if fwErrSaysMissing(err) {
 				continue // 系统里本来就没有，当撤回成功
 			}
 			lastErr = err
