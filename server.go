@@ -84,6 +84,11 @@ type PageData struct {
 	// 首页「新手三步」进度用
 	SiteCount int
 	CertCount int
+	// 磁盘上的前端资源比程序本体旧（只换了二进制没更新 web 目录）。
+	// 表现是"功能明明做了，页面上就是没有"，所以必须明着提示。
+	WebStale      bool
+	WebStaleVer   string
+	WebStaleFound string
 }
 
 var (
@@ -165,6 +170,43 @@ func getPageTemplate(page string) *template.Template {
 	return t
 }
 
+// webAssetsStale 判断磁盘上的页面资源是不是跟当前程序对得上。
+//
+// 页面模板是运行时从 TemplateDir 读的，不编进二进制。所以"只换程序不换 web 目录"
+// 会出现最坑的一种现象：接口都通了、功能也实现了，页面上就是没有那个按钮。
+// install.sh 会在 web/VERSION 里写下当时装的版本号，这里拿来对一下。
+//
+// 没有 VERSION 文件的老安装按"对不上"处理，宁可按提示跑一遍安装脚本，
+// 也别让人对着一个看不见新功能的页面反复怀疑自己。
+var (
+	webStaleOnce  sync.Once
+	webStaleVal   bool
+	webStaleFound string
+)
+
+func webAssetsStale() (bool, string) {
+	webStaleOnce.Do(func() {
+		// 标记文件放在 web 根上（web/VERSION），而 TemplateDir 通常指 web/templates，
+		// 所以两个位置都找一下，别因为差一层目录就永远误报。
+		cands := []string{
+			filepath.Join(TemplateDir, "VERSION"),
+			filepath.Join(TemplateDir, "..", "VERSION"),
+		}
+		for _, p := range cands {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			v := strings.TrimSpace(string(b))
+			webStaleFound = v
+			webStaleVal = v != PanelVersion
+			return
+		}
+		webStaleVal = true
+	})
+	return webStaleVal, webStaleFound
+}
+
 func renderPage(w http.ResponseWriter, page string, data PageData) {
 	t := getPageTemplate(page)
 	if data.PanelName == "" {
@@ -172,6 +214,11 @@ func renderPage(w http.ResponseWriter, page string, data PageData) {
 	}
 	if data.PanelVersion == "" {
 		data.PanelVersion = PanelVersion
+	}
+	if stale, found := webAssetsStale(); stale {
+		data.WebStale = true
+		data.WebStaleVer = PanelVersion
+		data.WebStaleFound = found
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	name := "layout"
@@ -331,6 +378,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))
 
 	// API - 网站
+	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
 	mux.HandleFunc("GET /api/sites", apiAuth(anyRole(apiSitesList)))
 	mux.HandleFunc("POST /api/sites", apiAuth(adminOnly(apiSitesAdd)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))

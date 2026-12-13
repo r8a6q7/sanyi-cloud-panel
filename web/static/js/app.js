@@ -125,7 +125,8 @@ window.Sanyi = {
           .join("");
         return `<div class="field"><label>${label}</label><select name="${name}">${opts}</select>${hint}</div>`;
       }
-      return `<div class="field"><label>${label}</label><input name="${name}" type="${Sanyi.escAttr(f.type || "text")}" value="${val}" placeholder="${ph}"/>${hint}</div>`;
+      // readonly：像"网站目录"这种建好就不该动的东西，显示出来让人看见，但不许改
+      return `<div class="field"><label>${label}</label><input name="${name}" type="${Sanyi.escAttr(f.type || "text")}" value="${val}" placeholder="${ph}"${f.readonly ? " readonly" : ""}/>${hint}</div>`;
     };
 
     const basic = fields.filter((f) => !f.advanced).map(renderField).join("");

@@ -222,7 +222,15 @@ mkdir -p "$WEB_DEST" "$WEB_DEST/logs" "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
 rm -rf "$WEB_DEST/web"
 cp -r "$SRC/web" "$WEB_DEST/"
-ok "web 资源已就位 → $WEB_DEST/web"
+# 在页面资源里写下版本号：面板启动时拿它跟程序本体对一下，
+# 只换了二进制没换 web 目录的情况会直接在页面顶上提示，不至于"功能做了看不见"。
+SANYI_VER=$(sed -n 's/^const PanelVersion = "\([^"]*\)".*/\1/p' "$SRC/config.go" 2>/dev/null | head -n1)
+if [ -z "$SANYI_VER" ]; then
+  # 兜底：源码里没取到就从 CHANGELOG 第一条版本号取，别让标记文件空着
+  SANYI_VER=$(sed -n 's/^## v\([0-9][^ （(]*\).*/\1/p' "$SRC/CHANGELOG.md" 2>/dev/null | head -n1)
+fi
+[ -n "$SANYI_VER" ] && printf '%s\n' "$SANYI_VER" > "$WEB_DEST/web/VERSION"
+ok "web 资源已就位 → $WEB_DEST/web${SANYI_VER:+（v$SANYI_VER）}"
 
 # ---------- 7. 启动（优先 systemd，无 systemd 时后台常驻） ----------
 SVC_MODE=proc

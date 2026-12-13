@@ -41,7 +41,10 @@ type manifestSite struct {
 	RootPath string `json:"root_path"`
 	Port     int    `json:"port"`
 	PHP      int    `json:"php_enabled"`
-	Remark   string `json:"remark"`
+	// PHPVersion 决定导过去的站跑哪个 PHP。缺了它，新机只能瞎猜一个版本，
+	// 老站（比如 7.4 写的程序）落到 8.3 上就是白屏。
+	PHPVersion string `json:"php_version"`
+	Remark     string `json:"remark"`
 }
 
 type manifestDB struct {
@@ -206,7 +209,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		add(root, "files/"+s.Name)
 		man.Sites = append(man.Sites, manifestSite{
 			Name: s.Name, Domain: s.Domain, RootPath: root,
-			Port: s.Port, PHP: s.PHPEnabled, Remark: s.Remark,
+			Port: s.Port, PHP: s.PHPEnabled, PHPVersion: s.PHPVersion, Remark: s.Remark,
 		})
 	}
 

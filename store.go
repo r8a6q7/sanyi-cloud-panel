@@ -29,6 +29,9 @@ type Site struct {
 	RootPath   string `json:"root_path"`
 	Port       int    `json:"port"`
 	PHPEnabled int    `json:"php_enabled"`
+	// PHPVersion 站点用哪个 PHP，例如 "8.3"。PHPEnabled=1 时必须有值，
+	// 空值一律当配置错误处理，不再回退到「随便找一个」。
+	PHPVersion string `json:"php_version"`
 	Status     int    `json:"status"`
 	Remark     string `json:"remark"`
 	// OwnerID 站点归谁管。0 表示没分配，只有管理员能碰。

@@ -96,10 +96,24 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	if php > 0 {
 		php = 1
 	}
+	phpVer := strings.TrimSpace(strVal(m, "php_version"))
+	if php == 1 {
+		// 版本必填：开了 PHP 却不知道用哪个，站点要么白屏要么跑错版本
+		if why := checkPHPVersionUsable(phpVer); why != "" {
+			failJSON(w, why, 1)
+			return
+		}
+	} else {
+		phpVer = ""
+	}
 	remark := strVal(m, "remark")
 
 	os.MkdirAll(root, 0o755)
-	conf := renderNginxConf(name, domain, root, port, php)
+	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer)
+	if cerr != nil {
+		failJSON(w, cerr.Error(), 1)
+		return
+	}
 	os.MkdirAll(nginxConfDir(), 0o755)
 	localConf := filepath.Join(nginxConfDir(), name+".conf")
 	_ = os.WriteFile(localConf, []byte(conf), 0o644)
@@ -131,7 +145,7 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: name, Domain: domain, RootPath: root,
-		Port: port, PHPEnabled: php, Status: 1, Remark: remark,
+		Port: port, PHPEnabled: php, PHPVersion: phpVer, Status: 1, Remark: remark,
 		OwnerID: owner, CreatedAt: now(),
 	})
 	db.save()
@@ -252,8 +266,21 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 2) 打开 PHP 并重写 nginx 配置，发布到系统 nginx
+	//    版本没指定就用本机第一个真的跑着 FPM 的版本，并写回台账，
+	//    免得下次改站又要重新猜一遍。
 	site.PHPEnabled = 1
-	conf := renderNginxConf(site.Name, site.Domain, site.RootPath, site.Port, site.PHPEnabled)
+	if site.PHPVersion == "" {
+		site.PHPVersion = firstRunningPHPVersion()
+	}
+	if site.PHPVersion == "" {
+		failJSON(w, "本机没有在跑的 PHP-FPM。先去「应用商店」装 PHP，或者启动 php-fpm 再来", 1)
+		return
+	}
+	conf, cerr := renderNginxConf(site.Name, site.Domain, site.RootPath, site.Port, site.PHPEnabled, site.PHPVersion)
+	if cerr != nil {
+		failJSON(w, cerr.Error(), 1)
+		return
+	}
 	_ = os.MkdirAll(nginxConfDir(), 0o755)
 	localConf := filepath.Join(nginxConfDir(), site.Name+".conf")
 	_ = os.WriteFile(localConf, []byte(conf), 0o644)
@@ -302,10 +329,17 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					failJSON(w, "网站根目录不合法：必须落在站点根目录 "+NginxWebRoot+" 之内", 1)
 					return
 				}
+				// 目录跟网站名、配置文件名是一套的。允许改会让站点指到一个空目录，
+				// 页面立刻白屏，而面板不会帮你搬文件——所以这里只接受原值。
+				if v != s.RootPath {
+					failJSON(w, "网站建好以后目录不能改。要换目录请删了重建", 1)
+					return
+				}
 				s.RootPath = v
 			}
-			if v := strVal(m, "remark"); v != "" {
-				s.Remark = v
+			// 备注允许清空：以前用「非空才写」，用户删掉备注保存后备注又冒出来。
+			if _, ok := m["remark"]; ok {
+				s.Remark = strings.TrimSpace(strVal(m, "remark"))
 			}
 			if v, ok := m["port"]; ok {
 				p := intFromAny(v, s.Port)
@@ -320,6 +354,24 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				if s.PHPEnabled > 1 {
 					s.PHPEnabled = 1
 				}
+				if s.PHPEnabled == 0 {
+					s.PHPVersion = ""
+				}
+			}
+			if _, ok := m["php_version"]; ok {
+				ver := strings.TrimSpace(strVal(m, "php_version"))
+				if ver != "" {
+					if why := checkPHPVersionUsable(ver); why != "" {
+						failJSON(w, why, 1)
+						return
+					}
+					s.PHPVersion = ver
+				}
+			}
+			// 开 PHP 的站必须有版本，改站时发现空值立刻拦，别等 reload 后白屏
+			if s.PHPEnabled == 1 && s.PHPVersion == "" {
+				failJSON(w, "这个站点开着 PHP 但没定版本，先挑一个 PHP 版本", 1)
+				return
 			}
 			// 改归属：把站点分给某个站点管理员，或者收回自己名下（传 0）。
 			// 只管台账里的归属关系，不碰网站本身，改完对方刷新就能看见。
@@ -331,7 +383,11 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				s.OwnerID = o
 			}
-			conf := renderNginxConf(s.Name, s.Domain, s.RootPath, s.Port, s.PHPEnabled)
+			conf, cerr := renderNginxConf(s.Name, s.Domain, s.RootPath, s.Port, s.PHPEnabled, s.PHPVersion)
+			if cerr != nil {
+				failJSON(w, cerr.Error(), 1)
+				return
+			}
 			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
 			_ = os.WriteFile(localConf, []byte(conf), 0o644)
 			// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
@@ -350,20 +406,24 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	failJSON(w, "更新失败", 1)
 }
 
-func renderNginxConf(name, domain, root string, port, php int) string {
-	// PHP-FPM 走系统 socket，兼容不同 PHP 版本；找不到时回退到本机 9000 端口。
-	fpmSock := findFpmSocket()
-	fpmPass := "127.0.0.1:9000"
-	if fpmSock != "" {
-		fpmPass = "unix:" + fpmSock
-	}
+// renderNginxConf 生成站点配置。
+//
+// phpVer 是站点指定的 PHP 版本（"8.3" 这种）。开 PHP 就必须给版本，
+// 而且这个版本的 FPM socket 必须真的在——以前找不到就回退到 9000 端口，
+// 但 php-fpm 默认根本不听 TCP，结果就是配置语法正确、建站显示成功、打开 502。
+// 现在找不到直接报错，不生成一个必定失败的配置。
+func renderNginxConf(name, domain, root string, port int, php int, phpVer string) (string, error) {
 	phpBlock := ""
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
 	fallback := "=404"
 	if php == 1 {
+		if why := checkPHPVersionUsable(phpVer); why != "" {
+			return "", fmt.Errorf("%s", why)
+		}
+		sock := phpSocketFor(phpVer)
 		fallback = "/index.php?$args"
 		phpBlock = `            location ~ \.php$ {
-                fastcgi_pass ` + fpmPass + `;
+                fastcgi_pass unix:` + sock + `;
                 fastcgi_index index.php;
                 fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
                 include fastcgi_params;
@@ -386,7 +446,7 @@ func renderNginxConf(name, domain, root string, port, php int) string {
 		"        try_files $uri $uri/ " + fallback + ";\n" +
 		"    }\n" +
 		phpBlock +
-		"}\n"
+		"}\n", nil
 }
 
 func defaultIndex(name, domain string) string {

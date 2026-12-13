@@ -155,9 +155,24 @@ func precheckImport(man *backupManifest, xdir string) []importIssue {
 			out = append(out, importIssue{"block",
 				fmt.Sprintf("包里没有「%s」的网站文件，导过去是个空站", s.Name)})
 		}
-		if s.PHP == 1 && findFpmSocket() == "" {
-			out = append(out, importIssue{"warn",
-				fmt.Sprintf("「%s」原来是 PHP 站，这台机器没找到 PHP-FPM，导进来会变成静态站，页面可能白屏", s.Name)})
+		// PHP 版本：包里记了哪个版本，就要求新机有那个版本。
+		// 只判断「有没有任意一个 PHP-FPM」是不够的——老站跑 7.4、新机只有 8.3，
+		// socket 明明在，导过去照样白屏。
+		if s.PHP == 1 {
+			have := []string{}
+			for _, v := range scanPHPVersions() {
+				if v.Socket != "" {
+					have = append(have, v.Version)
+				}
+			}
+			if s.PHPVersion == "" {
+				out = append(out, importIssue{"warn",
+					fmt.Sprintf("「%s」的备份包里没记 PHP 版本（旧格式）。导入时会用本机版本，程序对不上可能白屏", s.Name)})
+			} else if phpSocketFor(s.PHPVersion) == "" {
+				out = append(out, importIssue{"warn",
+					fmt.Sprintf("「%s」原来跑 PHP %s，这台机器没有这个版本的 FPM（本机只有：%s）。这一个站会导入失败，其他项照常",
+						s.Name, s.PHPVersion, strings.Join(have, "、"))})
+			}
 		}
 	}
 
@@ -285,7 +300,14 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	if domain == "" {
 		domain = name + ".example.com"
 	}
-	conf := renderNginxConf(name, domain, root, port, s.PHP)
+	phpVer := s.PHPVersion
+	if s.PHP == 1 && phpVer == "" {
+		phpVer = firstRunningPHPVersion()
+	}
+	conf, cerr := renderNginxConf(name, domain, root, port, s.PHP, phpVer)
+	if cerr != nil {
+		return nil, cerr.Error()
+	}
 	_ = os.MkdirAll(nginxConfDir(), 0o755)
 	localConf := filepath.Join(nginxConfDir(), name+".conf")
 	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
@@ -308,7 +330,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	id := db.next("sites")
 	site := Site{
 		ID: id, Name: name, Domain: domain, RootPath: root,
-		Port: port, PHPEnabled: s.PHP, Status: 1, Remark: s.Remark,
+		Port: port, PHPEnabled: s.PHP, PHPVersion: phpVer, Status: 1, Remark: s.Remark,
 		OwnerID: owner, CreatedAt: now(),
 	}
 	db.Sites = append(db.Sites, site)
