@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -363,19 +364,39 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	out, err := os.Create(dst)
+	// 先往同目录的临时文件里写，写完整了再改名字顶上去。
+	// 直接往目标写的话，中途出错（磁盘满最常见）会把原来那个文件毁成半截：
+	// 用户只看到一句"写入失败"，以为没动，其实站已经白了。
+	perm := fs.FileMode(0o644)
+	if fi, statErr := os.Stat(dst); statErr == nil {
+		perm = fi.Mode().Perm() // 覆盖已有文件时沿用原权限，别把只读文件顶成谁都能读
+	}
+	out, err := os.CreateTemp(filepath.Dir(dst), ".sanyi-upload-*")
 	if err != nil {
-		failJSON(w, "上传失败", 1)
+		failJSON(w, "上传失败：临时文件建不出来，先看磁盘是不是满了", 1)
 		return
 	}
-	defer out.Close()
-	if _, err := io.Copy(out, file); err != nil {
-		failJSON(w, "写入失败", 1)
+	tmpDst := out.Name()
+	// Close 的错误必须查：磁盘满的时候，往往是 Close 才把错误吐出来。
+	_, copyErr := fileCopy(out, file)
+	closeErr := out.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(tmpDst)
+		failJSON(w, "写入失败，原来那个文件没动（多半是磁盘满了）", 1)
+		return
+	}
+	_ = os.Chmod(tmpDst, perm)
+	if err := os.Rename(tmpDst, dst); err != nil {
+		_ = os.Remove(tmpDst)
+		failJSON(w, "替换没成，原来那个文件没动", 1)
 		return
 	}
 	db.logOp(sessionOf(r).Username, "上传", header.Filename)
 	okJSON(w, nil, "上传成功")
 }
+
+// fileCopy 抽成变量，测试才能模拟"写到一半磁盘满了"。
+var fileCopy = io.Copy
 
 func isFile(p string) bool {
 	fi, err := os.Stat(p)
@@ -428,7 +449,13 @@ func apiCronDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for i := range db.Crons {
 		if db.Crons[i].ID == id {
-			removeCron(id)
+			// 先真把系统里的定时文件删掉，删成功才从台账里去掉。
+			// 反过来做的话，文件删失败就成了幽灵任务：列表里看不见，系统里照样每分钟跑。
+			if err := removeCron(id); err != nil {
+				failJSON(w, "系统里的定时文件没删掉（"+err.Error()+"），任务可能还在跑。"+
+					"多半个权限或磁盘问题，先别关页面，再点一次删除；还不行就去 /etc/cron.d 里手动删掉 "+cronFilePath(id), 1)
+				return
+			}
 			db.Crons = append(db.Crons[:i], db.Crons[i+1:]...)
 			db.save()
 			okJSON(w, nil, "任务已删除")
@@ -451,7 +478,12 @@ func apiCronToggle(w http.ResponseWriter, r *http.Request) {
 				}
 				c.Status = 1
 			} else {
-				removeCron(c.ID)
+				// 停用同理：文件没删掉就等于没停，得让用户知道。
+				if err := removeCron(c.ID); err != nil {
+					failJSON(w, "系统里的定时文件没删掉（"+err.Error()+"），任务其实还在跑。"+
+						"先别关页面，再点一次；还不行就去 /etc/cron.d 里手动删掉 "+cronFilePath(c.ID), 1)
+					return
+				}
 				c.Status = 0
 			}
 			db.save()

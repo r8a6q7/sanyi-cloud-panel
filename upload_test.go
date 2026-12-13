@@ -1,0 +1,141 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// 上传写到一半失败，原来那个文件必须原封不动。
+// 直接往目标写的话，磁盘一满就把人家首页毁成半截 —— 而提示只说"写入失败"，
+// 用户以为没改动，回头一看网站白了。
+
+func uploadReq(t *testing.T, siteName, fileName, content string) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("path", siteName)
+	fw, err := mw.CreateFormFile("file", fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(fw, content); err != nil {
+		t.Fatal(err)
+	}
+	_ = mw.Close()
+	r := httptest.NewRequest("POST", "/api/files/upload", &buf)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	return r
+}
+
+func TestUploadFailureKeepsOldFile(t *testing.T) {
+	oldRoot := NginxWebRoot
+	NginxWebRoot = t.TempDir()
+	defer func() { NginxWebRoot = oldRoot }()
+
+	oldDBPath := DBPath
+	DBPath = filepath.Join(t.TempDir(), "store.json")
+	defer func() { DBPath = oldDBPath }()
+
+	old := db
+	db = &Store{Settings: map[string]string{}, Seq: map[string]int{}}
+	defer func() { db = old }()
+
+	siteDir := filepath.Join(NginxWebRoot, "mysite")
+	if err := os.MkdirAll(siteDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(siteDir, "index.html")
+	if err := os.WriteFile(index, []byte("<h1>原来的首页</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟写到一半磁盘满了
+	oldCopy := fileCopy
+	fileCopy = func(dst io.Writer, src io.Reader) (int64, error) {
+		_, _ = src.Read(make([]byte, 4)) // 假装写了几个字节
+		return 0, errors.New("no space left on device")
+	}
+	defer func() { fileCopy = oldCopy }()
+
+	r := uploadReq(t, "mysite", "index.html", "<h1>新首页</h1>")
+	r = r.WithContext(context.WithValue(r.Context(), sessKey, &Session{Username: "admin", Role: RoleAdmin}))
+	w := httptest.NewRecorder()
+	apiFilesUpload(w, r)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("接口应正常返回业务错误，实际 HTTP %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), `"code":1`) {
+		t.Fatalf("写入失败却没报错：%s", w.Body.String())
+	}
+
+	// 关键：原文件一个字节都不能变
+	got, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatalf("原文件没了：%v", err)
+	}
+	if string(got) != "<h1>原来的首页</h1>" {
+		t.Fatalf("上传失败却把原文件改掉了：%q", string(got))
+	}
+
+	// 临时文件也不能留在站点目录里
+	entries, _ := os.ReadDir(siteDir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".sanyi-upload-") {
+			t.Fatalf("失败后临时文件没清理：%s，站目录里会越堆越多", e.Name())
+		}
+	}
+}
+
+func TestUploadSuccessReplacesFile(t *testing.T) {
+	oldRoot := NginxWebRoot
+	NginxWebRoot = t.TempDir()
+	defer func() { NginxWebRoot = oldRoot }()
+
+	oldDBPath := DBPath
+	DBPath = filepath.Join(t.TempDir(), "store.json")
+	defer func() { DBPath = oldDBPath }()
+
+	old := db
+	db = &Store{Settings: map[string]string{}, Seq: map[string]int{}}
+	defer func() { db = old }()
+
+	siteDir := filepath.Join(NginxWebRoot, "mysite")
+	if err := os.MkdirAll(siteDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(siteDir, "index.html")
+	if err := os.WriteFile(index, []byte("旧"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	r := uploadReq(t, "mysite", "index.html", "新内容")
+	r = r.WithContext(context.WithValue(r.Context(), sessKey, &Session{Username: "admin", Role: RoleAdmin}))
+	w := httptest.NewRecorder()
+	apiFilesUpload(w, r)
+
+	if !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("正常上传失败了：%s", w.Body.String())
+	}
+	got, _ := os.ReadFile(index)
+	if string(got) != "新内容" {
+		t.Fatalf("内容没换成新的：%q", string(got))
+	}
+	// 权限要沿用原来的，不能变成 0600 —— 那样 nginx 就读不到了
+	fi, err := os.Stat(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o640 {
+		t.Fatalf("覆盖后权限被改成了 %v，nginx 可能读不到", fi.Mode().Perm())
+	}
+}
