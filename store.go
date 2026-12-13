@@ -23,10 +23,14 @@ type User struct {
 }
 
 type Site struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	Domain     string `json:"domain"`
-	RootPath   string `json:"root_path"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Domain   string `json:"domain"`
+	RootPath string `json:"root_path"`
+	// DocRoot 网站真正的根。空表示就是 RootPath。
+	// 只有 Laravel / ThinkPHP 这类框架站才会不一样——根在下面的 public，
+	// 但文件管理、备份、删除都该以 RootPath 为准（.env 在上一层）。
+	DocRoot    string `json:"doc_root,omitempty"`
 	Port       int    `json:"port"`
 	PHPEnabled int    `json:"php_enabled"`
 	// PHPVersion 站点用哪个 PHP，例如 "8.3"。PHPEnabled=1 时必须有值，

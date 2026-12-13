@@ -403,9 +403,12 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// 搬迁扫描要遍历网站目录算大小、传包要解压，都慢，而且都是"先看再动"，
-		// 不能整段占着全局写锁让全站陪等。
-		if strings.HasPrefix(r.URL.Path, "/api/migrate/") {
+		// 搬迁里只有这两条该豁免：扫描要遍历网站目录算大小（几万个文件），
+		// 传包要解压几百 MB。它们都不改台账，占着写锁会让全站陪着转圈。
+		//
+		// 接管和导入必须走全局写锁，跟建站、建库一个口径——它们要动 db 和落盘，
+		// db.save 的前提就是调用方持锁，绕过去就是并发写内存。
+		if r.URL.Path == "/api/migrate/scan" || r.URL.Path == "/api/migrate/upload" {
 			next.ServeHTTP(w, r)
 			return
 		}

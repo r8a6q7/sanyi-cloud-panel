@@ -389,7 +389,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				s.OwnerID = o
 			}
-			conf, cerr := renderNginxConf(s.Name, s.Domain, s.RootPath, s.Port, s.PHPEnabled, s.PHPVersion)
+			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion)
 			if cerr != nil {
 				failJSON(w, cerr.Error(), 1)
 				return
@@ -418,6 +418,15 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 // 而且这个版本的 FPM socket 必须真的在——以前找不到就回退到 9000 端口，
 // 但 php-fpm 默认根本不听 TCP，结果就是配置语法正确、建站显示成功、打开 502。
 // 现在找不到直接报错，不生成一个必定失败的配置。
+// siteDocRoot nginx 该把哪个目录当根。
+// 普通站就是站点目录；框架站的根在子目录里（如 public），台账单独记着。
+func siteDocRoot(s Site) string {
+	if s.DocRoot != "" {
+		return s.DocRoot
+	}
+	return s.RootPath
+}
+
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string) (string, error) {
 	phpBlock := ""
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。

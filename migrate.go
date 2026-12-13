@@ -22,6 +22,7 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -83,6 +84,9 @@ type btEnv struct {
 	VhostCount    int    `json:"vhost_count"`
 	Backups       int    `json:"backups"` // 宝塔备份目录里有多少个包
 	Note          string `json:"note"`
+	// Warn 是"某一项没读出来"的说明（比如数据库列表要 root 权限）。
+	// 不写进 Note，是因为 Note 讲的是整体结论，混进去会让结论变糊。
+	Warn string `json:"warn"`
 }
 
 var (
@@ -186,20 +190,12 @@ func nginxUsable() bool {
 //
 // 只读，一个文件都不改。扫得快一点也有讲究：网站目录动辄几万个文件，
 // 算大小要遍历，所以大小算失败就当 0 显示个"约"，不能让一个算不准的目录卡住整页。
-func scanAdoptSites() []adoptItem {
+func scanAdoptSites(known map[string]bool) []adoptItem {
 	items := []adoptItem{}
 	panelAlive := btProcessRunning()
 	ents, err := os.ReadDir(NginxWebRoot)
 	if err != nil {
 		return items
-	}
-
-	known := map[string]bool{}
-	for _, s := range db.Sites {
-		known[s.Name] = true
-		if s.RootPath != "" {
-			known[filepath.Base(s.RootPath)] = true
-		}
 	}
 
 	for _, e := range ents {
@@ -213,8 +209,9 @@ func scanAdoptSites() []adoptItem {
 		}
 		root := filepath.Join(NginxWebRoot, name)
 		it := adoptItem{Kind: "site", Name: name, Root: root, Port: 80, Can: true}
+		var docRoot string
 
-		it.Domain, it.PHPVer, it.HasConf, it.ConfFrom = readBtVhost(name)
+		it.Domain, it.PHPVer, docRoot, it.HasConf, it.ConfFrom = readBtVhost(name)
 		if it.Domain == "" {
 			// 没有配置就按目录名当域名。宝塔的目录名本来就是域名。
 			if looksLikeDomain(name) {
@@ -235,6 +232,15 @@ func scanAdoptSites() []adoptItem {
 		}
 
 		it.PHP, it.PHPVer, it.PHPNote = resolvePHP(name, root)
+
+		// 框架站（Laravel/ThinkPHP）的根在 public 这类子目录里，页面要照着说，
+		// 不然用户看不出"为什么接管后跟原来一样"。
+		if docRoot != "" && doctRootInside(root, docRoot) {
+			it.Root = filepath.Clean(docRoot)
+			if it.Root != filepath.Join(NginxWebRoot, name) {
+				it.Reason = "网站根目录是 " + strings.TrimPrefix(it.Root, NginxWebRoot+"/") + "，会照原样接管"
+			}
+		}
 
 		it.Rewrite = hasBtRewrite(name)
 		if it.Can && it.PHP && it.PHPVer == "" {
@@ -257,7 +263,7 @@ func scanAdoptSites() []adoptItem {
 
 // readBtVhost 从几个可能的位置把站点的域名和 PHP 版本读出来。
 // 顺序：宝塔的 vhost → 面板自己的 conf。都读不到就返回空，由调用方兜底。
-func readBtVhost(name string) (domain, phpVer string, has bool, from string) {
+func readBtVhost(name string) (domain, phpVer, docRoot string, has bool, from string) {
 	cands := []string{
 		filepath.Join(btVhostDir, name+".conf"),
 		filepath.Join(systemNginxConfDir, systemNginxPrefix+name+".conf"),
@@ -269,24 +275,140 @@ func readBtVhost(name string) (domain, phpVer string, has bool, from string) {
 			continue
 		}
 		if m := btServerNameRe.FindSubmatch(raw); m != nil {
-			// server_name 可能是 "a.com www.a.com"，取第一个不带 www 的当主域名
-			for _, f := range strings.Fields(string(m[1])) {
-				if !strings.HasPrefix(f, "www.") && f != "_" && f != "localhost" {
+			// server_name 可能是 "a.com www.a.com"，取第一个不带 www 的当主域名。
+			// `_`、localhost、带 * 的通配符都不是真域名：前两个是占位写法，
+			// 通配符写进我们生成的配置里会变成非法 server_name。
+			names := strings.Fields(string(m[1]))
+			for _, f := range names {
+				if btNameUnusable(f) || strings.HasPrefix(f, "www.") {
+					continue
+				}
+				domain = f
+				break
+			}
+			if domain == "" {
+				for _, f := range names {
+					if btNameUnusable(f) {
+						continue
+					}
 					domain = f
 					break
 				}
 			}
-			if domain == "" {
-				f := strings.Fields(string(m[1]))
-				if len(f) > 0 {
-					domain = f[0]
-				}
-			}
 		}
 		phpVer = btPHPVersionOf(raw)
-		return domain, phpVer, true, p
+		if m := btRootRe.FindSubmatch(raw); m != nil {
+			docRoot = strings.TrimSpace(string(m[1]))
+		}
+		return domain, phpVer, docRoot, true, p
 	}
-	return "", "", false, ""
+	return "", "", "", false, ""
+}
+
+// dropJustCreatedDB 擦掉一个"刚建、但数据没灌进去"的库。
+//
+// 只在这个函数刚建出来的库上调用：库名和账号取自台账里那一条记录，
+// 不是用户输入的字符串，不会误伤别人的库。
+func dropJustCreatedDB(rec Database) {
+	stmts := []string{
+		fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
+		fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
+		"FLUSH PRIVILEGES;",
+	}
+	for _, q := range stmts {
+		_, code, err := runRootStdinText("mariadb", nil, q, acmeOtherTimeout)
+		if err != nil || code != 0 {
+			log.Printf("[搬迁] 撤回空库 %s 时没成功，需要手工清一下", rec.Name)
+		}
+	}
+	for i := range db.Dbs {
+		if db.Dbs[i].ID == rec.ID {
+			db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
+			break
+		}
+	}
+	db.save()
+}
+
+// btRootRe 抓 nginx 配置里的 root 指令。取第一个（server 级那个）就够。
+var btRootRe = regexp.MustCompile(`(?m)^\s*root\s+([^;]+);`)
+
+// doctRootInside 这个 root 是否落在站点目录里面（含站点目录本身）。
+//
+// 不能直接采信配置里写的路径：配置可能是被人改过、或者从别的机器拷过来的，
+// 里面写着 root /etc 也照抄，就等于把系统目录挂到公网上了。
+func doctRootInside(siteDir, docRoot string) bool {
+	sd, err1 := filepath.Abs(siteDir)
+	dr, err2 := filepath.Abs(docRoot)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	sd, dr = filepath.Clean(sd), filepath.Clean(dr)
+	return dr == sd || strings.HasPrefix(dr, sd+string(filepath.Separator))
+}
+
+// pickImportDocRoot 导入的包该把哪个目录当网站根。
+//
+// 宝塔导出的站直接就是站点目录；但 Laravel / ThinkPHP 导出的是整个工程，
+// 真正的入口在 public/index.php。按宝塔的习惯猜一下：根上有 index.php 就用根，
+// 只有 public/ 里有入口就用 public。猜错也只是首页 404，文件一个没动。
+func pickImportDocRoot(root string) string {
+	if fileExists(filepath.Join(root, "index.php")) || fileExists(filepath.Join(root, "index.html")) {
+		return root
+	}
+	pub := filepath.Join(root, "public")
+	if fileExists(filepath.Join(pub, "index.php")) {
+		return pub
+	}
+	return root
+}
+
+// btNameUnusable 这个 server_name 值能不能当域名用。
+func btNameUnusable(f string) bool {
+	f = strings.TrimSpace(f)
+	if f == "" || f == "_" || f == "localhost" {
+		return true
+	}
+	// 通配符、正则形式的 server_name 都不能直接搬
+	return strings.ContainsAny(f, "*~^$\\/")
+}
+
+// copyNoSymlink 拷一棵目录树，软链接一律跳过。
+//
+// 为什么不能保留：备份包是外人给的。里面塞一个 foo -> /etc/shadow，
+// 导入后 nginx 的 disable_symlinks 默认是 off，访问 /foo 就把系统密码文件
+// 吐到公网上了。正常的网站备份几乎不用软链接，跳过对用户没影响。
+// 设备文件、管道、socket 同理，一个都不拷。
+func copyNoSymlink(src, dst string) (skipped int, err error) {
+	err = filepath.WalkDir(src, func(path string, d os.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		rel, rerr := filepath.Rel(src, path)
+		if rerr != nil {
+			return rerr
+		}
+		if rel == "." {
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		info, ierr := d.Info()
+		if ierr != nil {
+			return ierr
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+		case info.Mode()&os.ModeSymlink != 0:
+			skipped++
+			return nil
+		case !info.Mode().IsRegular():
+			return nil
+		default:
+			return copyFile(path, target, info.Mode().Perm())
+		}
+	})
+	return
 }
 
 // btPHPVersionOf 从 nginx 配置里认 PHP 版本。三种写法都要认，
@@ -337,9 +459,12 @@ func fileHasPHP(root string) bool {
 // 扫描和接管都只走这一个函数——之前两边各写了一遍，结果页面上说"会用 8.3"、
 // 真接管时又按原来的 8.2 去要 socket，直接失败。同一件事只能有一处实现。
 func resolvePHP(name, root string) (usePHP bool, ver, note string) {
-	_, rawVer, _, _ := readBtVhost(name)
+	_, rawVer, _, hasConf, _ := readBtVhost(name)
 	usePHP = rawVer != ""
-	if !usePHP {
+	// 有配置就听配置的：原来故意不跑 PHP 的站（纯静态、或者出于安全隔离），
+	// 不能因为我们看见一个 index.php 就给它接上 PHP，那等于把攻击面凭空放大。
+	// 只有找不到任何配置（旧配置已经删了）时，才退回去看目录。
+	if !usePHP && !hasConf {
 		usePHP = fileHasPHP(root)
 	}
 	if !usePHP {
@@ -375,7 +500,11 @@ func hasBtRewrite(name string) bool {
 // 所以拿回来是替换掉我们默认那个 location /，不是并排加——并排加就是
 // "duplicate location"，nginx 直接不认。
 func btRewriteBlock(name string) string {
-	raw, err := os.ReadFile(filepath.Join(btRewriteDir, name+".conf")) // #nosec G304
+	p := filepath.Join(btRewriteDir, name+".conf")
+	if st, err := os.Stat(p); err != nil || st.Size() > maxRewriteBytes {
+		return ""
+	}
+	raw, err := os.ReadFile(p) // #nosec G304
 	if err != nil {
 		return ""
 	}
@@ -411,14 +540,10 @@ func looksLikeDomain(s string) bool {
 // siteItems 是刚扫出来的站点，用来反查"这个库是哪个站在用、账号密码是什么"。
 // 没有站点认领的库也列出来，但标明不知道密码——这种库多半是用户早就忘了的，
 // 接管前要让他自己确认。
-func scanAdoptDBs() []adoptItem {
+func scanAdoptDBs(known map[string]bool) ([]adoptItem, error) {
 	real, err := realDatabaseNames()
 	if err != nil {
-		return nil
-	}
-	known := map[string]bool{}
-	for _, d := range db.Dbs {
-		known[d.Name] = true
+		return nil, err
 	}
 	creds := collectDBPasswords()
 
@@ -445,7 +570,7 @@ func scanAdoptDBs() []adoptItem {
 		items = append(items, it)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return items
+	return items, nil
 }
 
 // collectDBPasswords 把所有网站目录的 wp-config 读一遍，建"库名 → 账号密码"索引。
@@ -478,11 +603,43 @@ func collectDBPasswords() map[string]adoptItem {
 
 // ---------- 四、接口 ----------
 
+// knownSites 台账里现有站名的快照。
+//
+// 扫描是在锁外面跑的（要遍历几万个文件），所以不能直接读 db.Sites——
+// 那会跟建站请求抢内存。这里只在读锁里拷一份名字出来，微秒级就放锁。
+func knownSites() map[string]bool {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+	m := map[string]bool{}
+	for _, s := range db.Sites {
+		m[s.Name] = true
+		if s.RootPath != "" {
+			m[filepath.Base(s.RootPath)] = true
+		}
+	}
+	return m
+}
+
+func knownDBNames() map[string]bool {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+	m := map[string]bool{}
+	for _, d := range db.Dbs {
+		m[d.Name] = true
+	}
+	return m
+}
+
 // apiMigrateScan 页面打开时调一次：现场什么样、能接管什么。
 func apiMigrateScan(w http.ResponseWriter, r *http.Request) {
 	env := probeBtEnv()
-	sites := scanAdoptSites()
-	dbs := scanAdoptDBs()
+	// 先把名字拷出来，再慢慢扫。锁只在这两个函数里拿一下。
+	sites := scanAdoptSites(knownSites())
+	dbs, dbErr := scanAdoptDBs(knownDBNames())
+	if dbErr != nil {
+		env.Warn = "数据库列表没读出来（" + dbErr.Error() + "）。网站接管不受影响；" +
+			"库要接管的话，确认面板有 root 权限、MariaDB 正常运行"
+	}
 	okJSON(w, map[string]any{
 		"env":   env,
 		"sites": sites,
@@ -565,7 +722,7 @@ func adoptOneSite(name string) (bool, string) {
 		}
 	}
 
-	domain, _, _, _ := readBtVhost(name)
+	domain, _, docRoot, _, _ := readBtVhost(name)
 	if domain == "" {
 		domain = name
 	}
@@ -573,12 +730,25 @@ func adoptOneSite(name string) (bool, string) {
 		return false, "域名「" + domain + "」里有不认识的字符，不敢往配置里写"
 	}
 
-	php, phpVer, phpNote := resolvePHP(name, root)
+	// 宝塔的站有两种根：普通站就是站点目录，Laravel/ThinkPHP 这类框架站
+	// 会把根设成下面的 public。只认站点目录的话，接过来首页能开、
+	// 点任何链接都 404，用户会以为搬迁把站搞坏了。
+	// 只认站点目录里面的子目录：指向外面的（比如 /etc）一律不采信。
+	//
+	// 台账里 RootPath 仍记站点目录（备份、文件管理、删除都该覆盖整个站，
+	// .env 在 public 的上一层），DocRoot 单独记 public，只有 nginx 用它。
+	siteDir := root
+	realRoot := siteDir
+	if docRoot != "" && doctRootInside(siteDir, docRoot) {
+		realRoot = filepath.Clean(docRoot)
+	}
+
+	php, phpVer, phpNote := resolvePHP(name, realRoot)
 	if php && phpVer == "" {
 		return false, phpNote
 	}
 
-	conf, cerr := renderNginxConfAdopt(name, domain, root, 80, php, phpVer, btRewriteBlock(name))
+	conf, cerr := renderNginxConfAdopt(name, domain, realRoot, 80, php, phpVer, btRewriteBlock(name))
 	if cerr != nil {
 		return false, cerr.Error()
 	}
@@ -593,8 +763,12 @@ func adoptOneSite(name string) (bool, string) {
 
 	owner := 0
 	id := db.next("sites")
+	docField := ""
+	if realRoot != siteDir {
+		docField = realRoot
+	}
 	db.Sites = append(db.Sites, Site{
-		ID: id, Name: name, Domain: domain, RootPath: root, Port: 80,
+		ID: id, Name: name, Domain: domain, RootPath: siteDir, DocRoot: docField, Port: 80,
 		PHPEnabled: b2i(php), PHPVersion: phpVer, Status: 1,
 		Remark: "从宝塔接管", OwnerID: owner, CreatedAt: now(),
 	})
@@ -602,6 +776,9 @@ func adoptOneSite(name string) (bool, string) {
 	msg := "已接管，网站文件没动"
 	if php {
 		msg += "，PHP " + phpVer
+	}
+	if docField != "" {
+		msg += "（网站根是 " + strings.TrimPrefix(docField, siteDir+"/") + "，照原样接的）"
 	}
 	return true, msg
 }
@@ -634,6 +811,20 @@ func adoptOneDB(name string, creds map[string]adoptItem) (bool, string) {
 	}
 	if user == "" {
 		user = name
+	}
+	// 归属站必须真的在台账里，否则页面上的"属于 xx 站"会指向一个不存在的站，
+	// 备份时按站筛库也会漏掉这个库。
+	if siteName != "" {
+		found := false
+		for _, st := range db.Sites {
+			if st.Name == siteName {
+				found = true
+				break
+			}
+		}
+		if !found {
+			siteName = ""
+		}
 	}
 
 	id := db.next("dbs")
@@ -1004,10 +1195,28 @@ func extractZip(pkg, destRoot string) error {
 	if len(zr.File) > maxArchiveEntries {
 		return fmt.Errorf("这个包里有超过 %d 个文件，不像是正常备份，已停止", maxArchiveEntries)
 	}
+	// 动手前先算账。zip 的每个条目头里都写了原始大小，加起来就是解压后的体积；
+	// tar.gz 那条路有 checkArchiveFits，zip 这条路原来漏了——一个几十 KB 的包
+	// 能解出几十 GB 把盘写满，那时候面板自己都存不了数据。
+	var declared int64
+	for _, f := range zr.File {
+		if f.Mode().IsRegular() && f.UncompressedSize64 > 0 {
+			declared += int64(f.UncompressedSize64)
+			if declared < 0 {
+				declared = 1 << 62
+			}
+		}
+	}
+	free := freeBytesAt(destRoot)
+	if free > 0 && declared > 0 && declared > free*9/10 {
+		return fmt.Errorf("这个包解开要占 %s，可目标盘只剩 %s。先腾出空间再来，这次一个文件都没动",
+			humanSize(declared), humanSize(free))
+	}
 	rootAbs, err := filepath.Abs(destRoot)
 	if err != nil {
 		return err
 	}
+	var written int64
 	for _, f := range zr.File {
 		name := strings.TrimPrefix(filepath.ToSlash(f.Name), "./")
 		if strings.HasPrefix(name, "/") || strings.Contains(name, "../") || name == "" {
@@ -1045,13 +1254,25 @@ func extractZip(pkg, destRoot string) error {
 			src.Close()
 			return err
 		}
-		if _, err := io.Copy(out, src); err != nil {
-			out.Close()
-			src.Close()
-			return err
+		// 头里的大小是可以撒谎的：声明 1KB、实际吐 10GB。多读一个字节就能识破。
+		want := int64(f.UncompressedSize64)
+		limit := want + 1
+		if want <= 0 {
+			limit = 1 << 40
 		}
+		n, cerr := io.Copy(out, io.LimitReader(src, limit))
 		out.Close()
 		src.Close()
+		if cerr != nil {
+			return cerr
+		}
+		if want > 0 && n > want {
+			return fmt.Errorf("包里的文件比它声明的大，像是压缩炸弹，已停止")
+		}
+		written += n
+		if free > 0 && written > free*9/10 {
+			return fmt.Errorf("解出来的东西已经超过目标盘剩余空间，已停止")
+		}
 	}
 	return nil
 }
@@ -1065,7 +1286,9 @@ func apiMigrateImport(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(strVal(m, "token"))
 	kind := strings.TrimSpace(strVal(m, "kind"))
 	name := strings.TrimSpace(strVal(m, "name"))
-	if token == "" || !safeToken(strings.ReplaceAll(token, "/", "")) {
+	// 凭证是 base64url，本来就不可能有斜杠。出现了就是伪造的，
+	// 不能把斜杠删掉再放行——那等于帮它蒙混过关，还会让 a/b 和 ab 撞成同一个目录。
+	if token == "" || !safeToken(token) {
 		failJSON(w, "导入凭证不对，重新传一次包", 1)
 		return
 	}
@@ -1118,8 +1341,18 @@ func importBtSite(xdir, name string) string {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "建目录失败：" + err.Error()
 	}
-	if err := copyTree(src, root); err != nil {
-		return "文件没拷完：" + err.Error()
+	// 从这一刻起，中途任何一步失败都要把这个目录清掉。
+	// 不清的话，用户下次重试会撞上"这个目录已经有了"，还得自己去文件管理器
+	// 找一个自己从没建过的目录删掉——这种体验等于把人往死胡同里带。
+	done := false
+	defer func() {
+		if !done {
+			_ = os.RemoveAll(root)
+		}
+	}()
+	skipped, cerr2 := copyNoSymlink(src, root)
+	if cerr2 != nil {
+		return "文件没拷完：" + cerr2.Error()
 	}
 
 	php := fileHasPHP(root)
@@ -1130,7 +1363,7 @@ func importBtSite(xdir, name string) string {
 			return "文件到位了，但这台机器没有能跑的 PHP-FPM，网站会白屏。装好 PHP 再接管"
 		}
 	}
-	conf, cerr := renderNginxConf(name, name, root, 80, b2i(php), phpVer)
+	conf, cerr := renderNginxConf(name, name, pickImportDocRoot(root), 80, b2i(php), phpVer)
 	if cerr != nil {
 		return "文件到位了，但配置生成失败：" + cerr.Error()
 	}
@@ -1150,10 +1383,15 @@ func importBtSite(xdir, name string) string {
 		Remark: "从宝塔备份包导入", CreatedAt: now(),
 	})
 	db.save()
-	if php {
-		return "网站建好了，PHP " + phpVer + "。如果内页打不开，去「网站」页补一下伪静态规则"
+	done = true
+	extra := ""
+	if skipped > 0 {
+		extra = "（跳过了 " + itoa(skipped) + " 个软链接，不跟随外部指向）"
 	}
-	return "网站建好了"
+	if php {
+		return "网站建好了，PHP " + phpVer + extra + "。如果内页打不开，去「网站」页补一下伪静态规则"
+	}
+	return "网站建好了" + extra
 }
 
 // importBtDB 从包里找 SQL 灌进一个新库。
@@ -1177,7 +1415,10 @@ func importBtDB(xdir, name string) (string, error) {
 		return "", err
 	}
 	if err := importDatabase(*rec, sqlFile); err != nil {
-		return "", fmt.Errorf("库建好了，但数据没灌进去：%s", err.Error())
+		// 空库留着没用：用户看到"库建好了"以为搬迁成功，实际里面一条数据都没有，
+		// 更糟的是下次重导会撞"库名已存在"。直接擦掉，让这次导入等于没发生。
+		dropJustCreatedDB(*rec)
+		return "", fmt.Errorf("数据没灌进去，这个空库已经撤掉了，可以重传重导：%s", err.Error())
 	}
 	return "库 " + name + " 建好了，账号 " + rec.Account + "，密码去「数据库」页看", nil
 }
@@ -1231,6 +1472,22 @@ func gunzipFile(src, dst string) error {
 		return err
 	}
 	defer out.Close()
-	_, err = io.Copy(out, gz)
-	return err
+	// 单文件 .sql.gz 也是外来的。gzip 的压缩比没有上限，几十 MB 能解出上百 GB，
+	// 撑满盘之后面板自己都存不了数据，所以解的时候就掐着数。
+	limit := int64(2) << 30
+	if free := freeBytesAt(filepath.Dir(dst)); free > 0 && free*9/10 < limit {
+		limit = free * 9 / 10
+	}
+	if limit < 64<<20 {
+		limit = 64 << 20
+	}
+	n, cerr := io.Copy(out, io.LimitReader(gz, limit+1))
+	if cerr != nil {
+		return cerr
+	}
+	if n > limit {
+		_ = os.Remove(dst)
+		return fmt.Errorf("这个库文件解开超过 %s，不像正常的 SQL 备份，已停止", humanSize(limit))
+	}
+	return nil
 }

@@ -16,10 +16,11 @@
       <h3>一、这台机器上已经有的站</h3>
       <p class="sub">从宝塔卸下来之后，网站文件还在原来的目录里。这里能看见它们，勾上就能接管</p>
     </div>
-    <button class="btn" onclick="scan()">重新扫一遍</button>
+    <button class="btn" id="rescan-btn" onclick="scan()">重新扫一遍</button>
   </div>
   <div class="card-body">
-    <div id="sites-wrap"></div>
+    <div id="result-wrap"></div>
+    <div id="sites-wrap"><p class="sub" id="scan-hint">正在看这台机器上有什么…</p></div>
   </div>
 </div>
 
@@ -42,21 +43,36 @@
 let scanData = { env: {}, sites: [], dbs: [] };
 
 async function scan() {
+  const hint = document.getElementById("scan-hint");
+  const btn = document.getElementById("rescan-btn");
+  if (hint) hint.textContent = "正在看这台机器上有什么…（站多的时候要等一会儿）";
+  if (btn) { btn.disabled = true; btn.textContent = "正在扫…"; }
   try {
     scanData = await Sanyi.api("/api/migrate/scan");
     renderEnv();
     renderItems();
-  } catch (e) { Sanyi.toast(e.message, "error"); }
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    const w = document.getElementById("sites-wrap");
+    if (w) w.innerHTML = `<p class="sub" style="color:#e74c3c">没扫成功：${Sanyi.esc(e.message)}</p>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "重新扫一遍"; }
+  }
 }
 
 function renderEnv() {
   const e = scanData.env || {};
   const box = document.getElementById("env-box");
   if (!e.note) { box.innerHTML = ""; return; }
-  // 只有"能直接干"的时候才是中性提示，其余都得让人看见
-  const bad = e.nginx_alive || (!e.nginx_ok && e.web_count > 0);
+  // 只有"能直接干"的时候才是中性提示，其余都得让人看见。
+  // 宝塔面板进程还在跑是最危险的一条（抢端口、抢配置），必须标红。
+  const bad = e.panel_alive || e.nginx_alive || (!e.nginx_ok && e.web_count > 0);
+  let extra = "";
+  if (e.warn) {
+    extra = `<div class="hint-box" style="border-left:4px solid #e67e22;margin-top:8px">${Sanyi.esc(e.warn)}</div>`;
+  }
   box.innerHTML = `<div class="hint-box" style="border-left:4px solid ${bad ? "#e74c3c" : "#16a085"};margin-bottom:16px">
-    <b>${bad ? "先别急着接管" : "看清楚了"}</b><br>${Sanyi.esc(e.note)}</div>`;
+    <b>${bad ? "先别急着接管" : "看清楚了"}</b><br>${Sanyi.esc(e.note)}</div>` + extra;
 }
 
 function renderItems() {
@@ -122,6 +138,9 @@ async function adopt() {
     danger: false, okText: "接管", cancelText: "再想想",
   });
   if (!ok) return;
+  const n = sites.length + dbs.length;
+  Sanyi.toast("正在接管 " + n + " 项，别关页面" + (n > 3 ? "（一次接太多会慢，建议分批）" : ""));
+  document.querySelectorAll("#sites-wrap button, #sites-wrap input").forEach((el) => { el.disabled = true; });
   try {
     const d = await Sanyi.api("/api/migrate/adopt", "POST", { sites, dbs });
     const steps = d.steps || [];
@@ -133,19 +152,22 @@ async function adopt() {
     }
     renderSteps(steps);
     scan();
-  } catch (e) { Sanyi.toast(e.message, "error"); }
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    document.querySelectorAll("#sites-wrap button, #sites-wrap input").forEach((el) => { el.disabled = false; });
+  }
 }
 
 function renderSteps(steps) {
-  const wrap = document.getElementById("sites-wrap");
+  const wrap = document.getElementById("result-wrap");
   const rows = steps.map((s) => `<tr>
     <td>${s.kind === "site" ? "网站" : "数据库"}</td>
     <td class="mono">${Sanyi.esc(s.name)}</td>
     <td>${s.ok ? '<span style="color:#16a085">成功</span>' : '<span style="color:#e74c3c">失败</span>'}</td>
     <td style="font-size:12px">${Sanyi.esc(s.msg)}</td></tr>`).join("");
-  wrap.insertAdjacentHTML("afterbegin", `<div class="card" style="margin-bottom:16px"><div class="card-body">
-    <div class="sub" style="margin-bottom:8px">刚才的结果</div>
-    <table class="table"><tbody>${rows}</tbody></table></div></div>`);
+  wrap.innerHTML = `<div class="hint-box" style="margin-bottom:16px">
+    <div class="sub" style="margin-bottom:8px">刚才这一步的结果</div>
+    <table class="table"><tbody>${rows}</tbody></table></div>`;
 }
 
 // ---------- 传包 ----------
@@ -180,10 +202,10 @@ function showPkg(p) {
       名字：<b class="mono">${esc(p.name || "（没认出来）")}</b>　大小：${esc(Sanyi.esc(p.files ? p.files + " 个文件" : ""))}<br>
       ${esc(p.note || "")}
     </div>
-    ${canDo && p.name ? `<div style="margin-top:12px">
-      <p class="sub">确认一下名字对不对，不对就改：</p>
-      <input class="input" id="pkg-name" value="${Sanyi.escAttr(p.name)}" style="max-width:320px">
-      <div style="margin-top:12px"><button class="btn btn-primary" onclick="doImport('${Sanyi.escAttr(p.token)}','${esc(p.kind)}')">开始导入</button></div>
+    ${canDo ? `<div style="margin-top:12px">
+      <p class="sub">${p.name ? "确认一下名字对不对，不对就改：" : "<b style="color:#e67e22">名字没认出来，自己填一个：</b>"}</p>
+      <input class="input" id="pkg-name" value="${Sanyi.escAttr(p.name || "")}" placeholder="${p.kind === "db" ? "库名，小写字母开头" : "网站名，一般就是域名"}" style="max-width:320px">
+      <div style="margin-top:12px"><button class="btn btn-primary" id="import-btn" onclick="doImport('${Sanyi.escAttr(p.token)}','${Sanyi.escAttr(p.kind)}')">开始导入</button></div>
     </div>` : `<p class="sub" style="margin-top:12px">${p.kind === "mixed" ? "这个包里网站和数据库都有。数据库请单独导出成 .sql 再传一次" : "这个包没法直接导，看上面的说明"}</p>`}`;
 }
 
@@ -191,12 +213,17 @@ async function doImport(token, kind) {
   const name = (document.getElementById("pkg-name") || {}).value || "";
   if (!name) { Sanyi.toast("名字不能空着", "error"); return; }
   Sanyi.toast("正在导入，别关页面");
+  const btn = document.getElementById("import-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "正在导入…"; }
   try {
     const d = await Sanyi.api("/api/migrate/import", "POST", { token, kind, name });
     Sanyi.toast(d.msg || "导入完成");
     document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box"><b>导完了</b><br>${Sanyi.esc(d.msg || "")}</div>`;
     scan();
-  } catch (e) { Sanyi.toast(e.message, "error"); }
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "开始导入"; }
+  }
 }
 
 scan();
