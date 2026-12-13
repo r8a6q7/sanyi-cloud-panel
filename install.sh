@@ -24,7 +24,7 @@ SANYI_URL="${SANYI_URL:-https://github.com/r8a6q7/sanyi-cloud-panel/releases/lat
 # 不让海外链路拖住整个安装过程。仓库还没建/没发版时，这里会静默失败，不影响原有流程。
 # 注意：Gitee 发版时源码包必须作为「附件」上传，文件名固定为
 #       sanyi-cloud-panel-source.zip；只打 tag 不传附件的话这里拿不到，会自动回落 GitHub。
-GITEE_OWNER="${SANYI_GITEE_OWNER:-sanyi-cloud}"
+GITEE_OWNER="${SANYI_GITEE_OWNER:-sanyijituan}"
 GITEE_REPO="${SANYI_GITEE_REPO:-sanyi-cloud-panel}"
 
 # ---------- 解析参数 ----------
