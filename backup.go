@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -209,6 +210,39 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 自选备份包里没有面板台账（只备份了网站和库，没法整份覆盖台账）。
+	// 这种包点"恢复"，正确做法是照清单把站和库重新建出来、登记进台账，
+	// 不是把文件往目录里一倒就说成功——那样文件在、面板不认，站还是打不开。
+	// 全量包有台账，走下面的整份恢复。
+	if _, err := os.Lstat(filepath.Join(staging, "store", "store.json")); err != nil {
+		if man, merr := readManifest(staging); merr == nil {
+			for _, it := range precheckImport(man, staging) {
+				if it.Level == "block" {
+					_ = os.RemoveAll(staging)
+					failJSON(w, it.Text, 1)
+					return
+				}
+			}
+			steps := runImportSteps(r, staging, man)
+			_ = os.RemoveAll(staging)
+			good, bad := 0, 0
+			for _, st := range steps {
+				if st.OK {
+					good++
+				} else {
+					bad++
+				}
+			}
+			db.logOp(sessionOf(r).Username, "恢复备份", fmt.Sprintf("%s 按清单补建：成功 %d 项，失败 %d 项", found.Filename, good, bad))
+			msg := fmt.Sprintf("恢复完成：成功 %d 项", good)
+			if bad > 0 {
+				msg = fmt.Sprintf("恢复完成：成功 %d 项，失败 %d 项，看下面每一条的原因", good, bad)
+			}
+			okJSON(w, map[string]any{"steps": steps}, msg)
+			return
+		}
+	}
+
 	// 恢复文件：临时区 files/ 整体并回站点根目录
 	srcFiles := filepath.Join(staging, "files")
 	if _, err := os.Lstat(srcFiles); err == nil {
@@ -294,6 +328,12 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		// 兜底：万一包里连一个管理员都没有，别的账号也登不进来了
 		db.save()
+		// 台账换回来了，站点的 nginx 配置不一定跟着回来。
+		// 缺的当场补上，用户恢复完刷新页面就能打开站，不用等下次重启。
+		if made, mfail := ensureSiteConfs(); made > 0 || mfail > 0 {
+			db.logOp(sessionOf(r).Username, "恢复后补配置",
+				fmt.Sprintf("补上 %d 份，失败 %d 份", made, mfail))
+		}
 	}
 
 	// 恢复数据库：staging/sql 里每个 .sql 按文件名匹配纳管库导回

@@ -243,6 +243,27 @@ func apiBackupImportRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	steps := runImportSteps(r, xdir, man)
+	_ = os.RemoveAll(dir)
+	good, bad := 0, 0
+	for _, s := range steps {
+		if s.OK {
+			good++
+		} else {
+			bad++
+		}
+	}
+	db.logOp(sessionOf(r).Username, "导入备份包", fmt.Sprintf("成功 %d 项，失败 %d 项", good, bad))
+	msg := fmt.Sprintf("导入完成：成功 %d 项", good)
+	if bad > 0 {
+		msg = fmt.Sprintf("导入完成：成功 %d 项，失败 %d 项，看下面每一条的原因", good, bad)
+	}
+	okJSON(w, map[string]any{"steps": steps}, msg)
+}
+
+// runImportSteps 按清单一项一项建。导入和"恢复自选备份"共用这一套：
+// 自选包里没有台账，只能照清单补，不能假装恢复成功。
+func runImportSteps(r *http.Request, xdir string, man *backupManifest) []importStep {
 	steps := []importStep{}
 	// 站点名 -> 新建出来的 Site，供库归属用
 	newSites := map[string]Site{}
@@ -264,22 +285,7 @@ func apiBackupImportRun(w http.ResponseWriter, r *http.Request) {
 		ok, msg := importOneCron(j)
 		steps = append(steps, importStep{"cron", j.Name, ok, msg})
 	}
-
-	_ = os.RemoveAll(dir)
-	good, bad := 0, 0
-	for _, s := range steps {
-		if s.OK {
-			good++
-		} else {
-			bad++
-		}
-	}
-	db.logOp(sessionOf(r).Username, "导入备份包", fmt.Sprintf("成功 %d 项，失败 %d 项", good, bad))
-	msg := fmt.Sprintf("导入完成：成功 %d 项", good)
-	if bad > 0 {
-		msg = fmt.Sprintf("导入完成：成功 %d 项，失败 %d 项，看下面每一条的原因", good, bad)
-	}
-	okJSON(w, map[string]any{"steps": steps}, msg)
+	return steps
 }
 
 // importOneSite 建目录 → 写配置 → 发布 → 文件覆盖 → 台账。

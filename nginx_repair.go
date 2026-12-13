@@ -77,10 +77,77 @@ func repairSiteConfs() (fixed int, failed int) {
 
 // repairSiteConfsOnBoot 在开始接请求之前跑，避免和"改站"撞车。
 func repairSiteConfsOnBoot() {
+	made, mfail := ensureSiteConfs()
+	if made > 0 || mfail > 0 {
+		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)
+		db.logOp("系统", "补建站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（台账里有、配置不在）", made, mfail))
+	}
 	fixed, failed := repairSiteConfs()
 	if fixed == 0 && failed == 0 {
 		return
 	}
 	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段）", fixed, failed)
 	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段）", fixed, failed))
+}
+
+// ensureSiteConfs 台账里有站、配置却不在了的，补一份。
+// 恢复备份会把台账整份换掉，配置没跟着回来的时候，站就"在面板里、打不开"。
+func ensureSiteConfs() (fixed int, failed int) {
+	if DemoMode {
+		return 0, 0
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+
+	for _, s := range sites {
+		if s.Name == "" || !safeToken(s.Name) {
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		if _, err := os.Stat(local); err == nil {
+			// 本地有配置，系统里没有，就照本地的补发一份。
+			if _, err := os.Stat(systemNginxConf(s.Name)); err == nil {
+				continue
+			}
+			if s.Status == 1 {
+				if err := publishNginx(s.Name, local); err != nil {
+					failed++
+					continue
+				}
+			}
+			fixed++
+			continue
+		}
+		domain := s.Domain
+		if domain == "" {
+			domain = s.Name
+		}
+		port := s.Port
+		if port == 0 {
+			port = 80
+		}
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
+		if err != nil {
+			failed++
+			continue
+		}
+		if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+			failed++
+			continue
+		}
+		if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+			failed++
+			continue
+		}
+		if s.Status == 1 {
+			if err := publishNginx(s.Name, local); err != nil {
+				_ = os.Remove(local)
+				failed++
+				continue
+			}
+		}
+		fixed++
+	}
+	return fixed, failed
 }
