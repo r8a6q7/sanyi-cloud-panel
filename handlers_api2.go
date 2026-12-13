@@ -403,7 +403,16 @@ var fileCopy = io.Copy
 
 // ---------- 计划任务 ----------
 func apiCronList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, db.Crons, "ok")
+	// 复制一份再回填：系统 cron 真跑完写的那个时间戳比台账里的更可信，
+	// 台账只在手动「立即执行」时才更新。
+	list := make([]CronJob, len(db.Crons))
+	copy(list, db.Crons)
+	for i := range list {
+		if t := cronLastRun(list[i].ID); t != "" && t > list[i].LastRun {
+			list[i].LastRun = t
+		}
+	}
+	okJSON(w, list, "ok")
 }
 
 func apiCronAdd(w http.ResponseWriter, r *http.Request) {
