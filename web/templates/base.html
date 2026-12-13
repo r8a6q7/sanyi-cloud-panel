@@ -131,6 +131,19 @@
       </div>
     </header>
     <div class="content">
+      {{if .AlertsTop}}
+      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:{{if .AlertsError}}#fdecea{{else}}#fff4e5{{end}};border:1px solid {{if .AlertsError}}#f0a8a1{{else}}#ffcc80{{end}};color:{{if .AlertsError}}#8b1f16{{else}}#8a5300{{end}};font-size:13px;line-height:1.6">
+        <b>{{if .AlertsError}}有事情要马上处理：{{else}}有几件事要提醒你：{{end}}</b>
+        <ul style="margin:8px 0 0;padding-left:18px">
+          {{range .AlertsTop}}
+          <li style="margin-bottom:6px">
+            <b>{{.Title}}</b>{{if .Action}}<br><span style="opacity:.85">怎么办：{{.Action}}</span>{{end}}{{if .Page}} <a href="{{.Page}}" style="color:inherit;text-decoration:underline">去处理</a>{{end}}
+          </li>
+          {{end}}
+        </ul>
+        {{if .AlertsMore}}<div style="margin-top:4px;opacity:.85">还有 {{.AlertsMore}} 条，<a href="/settings" style="color:inherit;text-decoration:underline">到设置页看全部</a></div>{{end}}
+      </div>
+      {{end}}
       {{if .DefaultPassInUse}}
       <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff4e5;border:1px solid #ffcc80;color:#8a5300;font-size:13px;line-height:1.6">
         <b>安全提醒：</b>当前还在用出厂密码，面板放到公网上谁都能试着登。请马上

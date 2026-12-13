@@ -94,6 +94,12 @@ type PageData struct {
 	WebStale      bool
 	WebStaleVer   string
 	WebStaleFound string
+	// 告警：后台扫出来的"哪里不对劲"，取缓存不现场算。
+	// 只给管理员，站点管理员看见别人的站点名没意义。
+	Alerts      []Alert
+	AlertsTop   []Alert
+	AlertsMore  int
+	AlertsError bool
 }
 
 var (
@@ -224,6 +230,22 @@ func renderPage(w http.ResponseWriter, page string, data PageData) {
 	}
 	if data.PanelVersion == "" {
 		data.PanelVersion = PanelVersion
+	}
+	if data.IsAdmin {
+		items, _ := currentAlerts()
+		data.Alerts = items
+		if len(items) > 3 {
+			data.AlertsTop = items[:3]
+			data.AlertsMore = len(items) - 3
+		} else {
+			data.AlertsTop = items
+		}
+		for _, it := range items {
+			if it.Level == stError {
+				data.AlertsError = true
+				break
+			}
+		}
 	}
 	if stale, found := webAssetsStale(); stale {
 		data.WebStale = true
@@ -375,6 +397,12 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 手动触发告警扫描要逐个站点去连（站点多的时候十几秒），而且它自己
+		// 读台账时会拿读锁——在写锁里面再拿读锁会当场锁死。必须整段豁免。
+		if r.Method == http.MethodPost && r.URL.Path == "/api/alerts/scan" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
 		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
 		if r.URL.Path == "/logout" {
@@ -452,6 +480,11 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/update/status", apiAuth(adminOnly(apiUpdateStatus)))
 	mux.HandleFunc("POST /api/update/apply", apiAuth(adminOnly(apiUpdateApply)))
 	mux.HandleFunc("GET /api/selfcheck", apiAuth(adminOnly(apiSelfCheck)))
+	// 告警：哪里不对劲、出事了怎么通知你
+	mux.HandleFunc("GET /api/alerts", apiAuth(adminOnly(apiAlerts)))
+	mux.HandleFunc("POST /api/alerts/settings", apiAuth(adminOnly(apiAlertsSave)))
+	mux.HandleFunc("POST /api/alerts/test", apiAuth(adminOnly(apiAlertsTest)))
+	mux.HandleFunc("POST /api/alerts/scan", apiAuth(adminOnly(apiAlertsScan)))
 	mux.HandleFunc("GET /api/system/overview", apiAuth(anyRole(apiSystemOverview)))
 	mux.HandleFunc("GET /api/system/monitor", apiAuth(anyRole(apiSystemMonitor)))
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))

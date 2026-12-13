@@ -125,6 +125,9 @@ func main() {
 	// 这一步必须在开始监听之后，否则验的是"监听之前的面板"，必然不通。
 	startPanelHTTPSVerify()
 
+	// 告警在后台自己转：五分钟看一次，出事才叫人，没事不吵。
+	startAlertLoop()
+
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("服务启动失败: %v", err)
 	}

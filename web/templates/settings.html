@@ -44,6 +44,72 @@
     </div>
 
     <div class="card">
+      <div class="card-head">
+        <h3>告警：出事第一个告诉你</h3>
+        <span class="sub" id="alert-badge">--</span>
+      </div>
+      <div class="card-body">
+        <div id="alert-list" class="hint-box" style="display:none;margin-bottom:12px"></div>
+
+        <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
+        <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
+          每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期了、网站是不是打不开、数据库还活着没。<br>
+          有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
+        </p>
+
+        <div class="field">
+          <label class="check-line"><input type="checkbox" id="alert-enabled" checked> 开着（关掉就只显示、不主动通知）</label>
+        </div>
+        <div class="field"><label>磁盘用到多少就提醒（%）</label><input id="alert-disk" type="number" min="50" max="99" value="85"></div>
+        <div class="field"><label>证书到期前几天提醒</label><input id="alert-days" type="number" min="1" max="90" value="30"></div>
+
+        <div class="settings-group" style="margin-top:14px">
+          <h3>推到群里（可选）</h3>
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+            在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
+          </p>
+          <div class="field"><label>机器人网址</label><input id="alert-hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
+            <span class="sub" id="alert-hook-state"></span>
+          </div>
+        </div>
+
+        <div class="settings-group" style="margin-top:14px">
+          <h3>发到邮箱（可选）</h3>
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+            国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
+          </p>
+          <div class="field"><label>邮件服务器</label><input id="alert-mail-server" placeholder="smtp.qq.com"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field"><label>端口</label><input id="alert-mail-port" placeholder="465"></div>
+            <div class="field"><label>加密方式</label>
+              <select id="alert-mail-mode">
+                <option value="">按端口自动判断</option>
+                <option value="ssl">SSL（465）</option>
+                <option value="starttls">STARTTLS（587）</option>
+                <option value="plain">不加密（不建议）</option>
+              </select></div>
+          </div>
+          <div class="field"><label>账号</label><input id="alert-mail-user" placeholder="你@qq.com"></div>
+          <div class="field"><label>密码 / 授权码</label><input id="alert-mail-pass" type="password" placeholder="填过就不用再填"></div>
+          <div class="field" style="margin-top:-4px"><label class="check-line" style="font-size:12px"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
+          <div class="field"><label>发给谁</label><input id="alert-mail-to" placeholder="你@qq.com"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
+            <span class="sub" id="alert-mail-state"></span>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+          <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
+          <button class="btn" onclick="scanAlerts()" id="alert-scan">现在查一遍</button>
+        </div>
+        <div id="alert-msg" class="hint-box" style="display:none;margin-top:12px"></div>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><h3>面板叫啥名</h3></div>
       <div class="card-body">
         <div class="settings-group">
@@ -283,6 +349,7 @@ async function loadSettings() {
     loadGuard();
     loadTokens();
     loadUpdateStatus();
+    loadAlertSettings();
   }
 }
 
@@ -877,6 +944,140 @@ async function loadLogs(type) {
     tbody.innerHTML = rows.map((r) =>
       `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.result)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.ip)} · ${Sanyi.esc(r.msg)}</td></tr>`
     ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
+  }
+}
+
+// ---------- 告警 ----------
+let alertItems = [];
+
+async function loadAlertSettings() {
+  if (!IS_ADMIN) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/alerts");
+  } catch (e) {
+    return; // 读不到不影响别的设置
+  }
+  const on = document.getElementById("alert-enabled");
+  if (on) on.checked = !!d.enabled;
+  const dk = document.getElementById("alert-disk");
+  if (dk) dk.value = d.disk_percent || 85;
+  const dy = document.getElementById("alert-days");
+  if (dy) dy.value = d.cert_days || 30;
+  const hook = document.getElementById("alert-hook");
+  if (hook) hook.value = d.webhook || "";
+  document.getElementById("alert-hook-state").textContent = d.webhook_on ? "已填好" : "还没填";
+  document.getElementById("alert-mail-server").value = d.mail_server || "";
+  document.getElementById("alert-mail-port").value = d.mail_port || "";
+  document.getElementById("alert-mail-mode").value = d.mail_mode || "";
+  document.getElementById("alert-mail-user").value = d.mail_user || "";
+  document.getElementById("alert-mail-to").value = d.mail_to || "";
+  document.getElementById("alert-mail-pass").value = "";
+  document.getElementById("alert-mail-pass").placeholder = d.mail_pass_set ? "已经存了，不改就空着" : "填授权码";
+  document.getElementById("alert-mail-state").textContent =
+    d.mail_on ? ("配好了，会发到 " + d.mail_to) : "还没配全";
+
+  const at = document.getElementById("alert-at");
+  at.textContent = d.checked_at ? ("上次查：" + d.checked_at) : "还没查过";
+  const badge = document.getElementById("alert-badge");
+  renderAlertList(d.items || []);
+  if (!d.items || d.items.length === 0) {
+    badge.textContent = "一切正常";
+  } else {
+    const errs = d.items.filter(x => x.level === "error").length;
+    badge.textContent = errs > 0 ? (errs + " 件要马上处理") : (d.items.length + " 件要留意");
+  }
+  // 后台还没扫过第一轮，页面上先帮着扫一次，别让人对着空的等
+  if (!d.checked_at) scanAlerts(true);
+}
+
+function renderAlertList(items) {
+  alertItems = items;
+  const box = document.getElementById("alert-list");
+  if (!box) return;
+  if (!items.length) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  box.style.display = "";
+  box.innerHTML = items.map((a) => {
+    const red = a.level === "error";
+    return `<div style="margin-bottom:8px;padding:8px 10px;border-radius:6px;border-left:3px solid ${red ? "#e74c3c" : "#f0a020"};background:${red ? "#e74c3c0d" : "#f0a0200d"}">
+      <b>${Sanyi.esc(a.title)}</b>
+      <div style="font-size:12.5px;line-height:1.6;margin-top:2px">${Sanyi.esc(a.detail || "")}</div>
+      ${a.action ? `<div style="font-size:12.5px;line-height:1.6;color:var(--text-2)">怎么办：${Sanyi.esc(a.action)}</div>` : ""}
+      ${a.since ? `<div style="font-size:12px;color:var(--text-2);margin-top:2px">从 ${Sanyi.esc(a.since)} 起</div>` : ""}
+      ${a.page ? `<a href="${a.page}" style="font-size:12.5px">去处理 →</a>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function alertMsg(text, bad) {
+  const box = document.getElementById("alert-msg");
+  if (!box) return;
+  box.style.display = "";
+  box.style.borderColor = bad ? "#e74c3c55" : "";
+  box.style.background = bad ? "#e74c3c10" : "";
+  box.textContent = text;
+  if (!bad) setTimeout(() => { box.style.display = "none"; }, 4000);
+}
+
+async function saveAlertSettings() {
+  const body = {
+    enabled: document.getElementById("alert-enabled").checked,
+    disk_percent: document.getElementById("alert-disk").value,
+    cert_days: document.getElementById("alert-days").value,
+    webhook: document.getElementById("alert-hook").value.trim(),
+    mail_server: document.getElementById("alert-mail-server").value.trim(),
+    mail_port: document.getElementById("alert-mail-port").value.trim(),
+    mail_mode: document.getElementById("alert-mail-mode").value,
+    mail_user: document.getElementById("alert-mail-user").value.trim(),
+    mail_to: document.getElementById("alert-mail-to").value.trim(),
+    mail_pass: document.getElementById("alert-mail-pass").value,
+    mail_pass_clear: document.getElementById("alert-mail-pass-clear").checked,
+  };
+  try {
+    await Sanyi.api("/api/alerts/settings", "POST", body);
+    alertMsg("告警设置已保存", false);
+    document.getElementById("alert-mail-pass").value = "";
+    loadAlertSettings();
+  } catch (e) {
+    alertMsg(e.message || "没存上", true);
+  }
+}
+
+async function testAlert(channel) {
+  const label = channel === "mail" ? "邮件" : "群消息";
+  alertMsg("正在发" + label + "…", false);
+  try {
+    await Sanyi.api("/api/alerts/test", "POST", { channel });
+    alertMsg("测试" + label + "发出去了，去看看收到没（邮件可能在垃圾箱）", false);
+  } catch (e) {
+    alertMsg("没发出去：" + (e.message || "原因不明"), true);
+  }
+}
+
+async function scanAlerts(quiet) {
+  const btn = document.getElementById("alert-scan");
+  if (btn) { btn.disabled = true; btn.textContent = "正在查…"; }
+  try {
+    const d = await Sanyi.api("/api/alerts/scan", "POST", {});
+    renderAlertList(d.items || []);
+    document.getElementById("alert-at").textContent = d.checked_at ? ("上次查：" + d.checked_at) : "刚查过";
+    const badge = document.getElementById("alert-badge");
+    const items = d.items || [];
+    if (!items.length) {
+      badge.textContent = "一切正常";
+    } else {
+      const errs = items.filter(x => x.level === "error").length;
+      badge.textContent = errs > 0 ? (errs + " 件要马上处理") : (items.length + " 件要留意");
+    }
+    if (!quiet) alertMsg(items.length ? ("查完了，" + items.length + " 件要留意") : "查完了，啥问题都没有", false);
+  } catch (e) {
+    if (!quiet) alertMsg("没查成：" + (e.message || "原因不明"), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "现在查一遍"; }
   }
 }
 
