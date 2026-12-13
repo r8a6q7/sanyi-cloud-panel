@@ -154,7 +154,7 @@ func panelHTTPSProbe(domain string, tries int) error {
 		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			// 自签证书必然不被信任，这里验的是链路通不通，不是证书信不信得过
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- 只用来判断自签证书的服务通不通，不用于传输敏感数据，不做证书链校验是有意为之
 			DisableKeepAlives: true,
 		},
 	}

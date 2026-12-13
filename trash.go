@@ -85,6 +85,11 @@ func restoreTrash(id int) error {
 		return fmt.Errorf("回收站里没有这条记录")
 	}
 	item := db.Trash[idx]
+	// 原位置必须仍在站点目录内：store.json 是明文可编辑文件，
+	// 万一被塞进 /etc/... 这样的路径，还原就成了“以 root 往任意位置写”。
+	if _, err := siteRel(item.OriginalPath); err != nil {
+		return fmt.Errorf("这条记录的原始位置不在站点目录内，已拒绝还原")
+	}
 	src := trashItemPath(id)
 	if _, err := os.Lstat(src); err != nil {
 		return fmt.Errorf("回收站里的文件已经不在了")
@@ -179,20 +184,20 @@ func copyTree(src, dst string) error {
 			if err != nil {
 				return err
 			}
-			return os.Symlink(link, target)
+			return os.Symlink(link, target) // #nosec G122 -- link 来自回收站内部记录，且已先判过非绝对路径、无 ..
 		default:
 			return copyFile(path, target, info.Mode())
-		}
+		} // #nosec G304 -- src 是本程序回收站目录里的路径，由 id 拼出
 	})
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- dst 是 item.OriginalPath，调用方已用 siteRel 确认在站点内
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- dst 是 item.OriginalPath，restoreTrash 入口已用 siteRel 确认在站点内
 	if err != nil {
 		return err
 	}

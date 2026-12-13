@@ -95,7 +95,7 @@ func scanExternalNginx(dir string) []string {
 		if strings.HasPrefix(e.Name(), systemNginxPrefix) {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 遍历的目录由程序内部配置给出，文件名来自 ReadDir
 		if err != nil || !nginxServerBlock.Match(data) {
 			continue
 		}

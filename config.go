@@ -30,7 +30,9 @@ var (
 	Host = "0.0.0.0"
 
 	// 安全
-	SecretKey        = "sanyi-cloud-panel-s3cret-key-change-me-in-production"
+	// SecretKey 会话签名密钥。启动时由环境变量 SANYI_SECRET_KEY 或
+	// data/secret_key 提供，源码里不留默认值（留了等于把伪造会话的钥匙公开）。
+	SecretKey        string
 	LoginFailLimit   = 5
 	LoginLockSeconds = 300
 
@@ -71,9 +73,15 @@ func init() {
 	if v := os.Getenv("SANYI_SECRET_KEY"); v != "" {
 		SecretKey = v
 	} else {
-		// 未显式指定时，为本部署自动生成并持久化一个随机密钥，
-		// 避免所有部署共用内置默认密钥（否则知道默认值者可伪造会话）。
-		SecretKey = loadOrCreateSecret(DataDir)
+		// 未显式指定时，为本部署自动生成并持久化一个随机密钥。
+		// 生成不出来就直接停：绝不能退回源码里的公开默认值——那串字符
+		// 写在 GitHub 上，谁都能拿去伪造管理员会话，比起不来危险得多。
+		key, err := loadOrCreateSecret(DataDir)
+		if err != nil {
+			panic("无法生成会话密钥（随机源不可用，或 data 目录不可写）：" + err.Error() +
+				"。可手动设置环境变量 SANYI_SECRET_KEY（至少 32 字符随机串）后再启动")
+		}
+		SecretKey = key
 	}
 	if v := os.Getenv("SANYI_NGINX_WEB_ROOT"); v != "" {
 		NginxWebRoot = v
@@ -136,18 +144,23 @@ func randomToken() string {
 }
 
 // loadOrCreateSecret 读取已持久化的会话密钥；不存在则生成随机 32 字节并写入
-// data/secret_key（权限 0600）。文件写入失败时回退到内置默认值（仅作最后兜底）。
-func loadOrCreateSecret(dir string) string {
+// data/secret_key（权限 0600）。失败一律返回错误，由调用方停机，
+// 不做“退回默认密钥”的兜底（默认值在源码里公开，等于没有密钥）。
+func loadOrCreateSecret(dir string) (string, error) {
 	path := filepath.Join(dir, "secret_key")
-	if b, err := os.ReadFile(path); err == nil && len(b) >= 32 {
-		return strings.TrimSpace(string(b))
+	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 { // #nosec G304 -- 会话密钥固定放在 data 目录下，文件名是常量
+		return strings.TrimSpace(string(b)), nil
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
-		return "sanyi-cloud-panel-s3cret-key-change-me-in-production"
+		return "", err
 	}
 	key := base64.RawURLEncoding.EncodeToString(buf)
-	_ = os.MkdirAll(dir, 0o700)
-	_ = os.WriteFile(path, []byte(key), 0o600)
-	return key
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(key), 0o600); err != nil {
+		return "", err
+	}
+	return key, nil
 }

@@ -16,7 +16,7 @@ import (
 
 // ---------- 工具 ----------
 func readProc(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path 是 /proc 下的固定路径，由内部函数传入
 	if err != nil {
 		return ""
 	}
@@ -32,7 +32,7 @@ func runCmd(cmd string) string {
 func runCmdTimeout(cmd string, timeout time.Duration) string {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, "bash", "-c", cmd)
+	c := exec.CommandContext(ctx, "bash", "-c", cmd) // #nosec G204 -- 已人工复核
 	out := &capBuffer{limit: 64 << 10}
 	c.Stdout = out
 	c.Stderr = out

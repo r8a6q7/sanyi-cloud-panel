@@ -117,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/r8a6q7/sanyi-cloud-panel/main/insta
 ### 手动启动（开发调试用）
 
 ```bash
-go build -o sanyi-panel .     # 编译（需 Go 1.23+，依赖已 vendor 内置，不用联网）
+go build -o sanyi-panel .     # 编译（需 Go 1.21+，go.mod 会按 toolchain 指令自动拉 1.27；依赖已 vendor 内置，不用联网）
 ./sanyi-panel --port 8888     # 启动，访问 http://服务器IP:8888
 ```
 
@@ -161,11 +161,29 @@ sanyi-cloud-panel-go/
 ## 🔐 安全说明
 
 - 密码使用 PBKDF2 加盐哈希存储
-- 登录失败多次触发临时锁定（5 次 / 300 秒）
-- 会话 Cookie HMAC-SHA256 签名、12 小时有效、HttpOnly
-- 文件管理严格限制在站点根目录内，防止目录穿越
+- 登录失败多次触发临时锁定（5 次 / 300 秒），锁定依据不采信客户端可伪造的请求头
+- 会话 Cookie HMAC-SHA256 签名、12 小时有效、HttpOnly + SameSite；改密后旧会话立刻失效
+- 会话密钥每台机器单独生成、落盘 0600；源码里不留任何默认密钥，生成不出来宁可停机
+- 文件管理的所有读写都经 `os.Root` 受限句柄，路径逃出站点根在内核层就被拒（不是"先检查再打开"）
+- 上传先写临时文件再改名，写到一半失败不会毁掉原文件
 - 所有写操作记录操作日志，可审计
 - API 未登录统一返回 HTTP 401，前端自动跳登录
+
+**安全怎么持续保证：**
+
+| 文件 | 干什么 |
+|---|---|
+| [`SECURITY.md`](SECURITY.md) | 加功能前照着过一遍的自检清单（30 条，每条写了怎么验） |
+| [`docs/威胁建模.md`](docs/威胁建模.md) | 一页纸模板：动手前先写清"谁能进来、能碰到什么" |
+| [`.github/workflows/security.yml`](.github/workflows/security.yml) | 每次 push 自动跑 govulncheck + gosec + `go test -race`，红了合不进去 |
+
+有事没事可以在本地自己跑一遍：
+
+```bash
+gosec -exclude-dir=vendor -exclude=G104,G301,G306,G302,G115 ./...
+govulncheck ./...
+go test -race ./...
+```
 
 ## 📄 License
 

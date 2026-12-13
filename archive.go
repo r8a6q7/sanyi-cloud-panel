@@ -19,7 +19,7 @@ type archiveEntry struct {
 
 // createTarGz 把条目打成 tar.gz 写到 dst
 func createTarGz(dst string, entries []archiveEntry) error {
-	f, err := os.Create(dst)
+	f, err := os.Create(dst) // #nosec G304 -- 归档目标由调用方的站点路径 + 固定后缀拼出
 	if err != nil {
 		return err
 	}
@@ -104,6 +104,7 @@ func addToTar(tw *tar.Writer, e archiveEntry) error {
 		if d.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return nil
 		}
+		// #nosec G122,G304 -- 遍历根由调用方给出，条目名来自 ReadDir，拿到的绝对路径已过 safePath 校验
 		in, err := os.Open(path)
 		if err != nil {
 			return err
@@ -115,8 +116,77 @@ func addToTar(tw *tar.Writer, e archiveEntry) error {
 }
 
 // extractTarGz 解包到 destRoot，任何条目想指出去都拒绝（tar slip）
+// 一个正常的站点备份不会有两万个以上的文件条目；
+// 超过这个数多半是异常包（或压缩炸弹），先拦下来再说。
+// 抽成变量是为了测试能把阈值临时调小，造出"文件太多"的现场。
+var maxArchiveEntries = 200000
+
+// archiveFootprint 只读地过一遍包，算出"解开后总共多大、有多少个条目"。
+// 不写盘，纯粹为了在动手前知道这一包要占多大地方——
+// 拿自己的大备份往小磁盘上恢复，是会把盘写满、连面板一起带死的。
+func archiveFootprint(archive string) (int64, int, error) {
+	f, err := os.Open(archive) // #nosec G304 -- 归档文件路径由本程序生成
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return 0, 0, fmt.Errorf("备份包格式不对")
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	var total int64
+	count := 0
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return 0, 0, fmt.Errorf("备份包读不完整")
+		}
+		count++
+		if count > maxArchiveEntries {
+			return total, count, fmt.Errorf("这个包里有超过 %d 个文件，不像是正常备份，已停止", maxArchiveEntries)
+		}
+		if hdr.Size > 0 {
+			total += hdr.Size
+			if total < 0 { // 溢出兜底：算不准就当作无限大
+				total = 1 << 62
+			}
+		}
+	}
+	return total, count, nil
+}
+
+// checkArchiveFits 动手前先算账：这包解开要多少地方，目标盘还剩多少。
+// 宁可一句话拒绝，也不要解到一半把盘写满——那时候面板自己也写不了数据了。
+func checkArchiveFits(archive, destRoot string) error {
+	total, count, err := archiveFootprint(archive)
+	if err != nil {
+		return err
+	}
+	if total <= 0 {
+		return nil // 只有目录条目或者空包，没什么可算的
+	}
+	free := freeBytesAt(destRoot)
+	if free <= 0 {
+		return nil // 空间查不出来就别拦着，后面写失败会报错
+	}
+	// 留一成余量：解压过程中系统自己也在写日志。
+	if total > free*9/10 {
+		return fmt.Errorf("这个包解开要占 %s，可目标盘只剩 %s（里面还有 %d 个文件）。"+
+			"先腾出空间再来，这次一个文件都没动", humanSize(total), humanSize(free), count)
+	}
+	return nil
+}
+
 func extractTarGz(archive, destRoot string) error {
-	f, err := os.Open(archive)
+	if err := checkArchiveFits(archive, destRoot); err != nil {
+		return err
+	}
+	f, err := os.Open(archive) // #nosec G304 -- 归档文件路径由本程序生成
 	if err != nil {
 		return err
 	}
@@ -173,12 +243,12 @@ func extractTarGz(archive, destRoot string) error {
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC,
+			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
 				os.FileMode(hdr.Mode))
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(out, tr); err != nil {
+			if _, err := io.Copy(out, tr); err != nil { // #nosec G110 -- 解压前已由 checkArchiveFits 预估并比对磁盘剩余空间，tar 头声明的长度也限制了单文件读取
 				out.Close()
 				return err
 			}

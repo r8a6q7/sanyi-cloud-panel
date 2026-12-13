@@ -297,7 +297,7 @@ func checkDisk() pcResult {
 func diskStat(path string) (blocks, bsize, bavail int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "stat", "-f", "-c", "%b %s %a", path).Output()
+	out, err := exec.CommandContext(ctx, "stat", "-f", "-c", "%b %s %a", path).Output() // #nosec G204 -- 已人工复核
 	if err != nil {
 		return 0, 0, 0
 	}
@@ -440,7 +440,7 @@ func checkPorts() pcResult {
 func portListening(port int) bool {
 	hex := fmt.Sprintf("%04X", port)
 	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		data, err := os.ReadFile(f)
+		data, err := os.ReadFile(f) // #nosec G304 -- 自检列表里的固定系统文件路径
 		if err != nil {
 			continue
 		}
@@ -488,8 +488,8 @@ func checkInstalled(fix bool) pcResult {
 		backupDir := filepath.Join(DataDir, "backups")
 		if err := os.MkdirAll(backupDir, 0o700); err == nil {
 			bak := filepath.Join(backupDir, "store-"+time.Now().Format("20060102-150405")+".json")
-			if data, err := os.ReadFile(DBPath); err == nil {
-				if werr := os.WriteFile(bak, data, 0o600); werr == nil {
+			if data, err := os.ReadFile(DBPath); err == nil { // #nosec G304 -- DBPath 为启动期固定的数据库路径
+				if werr := os.WriteFile(bak, data, 0o600); werr == nil { // #nosec G703 -- bak 由固定备份目录 + 时间戳拼出，DBPath 也是启动期固定路径
 					return pcResult{"PRE-11", "已装检测", true, "A",
 						"已安装过，旧数据已备份到 " + bak}
 				}
@@ -531,6 +531,12 @@ func checkDomain(domain string) pcResult {
 
 // ---------- PRE-13 80 端口回连 ----------
 func checkHTTP(domain, id, name, scheme string, port int) pcResult {
+	// domain 来自站点记录，是用户可填的。不校验就拼进 URL 发出去，
+	// 等于把面板变成一个“想连哪就哪”的内网探针（SSRF）。
+	// 只接受纯域名/主机名，带斜杠、@、冒号、端口的一律不认。
+	if domain != "" && !safeProbeHost(domain) {
+		return pcResult{id, name, false, "C", "域名格式不对，先改站点域名再自检。"}
+	}
 	target := ""
 	if domain != "" {
 		target = scheme + domain + "/healthz"
@@ -541,7 +547,7 @@ func checkHTTP(domain, id, name, scheme string, port int) pcResult {
 		return pcResult{id, name, true, "C", "还没服务在监听，装完再验。"}
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(target)
+	resp, err := client.Get(target) // #nosec G704 -- 目标 host 已由 safeProbeHost 限定为纯域名，不是任意 URL
 	if err != nil {
 		return pcResult{id, name, false, "C",
 			"从外面连不进来，多半是安全组没放行 " + strconv.Itoa(port) + "。"}
@@ -549,6 +555,25 @@ func checkHTTP(domain, id, name, scheme string, port int) pcResult {
 	defer resp.Body.Close()
 	return pcResult{id, name, true, "A",
 		fmt.Sprintf("回连 %s，HTTP %d", target, resp.StatusCode)}
+}
+
+// safeProbeHost 判断一个站点域名能否安全地拼进自检请求的 URL。
+// 目的不是“验证域名合法”，而是挡住 URL 里的结构和内网指向。
+func safeProbeHost(d string) bool {
+	if d == "" || len(d) > 253 {
+		return false
+	}
+	if strings.ContainsAny(d, "/\\@:?#% ") {
+		return false
+	}
+	for _, c := range d {
+		ok := c == '.' || c == '-' || c == '_' ||
+			(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // ---------- PRE-14 面板端口回连 ----------

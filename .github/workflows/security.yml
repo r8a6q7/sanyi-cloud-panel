@@ -1,0 +1,52 @@
+name: security
+
+# 三道闸门：依赖漏洞、静态扫描、竞态测试。
+# 任何一道红了，PR 就合不进去——这是“约束”，不是“提醒”。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 每周一 02:00 UTC 跑一次：代码没动，但依赖会变旧
+    - cron: "0 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: 编译与单元测试（含 -race）
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: 依赖漏洞（govulncheck）
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+      - name: 静态安全扫描（gosec）
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          gosec -exclude-dir=vendor \
+            -exclude=G104,G301,G306,G302,G115 \
+            -severity=low -confidence=medium \
+            -fmt=text ./...
+
+# 关于被排除的几条规则（不是“看不见”，是有意不管，理由写在 SECURITY.md）：
+#   G104 未检查的错误      —— 多是 Close()，逐条判过，噪音大于价值
+#   G301/G306/G302 权限    —— 网站目录必须 0755、页面文件必须 0644，nginx 才读得到
+#   G115 整数溢出          —— 全是 os.FileMode(hdr.Mode) 这类转换，来源是文件头
+#
+# 以后新增代码时，如果 gosec 报了上面这几类之外的任何一条，说明有新东西进来了，
+# 必须当场判掉：要么改代码，要么加 #nosec 并写清为什么安全。不许直接往 exclude 里加。

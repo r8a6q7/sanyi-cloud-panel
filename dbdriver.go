@@ -47,7 +47,7 @@ func dbMode() string {
 		return dbModeCLI
 	default:
 		dbModeWarnOnce.Do(func() {
-			log.Printf("[db] %s=%q 不认识，按 cli 处理（可选值：cli / driver）", dbModeEnv, raw)
+			log.Printf("[db] %s=%q 不认识，按 cli 处理（可选值：cli / driver）", dbModeEnv, raw) // #nosec G706 -- raw 已用 %q 转义，换行之类不会污染日志格式
 		})
 		return dbModeCLI
 	}
@@ -81,7 +81,7 @@ func dbFindSocket() string {
 
 // socketFromIni 从 ini 里抠 socket= 那一行。只认第一个，够用。
 func socketFromIni(path string) string {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- 数据库配置文件路径由程序内部按驱动名拼出
 	if err != nil {
 		return ""
 	}

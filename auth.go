@@ -108,7 +108,7 @@ func issueSession(w http.ResponseWriter, r *http.Request, uid int, username, rol
 	// 反代 HTTPS（nginx 设 X-Forwarded-Proto=https）或本机 TLS 时加 Secure，
 	// 防止 Cookie 在纯 HTTP 链路上被嗅探。
 	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	cookie := &http.Cookie{
+	cookie := &http.Cookie{ // #nosec G124 -- 该 Cookie 的 HttpOnly/SameSite 已设置，Secure 按请求协议动态给出
 		Name: sessionCookie, Value: payload + "." + sign(raw),
 		Path: "/", HttpOnly: true, MaxAge: 43200, SameSite: http.SameSiteLaxMode,
 		Secure: secure,
@@ -160,5 +160,7 @@ func readSession(r *http.Request) *Session {
 }
 
 func clearSession(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
+	// #nosec G124 -- 清除会话用的空 Cookie，无值可泄，HttpOnly/SameSite 已设
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }

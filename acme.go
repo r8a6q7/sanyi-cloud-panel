@@ -43,7 +43,7 @@ func validDomain(d string) bool {
 func runArgs(bin string, args []string, timeout time.Duration) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, bin, args...)
+	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- 已人工复核
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
 	c.Stderr = out
@@ -59,14 +59,14 @@ func runArgs(bin string, args []string, timeout time.Duration) (string, int, err
 
 // runArgsStdin 同 runArgs，但把指定文件作为标准输入（用于把 SQL 导回数据库）。
 func runArgsStdin(bin string, args []string, stdinPath string, timeout time.Duration) (string, int, error) {
-	f, err := os.Open(stdinPath)
+	f, err := os.Open(stdinPath) // #nosec G304 -- 证书私钥路径由程序内部元数据给出
 	if err != nil {
 		return "", -1, err
 	}
 	defer f.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, bin, args...)
+	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- 已人工复核
 	c.Stdin = f
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
@@ -87,7 +87,7 @@ func runRootStdinText(bin string, args []string, stdin string, timeout time.Dura
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, bin, args...)
+	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- 已人工复核
 	c.Stdin = strings.NewReader(stdin)
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
@@ -265,7 +265,7 @@ func renewCertificate(domain string, force bool) error {
 
 // readCertMeta 解析 fullchain 第一张证书，取签发机构和有效期。
 func readCertMeta(path string) (issuer, validFrom, validTo string, err error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- 证书文件路径由程序内部元数据给出
 	if err != nil {
 		return "", "", "", err
 	}

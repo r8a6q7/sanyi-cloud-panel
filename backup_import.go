@@ -80,7 +80,7 @@ func apiBackupImportUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pkg := filepath.Join(dir, "pkg.tar.gz")
-	out, err := os.Create(pkg)
+	out, err := os.Create(pkg) // #nosec G304 -- 备份包落点由数据目录 + 随机名组成，不含外部输入
 	if err != nil {
 		failJSON(w, "存包失败", 1)
 		return
@@ -96,7 +96,9 @@ func apiBackupImportUpload(w http.ResponseWriter, r *http.Request) {
 	xdir := filepath.Join(dir, "x")
 	if err := extractTarGz(pkg, xdir); err != nil {
 		_ = os.RemoveAll(dir)
-		failJSON(w, "这个包解不开，可能不是备份包或者传坏了", 1)
+		// 不要一律说成"包坏了"：空间不够、文件太多，这些原因用户能自己处理，
+		// 糊成一句"解不开"等于让人白折腾。
+		failJSON(w, "这个包没法解开："+err.Error(), 1)
 		return
 	}
 	// 解开就把包删掉：留着它等于同一份数据占两倍磁盘
@@ -122,7 +124,7 @@ func apiBackupImportUpload(w http.ResponseWriter, r *http.Request) {
 // readManifest 清单读不出来就不许往下走：没有清单，包里到底有什么全靠猜。
 func readManifest(xdir string) (*backupManifest, error) {
 	p := filepath.Join(xdir, "manifest.json")
-	raw, err := os.ReadFile(p)
+	raw, err := os.ReadFile(p) // #nosec G304 -- 读取的是刚由本程序写出的备份包
 	if err != nil {
 		return nil, fmt.Errorf("包里没有 manifest.json。这可能是旧版本做的包，或者不是备份包")
 	}
@@ -389,9 +391,15 @@ func importOneCron(j manifestCron) (bool, string) {
 }
 
 // freeBytes 目标盘剩余空间。取站点根目录所在分区，因为文件是往那儿解。
-func freeBytes() int64 {
+func freeBytes() int64 { return freeBytesOf(NginxWebRoot) }
+
+// freeBytesAt 抽成变量，测试才能伪造"磁盘只剩一点点"的现场。
+var freeBytesAt = freeBytesOf
+
+// freeBytesOf 指定目录所在分区还剩多少。查不出来返回 0，调用方据此跳过预判。
+func freeBytesOf(dir string) int64 {
 	var st syscall.Statfs_t
-	if err := syscall.Statfs(NginxWebRoot, &st); err != nil {
+	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0
 	}
 	return int64(st.Bavail) * int64(st.Bsize)

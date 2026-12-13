@@ -314,7 +314,12 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
   } else if (el.dataset.act === "restore") {
     const ok = await Sanyi.confirmDialog({
       title: "恢复备份",
-      message: "当前文件会先挪进回收站，再把备份放回来，确定吗？",
+      message:
+        "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
+        "<br><br><b>全量包还会把面板账号一起换回备份那一刻。</b>" +
+        "你现在用的这个账号和密码不受影响（恢复完还能接着用），" +
+        "但其它账号、以及你后来改过的密码，都会变成备份时的样子。" +
+        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。",
     });
     if (!ok) return;
     try {

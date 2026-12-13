@@ -143,6 +143,9 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := extractTarGz(archive, staging); err != nil {
+		// 失败当场清掉，别让半截解压物留在盘上占着地方——
+		// 磁盘本来就不够的时候，这份垃圾会让下一次恢复更难成功。
+		_ = os.RemoveAll(staging)
 		failJSON(w, err.Error(), 1)
 		return
 	}
@@ -170,7 +173,17 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 恢复台账前，先把"正在点恢复的这个人"记下来。
+	// 台账一换，账号密码就回到备份那一刻：备份之后改过密码的，恢复完就登不进去了；
+	// 恢复别人给的包更糟——包里的 admin 是别人的密码，谁也不知道是什么。两种都会把人锁在门外。
+	var keep *User
+	if cu := currentUser(r); cu != nil {
+		cp := *cu
+		keep = &cp
+	}
+
 	// 恢复台账：先备份当前台账再替换
+	storeRestored := false
 	srcStore := filepath.Join(staging, "store", "store.json")
 	if _, err := os.Lstat(srcStore); err == nil {
 		if _, err := moveToTrash(DBPath); err != nil {
@@ -186,6 +199,29 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		// 就把刚恢复的台账整份覆盖回恢复前的样子——文件回了、账没回，等于白恢复。
 		if ndb := loadStore(); ndb != nil {
 			db = ndb
+		}
+		storeRestored = true
+		// 把当前操作人原样写回去：密码、令牌、管理员身份都不变。
+		// 这样恢复完这个窗口还能接着用，不会刚恢复完就把自己关在外面。
+		if keep != nil {
+			reinstated := false
+			for i := range db.Users {
+				if db.Users[i].Username == keep.Username {
+					db.Users[i].Password = keep.Password
+					db.Users[i].SessToken = keep.SessToken
+					db.Users[i].Role = RoleAdmin
+					db.Users[i].Status = 1
+					reinstated = true
+					break
+				}
+			}
+			if !reinstated {
+				keep.Role = RoleAdmin
+				keep.Status = 1
+				db.Users = append(db.Users, *keep)
+			}
+			// 兜底：万一包里连一个管理员都没有，别的账号也登不进来了
+			db.save()
 		}
 	}
 
@@ -211,7 +247,13 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 
 	_ = os.RemoveAll(staging)
 	db.logOp(sessionOf(r).Username, "恢复备份", found.Filename)
-	okJSON(w, nil, "恢复完成，建议刷新页面确认")
+	msg := "恢复完成，建议刷新页面确认"
+	if storeRestored {
+		// 不说清楚，用户会以为所有账号都恢复成备份里的样子，
+		// 下次登录试旧密码试不上，还以为是面板坏了。
+		msg = "恢复完成。你现在用的这个账号和密码原样保留，能接着用；其它账号和密码是备份那一刻的状态"
+	}
+	okJSON(w, nil, msg)
 }
 
 func apiBackupDelete(w http.ResponseWriter, r *http.Request) {

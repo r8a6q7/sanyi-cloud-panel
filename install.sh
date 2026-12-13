@@ -160,24 +160,24 @@ else
 fi
 cd "$SRC"
 
-# ---------- 3. 检查 / 安装 Go（需 1.23+，go.mod 要求） ----------
+# ---------- 3. 检查 / 安装 Go（需 1.21+：go.mod 里有 toolchain 指令，会自动拉 1.27） ----------
 has_go_ok() {
   if command -v go >/dev/null 2>&1; then
     GV=$(go version | sed -nE 's/.*go([0-9]+)\.([0-9]+).*/\1\2/p')
-    [ "${GV:-0}" -ge 123 ]
+    [ "${GV:-0}" -ge 121 ]
   else
     return 1
   fi
 }
 # sudo 会重置 PATH，常见安装位置要主动补进来，否则明明装了也看不见
-for d in /usr/local/go/bin /opt/go/bin /usr/lib/go-1.23/bin /usr/lib/go/bin; do
+for d in /usr/local/go/bin /opt/go/bin /usr/lib/go-1.27/bin /usr/lib/go/bin; do
   if [ -x "$d/go" ]; then
     case ":$PATH:" in *":$d:"*) ;; *) export PATH="$d:$PATH" ;; esac
   fi
 done
 
 if ! has_go_ok; then
-  warn "没找到满足要求的 Go（需 1.23+），先试系统包管理器…"
+  warn "没找到满足要求的 Go（需 1.21+），先试系统包管理器…"
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update -y >/dev/null 2>&1 || true
     apt-get install -y golang-go >/dev/null 2>&1 || true
@@ -186,21 +186,21 @@ if ! has_go_ok; then
   elif command -v yum >/dev/null 2>&1; then
     yum install -y golang >/dev/null 2>&1 || true
   fi
-  for d in /usr/lib/go-1.23/bin /usr/lib/go/bin /usr/local/go/bin; do
+  for d in /usr/lib/go-1.27/bin /usr/lib/go/bin /usr/local/go/bin; do
     if [ -x "$d/go" ]; then
       case ":$PATH:" in *":$d:"*) ;; *) export PATH="$d:$PATH" ;; esac
     fi
   done
 fi
 
-# 系统仓库里的 Go 普遍低于 1.23（Ubuntu 22.04 只有 1.18），直接拿官方二进制包最稳
+# 系统仓库里的 Go 普遍低于 1.27（Ubuntu 22.04 只有 1.18），直接拿官方二进制包最稳
 if ! has_go_ok; then
   case "$(uname -m)" in
     x86_64|amd64)  GOARCH=amd64 ;;
     aarch64|arm64) GOARCH=arm64 ;;
     *) err "不支持的 CPU 架构：$(uname -m)"; exit 1 ;;
   esac
-  GO_VER="1.23.4"
+  GO_VER="1.27.5"
   warn "下载 Go ${GO_VER}（${GOARCH}）…"
   GOT=""
   for u in "https://mirrors.aliyun.com/golang/go${GO_VER}.linux-${GOARCH}.tar.gz" \
@@ -225,7 +225,7 @@ ok "Go 版本满足要求：$(go version | awk '{print $3}')"
 ok "编译面板…"
 TMP_BIN="$SRC/sanyi-panel"
 if ! go build -o "$TMP_BIN" .; then
-  err "编译失败，请确认 Go 版本 ≥ 1.23"
+  err "编译失败，请确认 Go 版本 ≥ 1.21（会自动拉 1.27 工具链）"
   exit 1
 fi
 ok "编译完成"

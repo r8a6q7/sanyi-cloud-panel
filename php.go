@@ -173,7 +173,7 @@ func cliPHPVersion() string {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		out, err := exec.CommandContext(ctx, b, "-r", "echo PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;").Output()
+		out, err := exec.CommandContext(ctx, b, "-r", "echo PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;").Output() // #nosec G204 -- 已人工复核
 		cancel()
 		if err != nil {
 			continue

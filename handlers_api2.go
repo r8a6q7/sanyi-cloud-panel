@@ -4,7 +4,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -139,7 +138,7 @@ func apiFilesList(w http.ResponseWriter, r *http.Request) {
 		Rel     string `json:"rel"`
 	}
 	entries := []fe{}
-	names, err := os.ReadDir(p)
+	names, err := siteReadDir(p)
 	if err != nil {
 		names = nil
 	}
@@ -148,7 +147,7 @@ func apiFilesList(w http.ResponseWriter, r *http.Request) {
 		isDir := e.IsDir()
 		var size int64
 		mtime := ""
-		if fi, err := os.Stat(full); err == nil {
+		if fi, err := siteStat(full); err == nil {
 			size = 0
 			if !isDir {
 				size = fi.Size()
@@ -182,8 +181,8 @@ func apiFilesRead(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	// 只允许读文本且限制大小：直接 os.ReadFile 一个几十 GB 的日志会把内存打爆。
-	fi, err := os.Stat(p)
+	// 只允许读文本且限制大小：直接读一个几十 GB 的日志会把内存打爆。
+	fi, err := siteStat(p)
 	if err != nil || fi.IsDir() {
 		failJSON(w, "文件不存在或不是文本文件", 1)
 		return
@@ -193,7 +192,7 @@ func apiFilesRead(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "文件过大（超过 20MB），请用「下载」或命令行查看", 1)
 		return
 	}
-	b, err := os.ReadFile(p)
+	b, err := siteReadFile(p)
 	if err != nil {
 		failJSON(w, "文件不存在或不是文本文件", 1)
 		return
@@ -210,7 +209,7 @@ func apiFilesWrite(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+	if err := siteWriteFileAtomic(p, []byte(content), 0o644); err != nil {
 		failJSON(w, "保存失败", 1)
 		return
 	}
@@ -235,7 +234,7 @@ func apiFilesMkdir(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	if err := os.MkdirAll(dest, 0o755); err != nil {
+	if err := siteMkdirAll(dest, 0o755); err != nil {
 		failJSON(w, "创建失败", 1)
 		return
 	}
@@ -259,7 +258,7 @@ func apiFilesMkfile(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	if err := os.WriteFile(dest, []byte(""), 0o644); err != nil {
+	if err := siteWriteFile(dest, []byte(""), 0o644); err != nil {
 		failJSON(w, "创建失败", 1)
 		return
 	}
@@ -304,7 +303,7 @@ func apiFilesRename(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	if err := os.Rename(p, dest); err != nil {
+	if err := siteRename(p, dest); err != nil {
 		failJSON(w, "重命名失败", 1)
 		return
 	}
@@ -317,7 +316,15 @@ func apiFilesDownload(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
-	if !isFile(p) {
+	// 通过站点根句柄打开：路径再怎么构造也出不了站点目录
+	f, err := siteOpen(p)
+	if err != nil {
+		failJSON(w, "文件不存在", 1)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
 		failJSON(w, "文件不存在", 1)
 		return
 	}
@@ -330,7 +337,7 @@ func apiFilesDownload(w http.ResponseWriter, r *http.Request) {
 		return c
 	}, fname)
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+fname+"\"")
-	http.ServeFile(w, r, p)
+	http.ServeContent(w, r, fname, fi.ModTime(), f)
 }
 
 func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
@@ -367,28 +374,9 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 	// 先往同目录的临时文件里写，写完整了再改名字顶上去。
 	// 直接往目标写的话，中途出错（磁盘满最常见）会把原来那个文件毁成半截：
 	// 用户只看到一句"写入失败"，以为没动，其实站已经白了。
-	perm := fs.FileMode(0o644)
-	if fi, statErr := os.Stat(dst); statErr == nil {
-		perm = fi.Mode().Perm() // 覆盖已有文件时沿用原权限，别把只读文件顶成谁都能读
-	}
-	out, err := os.CreateTemp(filepath.Dir(dst), ".sanyi-upload-*")
-	if err != nil {
-		failJSON(w, "上传失败：临时文件建不出来，先看磁盘是不是满了", 1)
-		return
-	}
-	tmpDst := out.Name()
-	// Close 的错误必须查：磁盘满的时候，往往是 Close 才把错误吐出来。
-	_, copyErr := fileCopy(out, file)
-	closeErr := out.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(tmpDst)
+	// siteCopyIn 内部全程走站点根句柄，落点不可能跳出去。
+	if err := siteCopyIn(dst, file, 0o644); err != nil {
 		failJSON(w, "写入失败，原来那个文件没动（多半是磁盘满了）", 1)
-		return
-	}
-	_ = os.Chmod(tmpDst, perm)
-	if err := os.Rename(tmpDst, dst); err != nil {
-		_ = os.Remove(tmpDst)
-		failJSON(w, "替换没成，原来那个文件没动", 1)
 		return
 	}
 	db.logOp(sessionOf(r).Username, "上传", header.Filename)
@@ -397,11 +385,6 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 
 // fileCopy 抽成变量，测试才能模拟"写到一半磁盘满了"。
 var fileCopy = io.Copy
-
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && !fi.IsDir()
-}
 
 // ---------- 计划任务 ----------
 func apiCronList(w http.ResponseWriter, r *http.Request) {

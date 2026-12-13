@@ -146,7 +146,7 @@ var storeMu sync.RWMutex
 
 func loadStore() *Store {
 	s := &Store{Settings: map[string]string{}, Seq: map[string]int{}}
-	data, err := os.ReadFile(DBPath)
+	data, err := os.ReadFile(DBPath) // #nosec G304 -- DBPath 在启动时由数据目录拼出，不含外部输入
 	if err == nil && len(data) > 0 {
 		_ = json.Unmarshal(data, s)
 	}

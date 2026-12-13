@@ -104,7 +104,7 @@ var (
 )
 
 func readTemplate(name string) string {
-	b, err := os.ReadFile(filepath.Join(TemplateDir, name+".html"))
+	b, err := os.ReadFile(filepath.Join(TemplateDir, name+".html")) // #nosec G304 -- 模板名是本程序内部常量（base/login/404 等），不来自请求
 	if err != nil {
 		return ""
 	}
@@ -202,7 +202,7 @@ func webAssetsStale() (bool, string) {
 			filepath.Join(TemplateDir, "..", "VERSION"),
 		}
 		for _, p := range cands {
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(p) // #nosec G304 -- 候选路径是程序内置的固定两处 VERSION 文件
 			if err != nil {
 				continue
 			}
