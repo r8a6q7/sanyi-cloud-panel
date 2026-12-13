@@ -525,18 +525,20 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
+	// 先判断再写，不在临界区里早退——临界区里 return 一次就会把锁漏掉，
+	// 而 db.mu 是普通互斥锁，漏一次整块面板（连令牌认证都过不去）就永久卡死。
 	db.mu.Lock()
-	if idx >= len(db.Rules) || db.Rules[idx].ID != id {
-		// 理论上到不了这儿：apply 是在全局写锁里跑的，别人删不掉这条。
-		// 但真到了，也不能去写一个已经不在的槽位。
-		db.mu.Unlock()
+	found := idx < len(db.Rules) && db.Rules[idx].ID == id
+	if found {
+		db.Rules[idx].Applied = 1
+		db.Rules[idx].Backend = kind
+		db.Rules[idx].AppliedAt = now()
+	}
+	db.mu.Unlock()
+	if !found {
 		failJSON(w, "规则刚被改动过，刷新看看", 1)
 		return
 	}
-	db.Rules[idx].Applied = 1
-	db.Rules[idx].Backend = kind
-	db.Rules[idx].AppliedAt = now()
-	db.mu.Unlock()
 	db.save()
 	db.logOp(sessionOf(r).Username, "防火墙规则生效", fmt.Sprintf("%s/%s 来源 %s", rule.Port, rule.Protocol, rule.Source))
 	okJSON(w, nil, "规则已经在系统防火墙上生效了")
@@ -568,8 +570,11 @@ func apiFirewallRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.mu.Lock()
-	db.Rules[idx].Applied = 0
-	db.Rules[idx].AppliedAt = ""
+	if idx < len(db.Rules) && db.Rules[idx].ID == id {
+		db.Rules[idx].Applied = 0
+		db.Rules[idx].AppliedAt = ""
+		db.Rules[idx].Backend = ""
+	}
 	db.mu.Unlock()
 	db.save()
 	db.logOp(sessionOf(r).Username, "防火墙规则撤回", fmt.Sprintf("%s/%s 来源 %s", rule.Port, rule.Protocol, rule.Source))
