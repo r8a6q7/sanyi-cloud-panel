@@ -585,6 +585,7 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 		rule.Applied = 1
 		rule.Backend = appliedKind
 		rule.AppliedAt = now()
+		rule.BootID = bootID()
 	}
 	db.mu.Lock()
 	db.Rules = append(db.Rules, rule)

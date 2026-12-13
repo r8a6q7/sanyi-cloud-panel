@@ -6,6 +6,9 @@
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     添加规则
   </button>
+  <button class="btn" onclick="verifyRules(this)" title="拿系统里的实际规则跟这里的台账对一遍">
+    核对一下
+  </button>
 {{end}}
 
 {{define "content"}}
@@ -26,6 +29,15 @@
   状态可能对不上，以系统里实际规则为准。
 </div>
 
+{{if .FwStale}}
+<div class="hint-box" style="border-color:#f87171">
+  <b style="color:#f87171">有 {{.FwStale}} 条规则在上次重启后已经没了。</b>
+  这台机器上是用 iptables 直接写的，它只存在内存里，机器一重启就清空——可台账还记着"已生效"。
+  也就是说：<b>你以为还拦着的，可能早就放开了</b>。下面标着「重启后丢了」的那几条，点一下「生效」补回来就行。
+</div>
+{{end}}
+<div id="verifyBox"></div>
+
 <div class="grid grid-3" style="margin-bottom:16px">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:{{if .FwAvailable}}#22c55e{{else}}#f87171{{end}}"></span>系统防火墙</div>
@@ -37,7 +49,7 @@
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#3b82f6"></span>规则总数</div>
     <div class="value">{{len .Rules}}</div>
-    <div class="extra">其中 <b>{{.FwApplied}}</b> 条已在系统里生效</div>
+    <div class="extra">其中 <b>{{.FwApplied}}</b> 条已在系统里生效{{if .FwStale}}，<b style="color:#f87171">{{.FwStale}}</b> 条重启后丢了{{end}}</div>
   </div>
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#eab308"></span>放行端口</div>
@@ -67,7 +79,9 @@
             {{end}}
           </td>
           <td data-label="系统里">
-            {{if eq .Applied 1}}
+            {{if .Stale}}
+              <span class="tag tag-red" title="当初是用 iptables 写的，机器重启后规则就没了">重启后丢了</span>
+            {{else if eq .Applied 1}}
               <span class="tag tag-green" title="{{.Backend}} · {{.AppliedAt}}">已生效</span>
             {{else}}
               <span class="tag" style="background:var(--bg-3);color:var(--text-2)">仅登记</span>
@@ -76,12 +90,12 @@
           <td style="color:var(--text-2)" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
           <td data-label="操作">
             <div class="ops" style="justify-content:flex-end">
-              {{if eq .Applied 1}}
+              {{if and (eq .Applied 1) (not .Stale)}}
                 <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}', this)">撤回</button>
               {{else}}
                 <button class="btn btn-sm btn-primary" onclick="applyRule({{.ID}}, '{{.Port}}', this)">生效</button>
               {{end}}
-              <button class="btn btn-sm btn-danger" onclick="delRule({{.ID}}, '{{.Port}}', {{.Applied}})">删除</button>
+              <button class="btn btn-sm btn-danger" onclick="delRule({{.ID}}, '{{.Port}}', {{if .Stale}}0{{else}}{{.Applied}}{{end}})">删除</button>
             </div>
           </td>
         </tr>
@@ -149,6 +163,33 @@ async function revokeRule(id, port, btn) {
     if (btn) { btn.disabled = false; btn.textContent = label; }
     Sanyi.toast(e.message, "error");
   }
+}
+
+async function verifyRules(btn) {
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "核对中…"; }
+  const box = document.getElementById("verifyBox");
+  try {
+    const d = await Sanyi.api("/api/firewall/verify");
+    if (!d || !d.checked) {
+      box.innerHTML = `<div class="hint-box">现在没有已生效的规则，没什么好对的。</div>`;
+    } else if (!d.missing || d.missing.length === 0) {
+      box.innerHTML = `<div class="hint-box" style="border-color:#22c55e">对完了，一共查了 ${d.checked} 条，<b>系统里都在</b>。台账这回说的是实话。</div>`;
+    } else {
+      const lines = d.missing.map(m =>
+        `<li>端口 <b>${Sanyi.esc(m.port)}</b>（${Sanyi.esc(m.protocol)}，来源 ${Sanyi.esc(m.source)}，${m.action === "allow" ? "放行" : "拦住"}）</li>`
+      ).join("");
+      box.innerHTML = `<div class="hint-box" style="border-color:#f87171">
+        <b style="color:#f87171">对不上：${d.missing.length} 条系统里已经没有了。</b>
+        查了 ${d.checked} 条，下面这些台账说"已生效"、系统里其实找不到——多半是重启过，或者被手工清掉了：
+        <ul style="margin:8px 0 4px 18px">${lines}</ul>
+        上面操作列点「生效」就能补回来。
+      </div>`;
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="hint-box">${Sanyi.esc(e.message)}</div>`;
+  }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
 }
 
 async function delRule(id, port, applied) {

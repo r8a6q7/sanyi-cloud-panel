@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +151,46 @@ func fwSource(src string) (string, string) {
 		return ipnet.String(), ""
 	}
 	return "", "来源得是 IPv4 地址（像 1.2.3.4）或网段（像 10.0.0.0/8）。全部都放就填 0.0.0.0/0"
+}
+
+// bootID 内核这次开机的唯一标识，重启一次就换一个。
+func bootID() string {
+	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// fwCheckOne 问系统：这条规则（这一个端口）现在到底在不在。
+// 只认 iptables 的 -C，它是精确比对；firewalld / ufw 没有等价的单条查询，返回 unknown。
+func fwCheckOne(rule FirewallRule, port string) string {
+	_, args, _, _, err := fwBuildArgs(fwKindIptables, rule, port)
+	if err != nil || len(args) < 3 {
+		return "unknown"
+	}
+	// args 是 ["-I","INPUT","-s",src,...]，核对时把前两段换成 "-C INPUT"
+	cmd := "iptables -C INPUT " + strings.Join(args[2:], " ") + "; echo rc=$?"
+	out := fwProbe(cmd)
+	switch {
+	case strings.Contains(out, "rc=0"):
+		return "ok"
+	case strings.Contains(out, "rc=1"):
+		return "missing"
+	}
+	return "unknown"
+}
+
+// fwStale 台账上写着"已生效"，但系统里其实已经没了。
+//
+// 现在能确定的只有一种：当初是用 iptables 写进去的，中途重启过——iptables 只写内存，
+// 一重启全清空。firewalld 和 ufw 写的是永久规则，重启还在，不算。
+// 老数据没记 boot_id 的一律不判（宁可不说，也别瞎报警）。
+func fwStale(r FirewallRule, cur string) bool {
+	if r.Applied != 1 || r.BootID == "" || cur == "" || r.Backend != fwKindIptables {
+		return false
+	}
+	return r.BootID != cur
 }
 
 // fwSrcNet 把台账里的来源写法统一成网段，裸地址按 /32 算。
@@ -461,6 +502,12 @@ func fwApply(rule FirewallRule) (string, error) {
 			fwRollback(be.Kind, rule, ports, p)
 			return "", fmt.Errorf("防火墙命令响应太慢，%d 个端口跑了 %s 还没完。已经停下并撤回了前面生效的部分，过一会儿再试", len(ports), fwTotalBudget)
 		}
+		// iptables 的 -I 不查重：同一条插两次，系统里就是两条，撤回只删得掉一条，
+		// 剩下那条既显示"未生效"、实际还在拦着。插之前先问一句：已经有了就别插。
+		// （不是多余的谨慎：面板认定"重启后丢了"只是按开机标识推的，系统里未必真没了。）
+		if be.Kind == fwKindIptables && fwCheckOne(rule, p) == "ok" {
+			continue
+		}
 		bin, args, _, _, err := fwBuildArgs(be.Kind, rule, p)
 		if err != nil {
 			return "", err
@@ -545,6 +592,43 @@ func fwRevoke(rule FirewallRule) error {
 
 // ---------- HTTP ----------
 
+// apiFirewallVerify 拿系统里的实际情况，跟台账逐条对一遍。
+//
+// 台账是"当时下发成功"的记账，不是实时状态：手工清过、重启过，它都不知道。
+// 这个接口就是让人随时能问一句"你写的那些，现在还在吗"。
+func apiFirewallVerify(w http.ResponseWriter, r *http.Request) {
+	be := detectFirewall()
+	if be.Kind != fwKindIptables {
+		failJSON(w, "这套防火墙（"+be.Kind+"）没提供逐个查询的办法，核对不了。看「系统里」那一列的重启提示就行", 1)
+		return
+	}
+	checked, missing := 0, []map[string]any{}
+	for _, rule := range db.Rules {
+		if rule.Applied != 1 {
+			continue
+		}
+		ports, why := fwPorts(rule.Port)
+		if why != "" {
+			continue
+		}
+		bad := false
+		for _, p := range ports {
+			checked++
+			if fwCheckOne(rule, p) != "ok" {
+				bad = true
+			}
+		}
+		if bad {
+			missing = append(missing, map[string]any{
+				"id": rule.ID, "port": rule.Port, "protocol": rule.Protocol,
+				"source": rule.Source, "action": rule.Action,
+			})
+		}
+	}
+	db.logOp(sessionOf(r).Username, "核对防火墙", fmt.Sprintf("查了 %d 条，缺 %d 条", checked, len(missing)))
+	okJSON(w, map[string]any{"checked": checked, "missing": missing}, "核对完了")
+}
+
 func apiFirewallStatus(w http.ResponseWriter, r *http.Request) {
 	be := detectFirewall()
 	applied := 0
@@ -574,7 +658,9 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rule := db.Rules[idx]
-	if rule.Applied == 1 {
+	// 重启后丢了的那条不算"已经生效"：不然用户看到提示、想重新下发也被挡住，
+	// 只能先去点一次撤回再点生效，绕一圈。
+	if rule.Applied == 1 && !fwStale(rule, bootID()) {
 		// 不挡这一下的话，手快点两次、或者网络慢前端重试一次，iptables 就会插进
 		// 两条一模一样的规则（-I 不查重），而台账只有一条——撤回时只删掉一条，
 		// 系统里永远剩一条既显示"未生效"、实际还在拦着的规则。
@@ -604,6 +690,7 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 		db.Rules[idx].Applied = 1
 		db.Rules[idx].Backend = kind
 		db.Rules[idx].AppliedAt = now()
+		db.Rules[idx].BootID = bootID()
 	}
 	db.mu.Unlock()
 	if !found {

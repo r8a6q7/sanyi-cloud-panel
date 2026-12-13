@@ -235,7 +235,12 @@ func handleCron(w http.ResponseWriter, r *http.Request) {
 
 func handleFirewall(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "firewall")
-	pd.Rules = db.Rules
+	// 复制一份再改：切片直接赋值是共享底层数组，改了会把库里的数据也带歪
+	pd.Rules = append([]FirewallRule(nil), db.Rules...)
+	curBoot := bootID()
+	for i := range pd.Rules {
+		pd.Rules[i].Stale = fwStale(pd.Rules[i], curBoot)
+	}
 	allow := 0
 	for _, rl := range db.Rules {
 		if rl.Action == "allow" {
@@ -255,13 +260,19 @@ func handleFirewall(w http.ResponseWriter, r *http.Request) {
 	if pd.FwMsg == "" {
 		pd.FwMsg = "没有可用后端"
 	}
-	applied := 0
-	for _, rl := range db.Rules {
-		if rl.Applied == 1 {
-			applied++
+	applied, stale := 0, 0
+	for _, rl := range pd.Rules {
+		if rl.Applied != 1 {
+			continue
 		}
+		if rl.Stale {
+			stale++
+			continue
+		}
+		applied++
 	}
 	pd.FwApplied = applied
+	pd.FwStale = stale
 	pd.FwPanelPort = Port
 	renderPage(w, "firewall", pd)
 }

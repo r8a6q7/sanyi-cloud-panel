@@ -79,6 +79,7 @@ type PageData struct {
 	FwKind       string
 	FwNote       string
 	FwApplied    int
+	FwStale      int
 	FwPanelPort  int
 	AllowCount   int
 	ValidCount   int
@@ -495,6 +496,7 @@ func newServer() *http.ServeMux {
 	// API - 防火墙
 	mux.HandleFunc("GET /api/firewall", apiAuth(adminOnly(apiFirewallList)))
 	mux.HandleFunc("GET /api/firewall/status", apiAuth(adminOnly(apiFirewallStatus)))
+	mux.HandleFunc("GET /api/firewall/verify", apiAuth(adminOnly(apiFirewallVerify)))
 	mux.HandleFunc("POST /api/firewall", apiAuth(adminOnly(apiFirewallAdd)))
 	mux.HandleFunc("POST /api/firewall/{id}/apply", apiAuth(adminOnly(apiFirewallApply)))
 	mux.HandleFunc("POST /api/firewall/{id}/revoke", apiAuth(adminOnly(apiFirewallRevoke)))

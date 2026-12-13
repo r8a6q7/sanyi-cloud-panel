@@ -80,6 +80,11 @@ type FirewallRule struct {
 	Applied   int    `json:"applied"`
 	Backend   string `json:"backend,omitempty"`
 	AppliedAt string `json:"applied_at,omitempty"`
+	// 下发那一刻的开机标识。重启一次就换一个：拿它跟当前值比，
+	// 就知道"当初用 iptables 写进去的规则是不是已经随重启没了"。
+	BootID string `json:"boot_id,omitempty"`
+	// 不是存下来的，是渲染前现算的：台账说已生效，系统里其实已经没了。
+	Stale bool `json:"-"`
 }
 
 type SSLCert struct {
