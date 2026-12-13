@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ---------- 请求 JSON 解析 ----------
@@ -46,7 +47,16 @@ func apiSystemProcesses(w http.ResponseWriter, r *http.Request) {
 // ---------- 网站 ----------
 func apiSitesList(w http.ResponseWriter, r *http.Request) {
 	// 站点管理员只看得到归自己的站，别人的站名都不该露出来
-	okJSON(w, visibleSites(r), "ok")
+	sites := visibleSites(r)
+	// 台账里存着 WordPress 后台密码（不然重启就丢了），列表上必须抹掉：
+	// 只读 API 令牌也能打这个接口，密码不能从这儿漏出去。
+	// 要密码走 GET /api/sites/{id}/wordpress，那个是管理员专用。
+	out := make([]Site, len(sites))
+	copy(out, sites)
+	for i := range out {
+		out[i].WPAdmin, out[i].WPPass = "", ""
+	}
+	okJSON(w, out, "ok")
 }
 
 func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
@@ -114,30 +124,6 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	remark := strVal(m, "remark")
 
-	os.MkdirAll(root, 0o755)
-	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
-	chownWeb(root)
-	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer)
-	if cerr != nil {
-		failJSON(w, cerr.Error(), 1)
-		return
-	}
-	os.MkdirAll(nginxConfDir(), 0o755)
-	localConf := filepath.Join(nginxConfDir(), name+".conf")
-	_ = os.WriteFile(localConf, []byte(conf), 0o644)
-	idx := filepath.Join(root, "index.html")
-	if _, err := os.Stat(idx); err != nil {
-		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
-		chownWeb(idx)
-	}
-
-	// 发布到系统 nginx 并平滑重载；失败就不建台账，避免“看着建好了其实打不开”。
-	if err := publishNginx(name, localConf); err != nil {
-		failJSON(w, err.Error(), 1)
-		return
-	}
-
-	// 归属：管理员建站时可以指定归谁（给客户开站），不指定就归自己。
 	owner := intFromAny(m["owner_id"], 0)
 	if owner > 0 {
 		if o := db.userByID(owner); o == nil {
@@ -151,15 +137,48 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	id, err := provisionSite(name, domain, root, port, php, phpVer, remark, owner)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	db.save()
+	db.logOp(sessionOf(r).Username, "新增站点", name)
+	okJSON(w, map[string]any{"id": id}, "站点创建成功")
+}
+
+// provisionSite 落盘建站：建目录、写配置、发布到系统 nginx、记台账。
+// 建站和"常用软件页的一键部署 WordPress"都走这里，免得两边行为不一致。
+// 失败一律返回 error，由调用方决定怎么回给用户；发布失败不记台账，
+// 避免"看着建好了其实打不开"。
+func provisionSite(name, domain, root string, port, php int, phpVer, remark string, owner int) (int, error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return 0, fmt.Errorf("建不了网站目录：%v", err)
+	}
+	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
+	chownWeb(root)
+	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer)
+	if cerr != nil {
+		return 0, cerr
+	}
+	_ = os.MkdirAll(nginxConfDir(), 0o755)
+	localConf := filepath.Join(nginxConfDir(), name+".conf")
+	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+	idx := filepath.Join(root, "index.html")
+	if _, err := os.Stat(idx); err != nil {
+		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
+		chownWeb(idx)
+	}
+	if err := publishNginx(name, localConf); err != nil {
+		return 0, err
+	}
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: name, Domain: domain, RootPath: root,
 		Port: port, PHPEnabled: php, PHPVersion: phpVer, Status: 1, Remark: remark,
 		OwnerID: owner, CreatedAt: now(),
 	})
-	db.save()
-	db.logOp(sessionOf(r).Username, "新增站点", name)
-	okJSON(w, map[string]any{"id": id}, "站点创建成功")
+	return id, nil
 }
 
 // domainTaken 检查这个域名是不是已经绑在别的站上。selfID 传 0 表示新建。
@@ -272,77 +291,213 @@ func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiWordPressDeploy 给已有站点一键装 WordPress：建库 -> 开 PHP -> 部署，全程自动。
+// wpJob 一次装 WordPress 的进度。
+// 放内存：进程重启任务就没了，页面显示"没在装"，用户重来一次即可
+// （已经装好的站会被"已装过"拦住，不会重复覆盖）。
+type wpJob struct {
+	Running bool
+	Done    bool
+	Err     string
+}
+
+var (
+	wpJobMu sync.Mutex
+	wpJobs  = map[int]*wpJob{}
+)
+
+func wpJobGet(id int) wpJob {
+	wpJobMu.Lock()
+	defer wpJobMu.Unlock()
+	if j, ok := wpJobs[id]; ok {
+		return *j
+	}
+	return wpJob{}
+}
+
+func wpJobSet(id int, f func(*wpJob)) {
+	wpJobMu.Lock()
+	defer wpJobMu.Unlock()
+	j, ok := wpJobs[id]
+	if !ok {
+		j = &wpJob{}
+		wpJobs[id] = j
+	}
+	f(j)
+}
+
+// apiWordPressDeploy 只负责"开工"，真正干活放后台。
+// 为什么不能同步等：装一次要下 wp-cli、补 PHP 包、下 WordPress 中文版、跑安装，
+// 一两分钟的机器上常常 5 分钟往上。同步等的话页面早超时了——活干完了，
+// 用户却看到"失败"，连后台密码都拿不到（密码只在那次响应里给一次）。
 func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
-	var site *Site
+	var name, domain string
+	installed := false
+	found := false
+	// 注意：storeGuard 已经按请求方法给这一整个请求加了全局锁（POST 写锁），
+	// handler 里绝不能再拿 storeMu——同一把不可重入的锁再拿一次就是当场自锁，
+	// 全站跟着卡死（只有重启能救）。这里直接读台账即可。
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
-			site = &db.Sites[i]
+			name, domain = db.Sites[i].Name, db.Sites[i].Domain
+			found = true
 		}
 	}
-	if site == nil {
+	for _, d := range db.Dbs {
+		if d.SiteName == name {
+			installed = true
+		}
+	}
+	if !found {
 		failJSON(w, "站点不存在，先建一个网站", 1)
 		return
 	}
-	// 已装过就不重复装，避免覆盖现有博客
-	for _, d := range db.Dbs {
-		if d.SiteName == site.Name {
-			failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
-			return
+	if installed {
+		failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
+		return
+	}
+	if j := wpJobGet(id); j.Running {
+		failJSON(w, "正在装，别急。装完页面会自己弹出来告诉你账号密码", 1)
+		return
+	}
+	wpJobSet(id, func(j *wpJob) { *j = wpJob{Running: true} })
+	user := sessionOf(r).Username
+	go func() {
+		err := doWPDeploy(id, name, domain, user)
+		wpJobSet(id, func(j *wpJob) {
+			j.Running = false
+			j.Done = err == nil
+			if err != nil {
+				j.Err = err.Error()
+			}
+		})
+	}()
+	okJSON(w, map[string]any{"started": true},
+		"开始装了，别关面板。装完会自己弹出来告诉你后台账号密码")
+}
+
+// doWPDeploy 真正的安装流程，跑在后台协程里。
+func doWPDeploy(id int, name, domain, user string) error {
+	// 1) 建独立库和用户
+	rec, err := provisionDatabase(name)
+	if err != nil {
+		db.logOp(user, "装WordPress失败", name)
+		return err
+	}
+	// 2) 打开 PHP 并重写 nginx 配置
+	// 探测 PHP 版本要跑外部命令（最多几秒），先在锁外算好——持着全局写锁跑命令，
+	// 这几秒里面板所有页面都得陪着转圈。
+	needDetect := false
+	storeMu.RLock()
+	for i := range db.Sites {
+		if db.Sites[i].ID == id && strings.TrimSpace(db.Sites[i].PHPVersion) == "" {
+			needDetect = true
+			break
 		}
 	}
-	// 1) 建独立库和用户
-	rec, err := provisionDatabase(site.Name)
-	if err != nil {
-		failJSON(w, err.Error(), 1)
-		return
+	storeMu.RUnlock()
+	detected := ""
+	if needDetect {
+		detected = firstRunningPHPVersion()
 	}
-	// 2) 打开 PHP 并重写 nginx 配置，发布到系统 nginx
-	//    版本没指定就用本机第一个真的跑着 FPM 的版本，并写回台账，
-	//    免得下次改站又要重新猜一遍。
-	site.PHPEnabled = 1
-	if site.PHPVersion == "" {
-		site.PHPVersion = firstRunningPHPVersion()
-	}
-	if site.PHPVersion == "" {
-		failJSON(w, "本机没有在跑的 PHP-FPM。先去「应用商店」装 PHP，或者启动 php-fpm 再来", 1)
-		return
-	}
-	conf, cerr := renderNginxConf(site.Name, site.Domain, siteDocRoot(*site), site.Port, site.PHPEnabled, site.PHPVersion)
-	if cerr != nil {
-		failJSON(w, cerr.Error(), 1)
-		return
-	}
-	_ = os.MkdirAll(nginxConfDir(), 0o755)
-	localConf := filepath.Join(nginxConfDir(), site.Name+".conf")
-	_ = os.WriteFile(localConf, []byte(conf), 0o644)
-	if err := publishNginx(site.Name, localConf); err != nil {
-		failJSON(w, err.Error(), 1)
-		return
-	}
-	// 3) 生成 WordPress 管理员账号，用户不用自己想
-	wpAdmin := "sanyi"
-	wpPass := randomPassword(18)
-	// 装到 nginx 真正当根用的目录。框架站的根在 public 里，装到站点目录
-	// 的话，WordPress 明明装好了、首页还是 404。
-	opts := WordPressOptions{
-		SiteRoot: siteDocRoot(*site), SiteDomain: site.Domain, DB: rec,
-		Title:      site.Name + " 的博客",
-		AdminUser:  wpAdmin,
-		AdminPass:  wpPass,
-		AdminEmail: "admin@" + site.Domain,
-	}
-	if err := deployWordPress(opts); err != nil {
-		db.logOp(sessionOf(r).Username, "装WordPress失败", site.Name)
-		failJSON(w, err.Error(), 1)
-		return
+
+	phpVer := ""
+	storeMu.Lock()
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			db.Sites[i].PHPEnabled = 1
+			if strings.TrimSpace(db.Sites[i].PHPVersion) == "" {
+				db.Sites[i].PHPVersion = detected
+			}
+			phpVer = db.Sites[i].PHPVersion
+			break
+		}
 	}
 	db.save()
-	db.logOp(sessionOf(r).Username, "装WordPress", site.Name)
-	okJSON(w, map[string]any{
-		"wp_admin": wpAdmin, "wp_password": wpPass,
-		"db_name": rec.Name,
-	}, "WordPress 装好了，账号密码只显示这一次，请记好")
+	storeMu.Unlock()
+	if phpVer == "" {
+		return fmt.Errorf("本机没有在跑的 PHP-FPM。先去「常用软件」装 PHP，或者启动 php-fpm 再来")
+	}
+	docRoot, port := "", 0
+	storeMu.RLock()
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			docRoot, port = siteDocRoot(db.Sites[i]), db.Sites[i].Port
+			break
+		}
+	}
+	storeMu.RUnlock()
+	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer)
+	if cerr != nil {
+		return cerr
+	}
+	_ = os.MkdirAll(nginxConfDir(), 0o755)
+	localConf := filepath.Join(nginxConfDir(), name+".conf")
+	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+	if err := publishNginx(name, localConf); err != nil {
+		return err
+	}
+	// 3) 生成后台账号
+	wpAdmin := "sanyi"
+	wpPass := randomPassword(18)
+	opts := WordPressOptions{
+		SiteRoot: docRoot, SiteDomain: domain, DB: rec,
+		Title:      name + " 的博客",
+		AdminUser:  wpAdmin,
+		AdminPass:  wpPass,
+		AdminEmail: "admin@" + domain,
+	}
+	if err := deployWordPress(opts); err != nil {
+		db.logOp(user, "装WordPress失败", name)
+		return err
+	}
+	// 4) 账号密码写进台账：请求可能早断了，密码只在响应里给一次太脆。
+	//    列表接口不带这两个字段，要看密码得单独请求这个站。
+	storeMu.Lock()
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			db.Sites[i].WPAdmin = wpAdmin
+			db.Sites[i].WPPass = wpPass
+			break
+		}
+	}
+	db.save()
+	storeMu.Unlock()
+	db.logOp(user, "装WordPress", name)
+	return nil
+}
+
+// apiWordPressStatus 查装的进度，装完顺手把后台账号密码给出来。
+func apiWordPressStatus(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	j := wpJobGet(id)
+	var admin, pass string
+	found := false
+	// GET 走到这里时 storeGuard 已经持有全局读锁，这里再拿一次会出现
+	// "持着读锁等读锁"（有写请求排队时直接卡死），所以直接读。
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			found = true
+			admin, pass = db.Sites[i].WPAdmin, db.Sites[i].WPPass
+			break
+		}
+	}
+	if !found {
+		failJSON(w, "站点不存在", 1)
+		return
+	}
+	out := map[string]any{
+		"running":   j.Running,
+		"done":      j.Done,
+		"error":     j.Err,
+		"login_url": "/wp-admin",
+	}
+	if admin != "" {
+		out["installed"] = true
+		out["wp_admin"] = admin
+		out["wp_password"] = pass
+	}
+	okJSON(w, out, "")
 }
 
 func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {

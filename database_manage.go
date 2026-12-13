@@ -38,9 +38,14 @@ func mariadbReady() bool {
 // ensureMariaDBOnly 只装 MariaDB（不拖 PHP / wp-cli），并确保它在跑。
 func ensureMariaDBOnly() error {
 	if !hasBin("mariadb") || !hasBin("mariadbd") {
-		cmd := "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " + mariadbPackages
-		if out := runCmdTimeout(cmd, 10*time.Minute); !hasBin("mariadb") {
-			return fmt.Errorf("MariaDB 没装成功：%s", out)
+		// 别写死 apt：腾讯云/阿里云的国产系统镜像（OpenCloudOS、TencentOS、Anolis）是 dnf 系，
+		// 在那里跑 apt-get 只会得到一句 command not found，用户以为这个按钮坏了。
+		pm := detectPkgManager()
+		if pm == "" {
+			return fmt.Errorf("认不出这台机器的系统（apt / dnf / yum 都没有），装不了 MariaDB")
+		}
+		if failed := pkgInstallEach(10*time.Minute, webStackPackages(pm, true, false)); len(failed) > 0 || !hasBin("mariadb") {
+			return fmt.Errorf("MariaDB 没装上。装不上的包：%s", strings.Join(failed, "、"))
 		}
 	}
 	return ensureMariaDBRunning()

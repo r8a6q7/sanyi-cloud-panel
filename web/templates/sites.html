@@ -47,7 +47,7 @@
             <div class="ops" style="justify-content:flex-end">
               {{if $.IsAdmin}}
               {{if hasWP $.Databases .Name}}
-              <button class="btn btn-sm" disabled title="已经装过 WordPress">已装博客</button>
+              <button class="btn btn-sm" onclick="showWP({{.ID}})">已装博客·看账号</button>
               {{else}}
               <button class="btn btn-sm btn-primary" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}">装 WordPress</button>
               {{end}}
@@ -191,25 +191,58 @@ async function toggleSite(id) {
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
-// 一键装 WordPress：自动建库、下载、安装，返回的账号密码只显示一次
+// 一键装 WordPress：后台慢慢装，页面隔几秒问一次进度。
+// 不能干等着——补包、下载程序、装库加起来常常要三五分钟，浏览器早断了。
 async function installWP(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "给这个网站装 WordPress",
-    message: `将自动给「${Sanyi.esc(name)}」装好数据库和 WordPress，全程不用你动手，大约一两分钟。<br>装完会给你后台账号密码，记得保存。`,
+    message: `将自动给「${Sanyi.esc(name)}」建好数据库、下载中文版 WordPress 并装好。<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
     okText: "开始安装",
   });
   if (!ok) return;
-  Sanyi.toast("正在安装，别关页面，大约一两分钟");
   try {
-    const d = await Sanyi.api(`/api/sites/${id}/wordpress`, "POST");
+    await Sanyi.api(`/api/sites/${id}/wordpress`, "POST");
+  } catch (e) { Sanyi.toast(e.message, "error"); return; }
+
+  Sanyi.toast("开始装了，你可以先干别的，装完会弹出来");
+  let waited = 0;
+  const timer = setInterval(async () => {
+    waited += 4;
+    let d;
+    try { d = await Sanyi.api(`/api/sites/${id}/wordpress`); } catch (e) { return; }
+    if (d.error) {
+      clearInterval(timer);
+      Sanyi.toast("没装成：" + d.error, "error");
+      return;
+    }
+    if (d.done && d.installed) {
+      clearInterval(timer);
+      await Sanyi.confirmDialog({
+        title: "WordPress 装好了",
+        danger: false,
+        okText: "我记好了",
+        cancelText: "",
+        message: `打开 <b>http://你的域名/wp-admin</b> 就能登录后台。<br><br>后台账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>后台密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>这组密码随时能在这里点「已装博客·看账号」再看，先记下来更保险。`,
+      });
+      location.reload();
+      return;
+    }
+    if (waited > 900) { clearInterval(timer); Sanyi.toast("装了很久还没完，刷新页面看看站点状态", "error"); }
+  }, 4000);
+}
+
+// 已经装过的站，点一下就能再看后台账号
+async function showWP(id) {
+  try {
+    const d = await Sanyi.api(`/api/sites/${id}/wordpress`);
+    if (!d.installed) { Sanyi.toast("这个站好像没装成，可以重新点「装 WordPress」", "error"); return; }
     await Sanyi.confirmDialog({
-      title: "WordPress 装好了",
+      title: "这个站的后台账号",
       danger: false,
-      okText: "我记好了",
+      okText: "知道了",
       cancelText: "",
-      message: `后台账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>后台密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>这组密码只显示这一次，请马上记好。`,
+      message: `后台地址：<b>/wp-admin</b><br>账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>改了密码的话这里不会有变化，以你改的为准。`,
     });
-    location.reload();
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 

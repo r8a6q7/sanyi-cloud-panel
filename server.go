@@ -530,6 +530,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
+	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))
 
 	// API - 数据库
 	mux.HandleFunc("GET /api/databases", apiAuth(adminOnly(apiDatabasesList)))

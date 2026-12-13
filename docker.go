@@ -227,17 +227,6 @@ func dockerInstall() error {
 	return nil
 }
 
-// dockerInstallApt 走系统包（Ubuntu/Debian 的标准做法）。
-func dockerInstallApt() error {
-	// 包索引可能是空的，先更新；更新失败不代表装不了（索引或许已存在）
-	_, _, _ = runRoot("apt-get", []string{"update", "-qq"}, 3*time.Minute)
-	out, code, err := runRoot("apt-get", []string{"install", "-y", "docker.io"}, dockerInstallLimit)
-	if err != nil || code != 0 {
-		return fmt.Errorf("%s", firstLine(out))
-	}
-	return nil
-}
-
 // dockerInstallStatic 官方静态包：不碰 apt，下载解压放进 /usr/local/bin。
 func dockerInstallStatic() error {
 	if err := os.MkdirAll("/tmp/sanyi-docker", 0o755); err != nil {

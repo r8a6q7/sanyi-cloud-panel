@@ -1015,8 +1015,65 @@ func apiMarketInstall(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, nil, "装好了，服务已经跑起来")
 }
 
+// apiMarketWordpress 「常用软件」页那个一键部署：建站 + 装 WordPress 一条龙。
+// 以前这里只回一句"去别的地方点"，页面上却写着"自动建站、建库、安装"——
+// 用户点一次就以为是坏的。现在真接上了。
 func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
-	failJSON(w, "这里还没接上。要一键装 WordPress，去「我的网站」页面，在站点那一行点「装 WordPress」，会自动建库、配 PHP、装好", 1)
+	m := jsonBody(r)
+	name := strings.TrimSpace(strVal(m, "name"))
+	domain := strings.TrimSpace(strVal(m, "domain"))
+	if name == "" {
+		failJSON(w, "先给网站起个名字", 1)
+		return
+	}
+	if !safeToken(name) {
+		failJSON(w, "网站名不合法：只能字母、数字、点、横线、下划线", 1)
+		return
+	}
+	for _, site := range db.Sites {
+		if site.Name == name {
+			failJSON(w, "这个网站名已经用过了，换一个", 1)
+			return
+		}
+	}
+	if domain != "" && !safeToken(domain) {
+		failJSON(w, "域名不合法：只能字母、数字、点、横线", 1)
+		return
+	}
+	if domain == "" {
+		domain = name + ".example.com"
+	}
+	if why := domainTaken(domain, 0); why != "" {
+		failJSON(w, why, 1)
+		return
+	}
+	owner := 0
+	if me := currentUser(r); me != nil {
+		owner = me.ID
+	}
+	id, err := provisionSite(name, domain, filepath.Join(NginxWebRoot, name), 80, 0, "", "WordPress", owner)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	db.save()
+	db.logOp(sessionOf(r).Username, "新增站点", name)
+
+	// 站建好了，接着在后台装 WordPress，跟"我的网站"里点那个按钮是同一套流程
+	wpJobSet(id, func(j *wpJob) { *j = wpJob{Running: true} })
+	user := sessionOf(r).Username
+	go func() {
+		err := doWPDeploy(id, name, domain, user)
+		wpJobSet(id, func(j *wpJob) {
+			j.Running = false
+			j.Done = err == nil
+			if err != nil {
+				j.Err = err.Error()
+			}
+		})
+	}()
+	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true},
+		"网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码")
 }
 
 // ---------- 设置 ----------

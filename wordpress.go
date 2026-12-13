@@ -50,27 +50,152 @@ func hasBin(name string) bool {
 	return err == nil
 }
 
-// ensureAppStack 确认 MariaDB、PHP、wp-cli 都在；缺了就用固定命令装，命令不含用户输入。
+// phpCLI 找 php 可执行文件。
+// 宝塔这类第三方装法常把 php 放在 /www/server/php/<版本>/bin/php，根本不在 PATH 里，
+// 只认 PATH 会误判成"没装 PHP"，然后去装一遍，还把好好的站配成 502。
+func phpCLI() string {
+	if p, err := exec.LookPath("php"); err == nil {
+		return p
+	}
+	var best string
+	for _, pat := range []string{"/www/server/php/*/bin/php", "/usr/local/php*/bin/php", "/usr/bin/php[0-9]*"} {
+		m, _ := filepath.Glob(pat)
+		for _, p := range m {
+			if p > best { // 路径里带版本号，取最大的那个
+				best = p
+			}
+		}
+	}
+	return best
+}
+
+// phpModules 列出这个 php 实际带着哪些扩展。查不到就返回空表，交给后面的步骤自己报错。
+func phpModules(phpBin string) map[string]bool {
+	out := map[string]bool{}
+	if phpBin == "" {
+		return out
+	}
+	body, _, err := runRoot(phpBin, []string{"-m"}, 30*time.Second)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.ToLower(strings.TrimSpace(line))
+		if line != "" {
+			out[line] = true
+		}
+	}
+	return out
+}
+
+// wordPressNeedsPHP 跑 WordPress 必须有的扩展。
+// 少一个都装不起来，但报错全是"数据库连不上""解压失败"，看报错根本猜不到缺扩展。
+var wordPressNeedsPHP = []string{"mysqli", "curl", "mbstring", "zip"}
+
+// ensurePHPModules 缺哪个扩展就把对应的包装上，装不上再明确告诉用户缺什么。
+func ensurePHPModules(phpBin string) error {
+	pm := detectPkgManager()
+	if pm == "" {
+		return fmt.Errorf("认不出这台机器的系统（apt / dnf / yum 都没有），装不了 PHP 扩展")
+	}
+	var stillMissing []string
+	for _, ext := range wordPressNeedsPHP {
+		if phpModules(phpBin)[ext] {
+			continue
+		}
+		if _, err := pkgInstallFirst(3*time.Minute, extPkgCandidates(pm, ext)); err != nil {
+			stillMissing = append(stillMissing, ext)
+			continue
+		}
+	}
+	if len(stillMissing) == 0 && len(phpModules(phpBin)) > 0 {
+		// 装完再看一眼：包装上了但没启用（有些系统要单独 enable）也算没装
+		mods := phpModules(phpBin)
+		for _, ext := range wordPressNeedsPHP {
+			if !mods[ext] {
+				stillMissing = append(stillMissing, ext)
+			}
+		}
+	}
+	if len(stillMissing) > 0 {
+		return fmt.Errorf("这台机器的 PHP 缺 %s 扩展，WordPress 用不了。装好再来（apt/dnf 里搜 php- 开头的对应包）",
+			strings.Join(stillMissing, "、"))
+	}
+	return nil
+}
+
+// wpCliMirrors wp-cli 的下载源。国内机器上 raw.githubusercontent.com 时通时不通，
+// 只写一个源等于"能不能装成功看运气"。
+var wpCliMirrors = []string{
+	wpCliURL,
+	"https://github.com/wp-cli/builds/raw/gh-pages/phar/wp-cli.phar",
+	"https://cdn.jsdelivr.net/gh/wp-cli/builds@gh-pages/phar/wp-cli.phar",
+}
+
+// ensureWpCli 把 wp-cli.phar 下到 /usr/local/bin/wp，多个源依次试。
+func ensureWpCli() error {
+	if _, err := os.Stat(wpCliPath); err == nil {
+		return nil
+	}
+	tmp := wpCliPath + ".new"
+	var lastErr string
+	for _, u := range wpCliMirrors {
+		out, code, err := runRoot("curl", []string{"-fsSL", "--max-time", "90", "-o", tmp, u}, 2*time.Minute)
+		if err != nil || code != 0 {
+			lastErr = firstLine(out)
+			continue
+		}
+		// 下回来的东西得像个 PHP 文件，不然就是把错误页当程序装进去了
+		if head, rerr := os.ReadFile(tmp); rerr != nil || !strings.Contains(string(head[:min(len(head), 200)]), "<?php") {
+			lastErr = "下载回来的不是 wp-cli"
+			_ = os.Remove(tmp)
+			continue
+		}
+		if err := os.Chmod(tmp, 0o755); err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		if err := os.Rename(tmp, wpCliPath); err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		return nil
+	}
+	if lastErr == "" {
+		lastErr = "所有下载源都不通"
+	}
+	return fmt.Errorf("wp-cli 没下下来（%s）。检查服务器能不能连外网，或手工把 wp-cli.phar 放到 %s", lastErr, wpCliPath)
+}
+
+// ensureAppStack 确认「MariaDB + PHP（含扩展）+ wp-cli」都在；缺了就按当前系统的包管理器装。
+// 命令里不含任何用户输入。
 func ensureAppStack() error {
-	missing := []string{}
-	if !hasBin("mariadb") || !hasBin("mariadbd") {
-		missing = append(missing, mariadbPackages)
+	pm := detectPkgManager()
+	if pm == "" {
+		return fmt.Errorf("认不出这台机器的系统（apt / dnf / yum 都没有），装不了环境")
 	}
-	if !hasBin("php") || !hasBin("php-fpm") && !hasBin("php-fpm8.1") && !hasBin("php-fpm8.2") {
-		missing = append(missing, phpPackages)
-	}
-	if len(missing) > 0 {
-		cmd := "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
-			strings.Join(missing, " ")
-		if out := runCmdTimeout(cmd, 10*time.Minute); !hasBin("mariadb") {
-			return fmt.Errorf("环境没装成功：%s", out)
+	needDB := !hasBin("mariadb") || !hasBin("mariadbd")
+	phpBin := phpCLI()
+	needPHP := phpBin == "" || findFpmSocket() == ""
+	if needDB || needPHP {
+		pkgs := webStackPackages(pm, needDB, needPHP)
+		failed := pkgInstallEach(10*time.Minute, pkgs)
+		if needDB && (!hasBin("mariadb") || !hasBin("mariadbd")) {
+			return fmt.Errorf("MariaDB 没装上。装不上的包：%s", strings.Join(failed, "、"))
+		}
+		if needPHP {
+			phpBin = phpCLI()
+			if phpBin == "" || findFpmSocket() == "" {
+				return fmt.Errorf("PHP 没装上或没在跑。装不上的包：%s", strings.Join(failed, "、"))
+			}
 		}
 	}
-	if !hasBin("wp") {
-		cmd := "curl -fsSL " + wpCliURL + " -o " + wpCliPath + " && chmod +x " + wpCliPath
-		if out := runCmdTimeout(cmd, acmeOtherTimeout); !hasBin("wp") {
-			return fmt.Errorf("wp-cli 没装成功：%s", out)
-		}
+	// 有了 PHP 还得有跑 WordPress 要的那几个扩展：缺了报的错全是"数据库连不上"，最难查
+	if err := ensurePHPModules(phpBin); err != nil {
+		return err
+	}
+	if err := ensureWpCli(); err != nil {
+		return err
 	}
 	if err := ensureMariaDBRunning(); err != nil {
 		return err
@@ -260,10 +385,12 @@ func deployWordPress(opts WordPressOptions) error {
 		return fmt.Errorf("站点目录建不起来，无法继续")
 	}
 
-	// wp 以 root 运行并加 --allow-root：不受目录穿越限制，装完统一把文件交给 www-data。
+	// wp 以 root 运行并加 --allow-root：不受目录穿越限制，装完统一把文件交给网站用户。
+	// 用 php 显式去跑那个 phar：php 不在 PATH 时（宝塔就是），直接调 wp 会找不到解释器。
+	phpBin := phpCLI()
 	wp := func(extra ...string) (string, int, error) {
-		args := append([]string{"--path=" + root, "--no-color", "--allow-root"}, extra...)
-		return runRoot("wp", args, 8*time.Minute)
+		args := append([]string{wpCliPath, "--path=" + root, "--no-color", "--allow-root"}, extra...)
+		return runRoot(phpBin, args, 8*time.Minute)
 	}
 
 	// 1) 下载中文版

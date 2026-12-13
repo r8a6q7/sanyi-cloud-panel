@@ -124,3 +124,93 @@ func svcNameGlob(pattern string) string {
 	}
 	return strings.TrimSpace(out)
 }
+
+// ---------- 建站要用的包：名字按系统给 ----------
+
+// webStackPackages 返回「建网站/装 WordPress」需要的包名。
+// 同一个扩展各发行版叫法不同，混着塞会整单失败：dnf 遇到一个不存在的包就一个都不装，
+// 而 php-curl、php-xmlrpc 在 RHEL 系里根本没有独立包（curl 是内置的）。
+func webStackPackages(pm pkgManager, withMariaDB, withPHP bool) []string {
+	var out []string
+	if withMariaDB {
+		out = append(out, "mariadb-server")
+	}
+	if !withPHP {
+		return out
+	}
+	if pm.isRPM() {
+		out = append(out, "php-fpm", "php-cli", "php-mysqlnd", "php-gd",
+			"php-mbstring", "php-xml", "php-intl")
+	} else {
+		out = append(out, "php-fpm", "php-mysql", "php-cli", "php-curl", "php-gd",
+			"php-mbstring", "php-xml", "php-xmlrpc", "php-intl", "php-zip")
+	}
+	return out
+}
+
+// extPkgCandidates PHP 扩展在各大发行版里的包名候选。依次试，装上一个就算。
+// 列多个是因为同一个扩展连 RHEL 系内部都不统一（zip 有 php-zip 也有 php-pecl-zip）。
+func extPkgCandidates(pm pkgManager, ext string) []string {
+	rpm := map[string][]string{
+		"mysqli":   {"php-mysqlnd"},
+		"curl":     {"php-curl", "php-common"},
+		"mbstring": {"php-mbstring"},
+		"zip":      {"php-zip", "php-pecl-zip"},
+		"gd":       {"php-gd"},
+		"intl":     {"php-intl"},
+		"xml":      {"php-xml"},
+	}
+	deb := map[string][]string{
+		"mysqli":   {"php-mysql"},
+		"curl":     {"php-curl"},
+		"mbstring": {"php-mbstring"},
+		"zip":      {"php-zip"},
+		"gd":       {"php-gd"},
+		"intl":     {"php-intl"},
+		"xml":      {"php-xml"},
+	}
+	if pm.isRPM() {
+		return rpm[ext]
+	}
+	return deb[ext]
+}
+
+// pkgInstallFirst 一组候选包名，装上一个就停。全都不行返回最后一次的错。
+func pkgInstallFirst(timeout time.Duration, names []string) (string, error) {
+	var last error
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if err := pkgInstall(timeout, n); err == nil {
+			return n, nil
+		} else {
+			last = err
+		}
+	}
+	if last == nil {
+		last = fmt.Errorf("没有可用的包名")
+	}
+	return "", last
+}
+
+// pkgInstallFn 抽成变量：测试要模拟"某个包名在这台机器上不存在"。
+var pkgInstallFn = pkgInstall
+
+// pkgInstallEach 一批包一起装；整批失败再逐个重试，返回装不上的那些。
+// 一起装最快，但一个包名不存在就整单不装（dnf 尤其），退到逐个至少能装上能装的部分。
+func pkgInstallEach(timeout time.Duration, pkgs []string) []string {
+	if len(pkgs) == 0 {
+		return nil
+	}
+	if err := pkgInstallFn(timeout, pkgs...); err == nil {
+		return nil
+	}
+	var failed []string
+	for _, p := range pkgs {
+		if err := pkgInstallFn(timeout, p); err != nil {
+			failed = append(failed, p)
+		}
+	}
+	return failed
+}

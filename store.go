@@ -42,6 +42,12 @@ type Site struct {
 	// 站点管理员只能看见、只能操作 OwnerID 等于自己的站。
 	OwnerID   int    `json:"owner_id"`
 	CreatedAt string `json:"created_at"`
+	// 装过 WordPress 就记下后台账号。必须跟着台账一起落盘——只在内存里留着，
+	// 面板一重启（升级、改配置、机器重启）账号密码就彻底找不回来了，
+	// 用户只能去数据库里翻。列表接口那边会单独把这俩字段抹掉再返回，
+	// 所以只读令牌和页面列表都看不到密码，要看得单独请求那一个站。
+	WPAdmin string `json:"wp_admin,omitempty"`
+	WPPass  string `json:"wp_password,omitempty"`
 }
 
 type Database struct {
