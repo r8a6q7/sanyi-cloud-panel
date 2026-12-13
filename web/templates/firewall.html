@@ -91,7 +91,6 @@ function openAddRule() {
   Sanyi.formDialog({
     title: "添加防火墙规则",
     fields: [
-      { name: "direction", label: "方向", type: "select", value: "in", options: [{ value: "in", label: "入站（谁能连进来）" }] },
       { name: "protocol", label: "协议", type: "select", value: "tcp", options: [{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }] },
       { name: "port", label: "端口", placeholder: "例如 80 或 80,443（不支持 8000-9000 这种段）" },
       { name: "source", label: "来源 IP", value: "0.0.0.0/0", hint: "0.0.0.0/0 表示所有地址，填具体 IP 就是只放某人" },
