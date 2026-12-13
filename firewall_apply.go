@@ -152,6 +152,77 @@ func fwSource(src string) (string, string) {
 	return "", "来源得是 IPv4 地址（像 1.2.3.4）或网段（像 10.0.0.0/8）。全部都放就填 0.0.0.0/0"
 }
 
+// fwSrcNet 把台账里的来源写法统一成网段，裸地址按 /32 算。
+func fwSrcNet(s string) *net.IPNet {
+	if ip := net.ParseIP(s); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)}
+		}
+		return nil
+	}
+	if _, n, err := net.ParseCIDR(s); err == nil {
+		return n
+	}
+	return nil
+}
+
+// fwSrcOverlap 两个来源范围有没有交集。裸地址按 /32 比。
+func fwSrcOverlap(a, b string) bool {
+	if a == b {
+		return true
+	}
+	na, nb := fwSrcNet(a), fwSrcNet(b)
+	if na == nil || nb == nil {
+		return false
+	}
+	return na.Contains(nb.IP) || nb.Contains(na.IP)
+}
+
+// fwPortOverlap 两份端口清单（"80,443" 这种）有没有共同端口。
+func fwPortOverlap(a, b string) bool {
+	set := map[string]bool{}
+	for _, p := range strings.Split(a, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			set[p] = true
+		}
+	}
+	for _, p := range strings.Split(b, ",") {
+		if set[strings.TrimSpace(p)] {
+			return true
+		}
+	}
+	return false
+}
+
+// fwConflicts 挑出"同一个端口、动作相反、来源还重叠、并且已经生效"的老规则。
+//
+// 为什么要单独挑：系统里是后生效的排最前面（iptables 插链首）。新下发一条会
+// 盖住老的，可页面上老的那条还显示"已生效"——用户要是不懂这层，就会以为
+// "我明明留了一条拦住它的"，结果门是开着的。
+func fwConflicts(rules []FirewallRule, rule FirewallRule, selfID int) []FirewallRule {
+	var out []FirewallRule
+	for _, o := range rules {
+		if o.ID == selfID || o.Applied != 1 {
+			continue
+		}
+		if o.Protocol != rule.Protocol || o.Action == rule.Action {
+			continue
+		}
+		if !fwPortOverlap(o.Port, rule.Port) || !fwSrcOverlap(o.Source, rule.Source) {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// fwConflictWord 把"被盖住的那条"说成人话，接在操作结果后面。
+func fwConflictWord(o FirewallRule) string {
+	act := map[string]string{"deny": "拦住", "allow": "放行"}[o.Action]
+	return "另外提醒一句：你已经有一条「" + act + " " + o.Port + "/" + o.Protocol +
+		"，来源 " + o.Source + "」在生效着。系统里是后下的排前面，所以这两条一起看，算数的是新这条。"
+}
+
 // fwRuleDanger 这单规则执行完会不会把用户自己关在外面。返回空字符串表示安全。
 func fwRuleDanger(rule FirewallRule, panelPort int) string {
 	if rule.Action != "deny" {
@@ -541,7 +612,11 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 	}
 	db.save()
 	db.logOp(sessionOf(r).Username, "防火墙规则生效", fmt.Sprintf("%s/%s 来源 %s", rule.Port, rule.Protocol, rule.Source))
-	okJSON(w, nil, "规则已经在系统防火墙上生效了")
+	msg := "规则已经在系统防火墙上生效了"
+	if cs := fwConflicts(db.Rules, rule, id); len(cs) > 0 {
+		msg += "。" + fwConflictWord(cs[0])
+	}
+	okJSON(w, nil, msg)
 }
 
 func apiFirewallRevoke(w http.ResponseWriter, r *http.Request) {
@@ -578,5 +653,13 @@ func apiFirewallRevoke(w http.ResponseWriter, r *http.Request) {
 	db.mu.Unlock()
 	db.save()
 	db.logOp(sessionOf(r).Username, "防火墙规则撤回", fmt.Sprintf("%s/%s 来源 %s", rule.Port, rule.Protocol, rule.Source))
-	okJSON(w, nil, "已从系统防火墙撤回，规则还留在台账里")
+	msg := "已从系统防火墙撤回，规则还留在台账里"
+	// 撤回之后，同一端口上要是还剩一条反动作的老规则，行为会当场翻过来：
+	// 用户刚点了"撤回放行"，一刷新发现连不上了，会当成面板出毛病。
+	if cs := fwConflicts(db.Rules, rule, id); len(cs) > 0 {
+		msg += "。不过要留神：同一端口上还有一条「" +
+			map[string]string{"deny": "拦住", "allow": "放行"}[cs[0].Action] + " " +
+			cs[0].Port + "/" + cs[0].Protocol + "，来源 " + cs[0].Source + "」在生效着，现在算数的是它。"
+	}
+	okJSON(w, nil, msg)
 }
