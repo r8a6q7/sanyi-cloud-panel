@@ -521,11 +521,11 @@ async function loadGuard() {
     parts.push(`没装 nginx，系统里没有别人的站可谈`);
   } else if (d.site_count > 0) {
     parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.site_count} 个网站不归面板管</b>（面板不会去动它们）：</div>
-      <div style="word-break:break-all;margin-bottom:12px">${d.external_sites.map(Sanyi.esc).join("、")}</div>`);
+      <div style="word-break:break-all;margin-bottom:12px">${(d.external_sites || []).map(Sanyi.esc).join("、")}</div>`);
   }
   if (d.db_count > 0) {
     parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
-      <div style="word-break:break-all">${d.external_dbs.map(Sanyi.esc).join("、")}</div>`);
+      <div style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</div>`);
   }
   document.getElementById("guard-external").innerHTML =
     parts.length ? parts.join("") : "系统里没发现别人的网站和数据库，这台机器就是面板自己在用。";

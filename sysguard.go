@@ -85,9 +85,9 @@ var nginxServerBlock = regexp.MustCompile(`(?m)^\s*server\s*\{`)
 func scanExternalNginx(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return []string{}
 	}
-	var out []string
+	out := []string{}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
 			continue
@@ -114,13 +114,13 @@ func externalNginxConfs() []string {
 func externalDatabases() []string {
 	real, err := realDatabaseNames()
 	if err != nil {
-		return nil
+		return []string{}
 	}
 	known := map[string]bool{}
 	for _, d := range db.Dbs {
 		known[d.Name] = true
 	}
-	var out []string
+	out := []string{}
 	for n := range real {
 		if known[n] || systemDBNames[n] {
 			continue

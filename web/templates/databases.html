@@ -153,7 +153,7 @@ async function delDb(id, name) {
     box.style.display = "";
     box.innerHTML =
       `这台机器上还有 <b>${d.db_count}</b> 个数据库不归面板管：` +
-      `<span style="word-break:break-all">${d.external_dbs.map(Sanyi.esc).join("、")}</span>。` +
+      `<span style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</span>。` +
       `面板不会动它们，也不会出现在上面的表里；要用请自己手工接过来。`;
   } catch (e) {}
 })();
