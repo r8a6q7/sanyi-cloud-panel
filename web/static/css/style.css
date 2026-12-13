@@ -523,6 +523,44 @@ table.table { width: 100%; border-collapse: collapse; }
   .ob-step { flex-wrap: wrap; gap: 10px; }
 }
 
+/* 防火墙表格：手机上 8 列横着滑根本看不全（滑到右边前面的就没了），
+   干脆一条规则变成一张小卡，字段竖着排，按钮放最后一行。
+   label 用 td 的 data-label 自动带出来，不用在模板里重复写一遍。 */
+@media (max-width: 768px) {
+  .fw-table thead { display: none; }
+  .fw-table, .fw-table tbody, .fw-table tr, .fw-table td { display: block; width: auto; }
+  .fw-table tr {
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    margin: 10px 0;
+    padding: 6px 12px;
+    background: var(--panel);
+  }
+  .fw-table tr:hover td { background: transparent; }
+  .fw-table td {
+    border: none;
+    padding: 5px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 26px;
+  }
+  .fw-table td::before {
+    content: attr(data-label);
+    color: var(--text-3);
+    font-size: 12px;
+    flex: 0 0 58px;
+  }
+  /* 「方向」永远是入站（出站那项去掉了），手机上白占一行，藏掉 */
+  .fw-table td[data-label="方向"] { display: none; }
+  /* 备注空着只显示个「-」的行也别占地方 */
+  .fw-table td[data-label="备注"]:not(:has(b)) { overflow-wrap: anywhere; }
+  .fw-table td:last-child { padding-top: 10px; }
+  .fw-table td:last-child::before { content: none; }
+  .fw-table .ops { width: 100%; justify-content: flex-end !important; }
+  .fw-table .ops .btn { flex: 0 0 auto; min-width: 76px; justify-content: center; }
+}
+
 /* 超小屏（≤380px）再收一档 */
 @media (max-width: 380px) {
   .grid-4 { grid-template-columns: 1fr; }

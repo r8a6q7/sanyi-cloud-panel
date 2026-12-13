@@ -180,8 +180,12 @@ func getPageTemplate(page string) *template.Template {
 // 会出现最坑的一种现象：接口都通了、功能也实现了，页面上就是没有那个按钮。
 // install.sh 会在 web/VERSION 里写下当时装的版本号，这里拿来对一下。
 //
-// 没有 VERSION 文件的老安装按"对不上"处理，宁可按提示跑一遍安装脚本，
-// 也别让人对着一个看不见新功能的页面反复怀疑自己。
+// 找不到 VERSION 文件时不报"对不上"。
+// 理由：只换程序不换 web 的那种坑里，web 目录一定还留着上一次安装写的旧
+// VERSION（install.sh 每次都写），所以照样能抓到。反过来，完全没有 VERSION
+// 说明这套页面根本不是安装脚本铺的（本地直接跑程序、手动解压覆盖），
+// 这种时候新旧根本判断不了——按"对不上"报警只会让人白跑一遍安装脚本、
+// 还多一次重启。判断不了就闭嘴。
 var (
 	webStaleOnce  sync.Once
 	webStaleVal   bool
@@ -206,7 +210,8 @@ func webAssetsStale() (bool, string) {
 			webStaleVal = v != PanelVersion
 			return
 		}
-		webStaleVal = true
+		// 一个版本标记都没读到：判断不了，不误报。
+		webStaleVal = false
 	})
 	return webStaleVal, webStaleFound
 }

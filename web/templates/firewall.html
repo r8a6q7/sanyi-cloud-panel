@@ -15,6 +15,9 @@
   新增时勾上“添加后立即生效”就会真的下发；也可以先登记，事后点“生效”。
   <br><b>两道保险：</b>会把 22 端口或面板的 {{.FwPanelPort}} 端口对整个互联网关掉的规则，面板直接不执行、也不让登记——
   那种规则一执行你就彻底进不来了。
+  <br><b>Docker 开的容器不在管：</b>用 Docker 跑的程序，外面能不能连进来取决于 Docker 自己的端口映射
+  （建容器时那串 <span class="mono">-p 8000:80</span>），不走这里的入站规则。所以在这里“放行”它不生效，
+  <b>在这里“拦住”它其实也拦不住</b>——真想关掉一个容器端口，得去改 Docker 那边的映射。
   <br><b>两点要知道：</b>面板写进去的规则排在系统原有规则最前面，要是你的机器还开着云厂商的安全组或主机安全拦截，
   两边冲突时以面板为准；列表里的「已生效」是<b>当时下发成功的记录</b>，之后你手工改过防火墙或重启过，
   状态可能对不上，以系统里实际规则为准。
@@ -42,33 +45,33 @@
 
 <div class="card">
   <div class="table-wrap">
-    <table class="table">
+    <table class="table fw-table">
       <thead>
         <tr><th>进/出</th><th>协议</th><th>哪个门（端口）</th><th>谁可以来（IP）</th><th>放行/拦住</th><th>系统里</th><th>备注</th><th style="text-align:right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Rules}}
         <tr>
-          <td class="mono">{{if eq .Direction "in"}}入站{{else}}出站{{end}}</td>
-          <td><span class="tag tag-teal">{{.Protocol}}</span></td>
-          <td class="mono"><b>{{.Port}}</b></td>
-          <td class="mono">{{.Source}}</td>
-          <td>
+          <td class="mono" data-label="方向">{{if eq .Direction "in"}}入站{{else}}出站{{end}}</td>
+          <td data-label="协议"><span class="tag tag-teal">{{.Protocol}}</span></td>
+          <td class="mono" data-label="端口"><b>{{.Port}}</b></td>
+          <td class="mono" data-label="来源">{{.Source}}</td>
+          <td data-label="动作">
             {{if eq .Action "allow"}}
               <span class="tag tag-green"><i class="t-dot"></i>放行</span>
             {{else}}
               <span class="tag tag-red"><i class="t-dot"></i>拒绝</span>
             {{end}}
           </td>
-          <td>
+          <td data-label="系统里">
             {{if eq .Applied 1}}
               <span class="tag tag-green" title="{{.Backend}} · {{.AppliedAt}}">已生效</span>
             {{else}}
               <span class="tag" style="background:var(--bg-3);color:var(--text-2)">仅登记</span>
             {{end}}
           </td>
-          <td style="color:var(--text-2)">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
-          <td>
+          <td style="color:var(--text-2)" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td data-label="操作">
             <div class="ops" style="justify-content:flex-end">
               {{if eq .Applied 1}}
                 <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}')">撤回</button>

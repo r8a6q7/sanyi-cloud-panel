@@ -27,16 +27,19 @@ const (
 
 	// 单条防火墙命令的超时。正常毫秒级，12 秒足够；万一系统卡住也不能没完没了。
 	fwOpTimeout = 12 * time.Second
-	// 一次下发/撤回的总预算。
-	// 这些操作是在面板的全局写锁里跑的：真卡住的话整站都会连着没响应，
-	// 所以必须有个硬上限，超了就停手、并且把已经打进去的撤回来。
-	fwTotalBudget = 40 * time.Second
+	// 一次撤回用多久算超时。
 	fwUndoTimeout = 5 * time.Second
 
 	// 规则条数上限。每多一条就多一次系统调用、页面多渲染一行，
 	// 不封顶的话台账和页面都能被拖垮。
 	maxFwRules = 200
 )
+
+// fwTotalBudget 一次下发/撤回的总预算。
+// 这些操作是在面板的全局写锁里跑的：真卡住的话整站都会连着没响应，
+// 所以必须有个硬上限，超了就停手、并且把已经打进去的撤回来。
+// 用 var 而不是 const，是为了测试能把它调小来真验一次超时回滚。
+var fwTotalBudget = 40 * time.Second
 
 // clipRunes 按字符数截断，避免把中文截成半个；超了就在末尾加个省略号。
 func clipRunes(s string, n int) string {
@@ -56,16 +59,16 @@ type fwBackend struct {
 // detectFirewall 老实识别这台机器现在靠哪套在干活。
 // 老代码只看"命令存不存在"就报"运行中"，那是假的：firewalld 装着没开也算运行中。
 func detectFirewall() fwBackend {
-	hasFirewalld := runCmd("command -v firewall-cmd") != ""
+	hasFirewalld := fwProbe("command -v firewall-cmd") != ""
 	if hasFirewalld {
-		if strings.TrimSpace(runCmd("systemctl is-active firewalld 2>/dev/null")) == "active" &&
-			strings.TrimSpace(runCmd("firewall-cmd --state 2>/dev/null")) == "running" {
+		if strings.TrimSpace(fwProbe("systemctl is-active firewalld 2>/dev/null")) == "active" &&
+			strings.TrimSpace(fwProbe("firewall-cmd --state 2>/dev/null")) == "running" {
 			return fwBackend{Kind: fwKindFirewalld, Active: true, Note: "用 firewalld 下发，永久生效，重启也在"}
 		}
 	}
-	hasUFW := runCmd("command -v ufw") != ""
+	hasUFW := fwProbe("command -v ufw") != ""
 	if hasUFW {
-		first := runCmd("ufw status 2>/dev/null | head -1")
+		first := fwProbe("ufw status 2>/dev/null | head -1")
 		if strings.Contains(first, "Status: active") {
 			return fwBackend{Kind: fwKindUFW, Active: true, Note: "用 ufw 下发，立即生效"}
 		}
@@ -73,13 +76,13 @@ func detectFirewall() fwBackend {
 	if hasFirewalld || hasUFW {
 		// 装了但没开。这时候直写 iptables 是能生效的（没人管这张表），
 		// 但要说清楚：重启以后就没了，而且用户可能以为开着的防火墙在管。
-		if runCmd("command -v iptables") != "" {
+		if fwProbe("command -v iptables") != "" {
 			return fwBackend{Kind: fwKindIptables, Active: true,
 				Note: "firewalld/ufw 装了但没在跑，改成直接写 iptables：立即生效，但重启后会丢"}
 		}
 		return fwBackend{Kind: fwKindNone, Active: false, Note: "装了防火墙工具但都没启用，下发不了，只能登记"}
 	}
-	if runCmd("command -v iptables") != "" {
+	if fwProbe("command -v iptables") != "" {
 		return fwBackend{Kind: fwKindIptables, Active: true,
 			Note: "这台机器没开 firewalld/ufw，直接写 iptables：立即生效，但重启后会丢"}
 	}
@@ -210,28 +213,52 @@ func fwBuildArgs(kind string, rule FirewallRule, port string) (applyBin string, 
 }
 
 // fwRun 跑一条防火墙命令。code != 0 时报中文原因，把原始输出带上，别让人猜。
+// fwExec / fwProbe 是"真正去动系统"的两个出口，抽成变量只为一件事：
+// 让单元测试能换掉它们。firewalld 和 ufw 这两支在一台只有 iptables 的机器上
+// 永远跑不到，不换掉执行器就只能靠肉眼读代码——那不算验证过。
+var (
+	fwExec  = fwExecReal
+	fwProbe = runCmd
+)
+
 func fwRun(bin string, args []string) (string, error) {
-	return fwRunT(bin, args, fwOpTimeout)
+	return fwExec(bin, args, fwOpTimeout)
 }
 
-func fwRunT(bin string, args []string, timeout time.Duration) (string, error) {
+func fwExecReal(bin string, args []string, timeout time.Duration) (string, error) {
 	out, code, err := runRoot(bin, args, timeout)
-	// 超时的时候输出经常是空的，这时候得把"为什么"说清楚，
-	// 否则用户只看到"没成功："后面一片空白。
-	reason := firstLine(out)
-	if reason == "" && err != nil {
-		reason = err.Error()
+	return out, fwExplain(bin, out, code, err)
+}
+
+// fwExplain 把"命令没成"翻译成用户能看懂的一句话。
+// 单独拎出来是为了能测——原来的写法必须真的 spawn 一个进程，
+// 跑测试的环境不是 root 就永远测不到，等于这句话没人验过。
+// 超时的时候输出经常是空的，这时候得把"为什么"说清楚，
+// 否则用户只看到"没成功："后面一片空白。
+func fwExplain(bin, out string, code int, err error) error {
+	if err == nil && code == 0 {
+		return nil
 	}
-	if reason == "" && code != 0 {
+	reason := firstLine(out)
+	switch {
+	case reason != "":
+		// 系统有话说就以它为准
+	case err != nil && strings.Contains(err.Error(), "超时"):
+		reason = "命令卡住超时了"
+	case err != nil && code > 0 && strings.Contains(err.Error(), "exit status"):
+		// Go 给的 "exit status 2" 是英文，换成中文更好懂
+		reason = "退出码 " + strconv.Itoa(code) + "，系统没给任何提示"
+	case err != nil:
+		reason = err.Error()
+	case code != 0:
 		reason = "退出码 " + strconv.Itoa(code)
+	default:
+		reason = "没有输出，退出码 0 但命令异常"
 	}
 	if err != nil {
-		return out, fmt.Errorf("执行 %s 没成功：%s", bin, reason)
+		return fmt.Errorf("执行 %s 没成功：%s", bin, reason)
 	}
-	if code != 0 {
-		return out, fmt.Errorf("%s 报错：%s", bin, reason)
-	}
-	return out, nil
+	return fmt.Errorf("%s 报错：%s", bin, reason)
 }
 
 // fwErrSaysExists 这条规则在系统里本来就有一模一样的。
@@ -323,10 +350,10 @@ func fwRollback(kind string, rule FirewallRule, ports []string, failedAt string)
 		if err != nil {
 			continue
 		}
-		fwRunT(bin, args, fwUndoTimeout)
+		fwExec(bin, args, fwUndoTimeout)
 	}
 	if kind == fwKindFirewalld {
-		fwRunT("firewall-cmd", []string{"--reload"}, fwUndoTimeout)
+		fwExec("firewall-cmd", []string{"--reload"}, fwUndoTimeout)
 	}
 }
 

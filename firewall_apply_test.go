@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFwPorts(t *testing.T) {
@@ -286,5 +288,412 @@ func TestClipRunes(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "…") {
 		t.Error("截断了要留个省略号，让人知道后面还有")
+	}
+}
+
+// ---------- 用假执行器跑真正的下发/撤回 ----------
+// 这几支原来覆盖率是 0：真机上只有 iptables，firewalld / ufw 根本跑不到。
+// 把执行器换成假的以后，命令序列、顺序、失败回滚、幂等都能验。
+
+type fakeExec struct {
+	calls []string
+	// 按 bin+参数 里的关键字返回错误，模拟某一步失败
+	failOn  string
+	failErr error
+	delay   time.Duration
+}
+
+func (f *fakeExec) install(t *testing.T) {
+	t.Helper()
+	oldExec, oldProbe := fwExec, fwProbe
+	fwExec = func(bin string, args []string, timeout time.Duration) (string, error) {
+		line := bin + " " + strings.Join(args, " ")
+		f.calls = append(f.calls, line)
+		if f.delay > 0 {
+			time.Sleep(f.delay)
+		}
+		if f.failOn != "" && strings.Contains(line, f.failOn) {
+			return "", f.failErr
+		}
+		return "", nil
+	}
+	fwProbe = func(cmd string) string { return "" }
+	t.Cleanup(func() { fwExec, fwProbe = oldExec, oldProbe })
+}
+
+func (f *fakeExec) reset() { f.calls = nil }
+
+func (f *fakeExec) contains(sub string) bool {
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeExec) count(sub string) int {
+	n := 0
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+// 强行指定"这台机器用哪个后端"，绕开真实探测
+func forceBackend(t *testing.T, kind string) {
+	t.Helper()
+	old := fwProbe
+	fwProbe = func(cmd string) string {
+		switch kind {
+		case fwKindFirewalld:
+			if strings.Contains(cmd, "is-active") {
+				return "active"
+			}
+			if strings.Contains(cmd, "--state") {
+				return "running"
+			}
+			if strings.Contains(cmd, "firewall-cmd") {
+				return "/usr/bin/firewall-cmd"
+			}
+		case fwKindUFW:
+			if strings.Contains(cmd, "ufw status") {
+				return "Status: active"
+			}
+			if strings.Contains(cmd, "ufw") {
+				return "/usr/sbin/ufw"
+			}
+		case fwKindIptables:
+			if strings.Contains(cmd, "iptables") {
+				return "/usr/sbin/iptables"
+			}
+		}
+		return ""
+	}
+	t.Cleanup(func() { fwProbe = old })
+}
+
+func TestDetectFirewallBranches(t *testing.T) {
+	cases := []struct {
+		name  string
+		probe func(string) string
+		want  string
+	}{
+		{"firewalld 真在跑", func(c string) string {
+			switch {
+			case strings.Contains(c, "command -v firewall-cmd"):
+				return "/usr/bin/firewall-cmd"
+			case strings.Contains(c, "is-active"):
+				return "active"
+			case strings.Contains(c, "--state"):
+				return "running"
+			}
+			return ""
+		}, fwKindFirewalld},
+		{"装了 firewalld 但没启动，ufw 也没开，退 iptables", func(c string) string {
+			switch {
+			case strings.Contains(c, "command -v firewall-cmd"):
+				return "/usr/bin/firewall-cmd"
+			case strings.Contains(c, "command -v iptables"):
+				return "/usr/sbin/iptables"
+			}
+			return ""
+		}, fwKindIptables},
+		{"ufw 真的是 active", func(c string) string {
+			switch {
+			case strings.Contains(c, "command -v ufw"):
+				return "/usr/sbin/ufw"
+			case strings.Contains(c, "ufw status"):
+				return "Status: active"
+			}
+			return ""
+		}, fwKindUFW},
+		{"ufw 装了但是 inactive", func(c string) string {
+			switch {
+			case strings.Contains(c, "command -v ufw"):
+				return "/usr/sbin/ufw"
+			case strings.Contains(c, "ufw status"):
+				return "Status: inactive"
+			case strings.Contains(c, "command -v iptables"):
+				return "/usr/sbin/iptables"
+			}
+			return ""
+		}, fwKindIptables},
+		{"只有 iptables", func(c string) string {
+			if strings.Contains(c, "command -v iptables") {
+				return "/usr/sbin/iptables"
+			}
+			return ""
+		}, fwKindIptables},
+		{"什么都没有", func(c string) string { return "" }, fwKindNone},
+	}
+	old := fwProbe
+	defer func() { fwProbe = old }()
+	for _, c := range cases {
+		fwProbe = c.probe
+		be := detectFirewall()
+		if be.Kind != c.want {
+			t.Errorf("%s：识别成 %q，期望 %q（说明：%s）", c.name, be.Kind, c.want, be.Note)
+		}
+		if be.Note == "" {
+			t.Errorf("%s：说明不能空着", c.name)
+		}
+		if c.want == fwKindNone && be.Active {
+			t.Errorf("%s：没有后端不能标成可用", c.name)
+		}
+	}
+}
+
+func TestFwApplyCmdSequences(t *testing.T) {
+	fe := &fakeExec{}
+	fe.install(t)
+	rule := FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"}
+
+	forceBackend(t, fwKindIptables)
+	if err := fwApply(rule); err != nil {
+		t.Fatalf("iptables 下发失败：%v", err)
+	}
+	if fe.count("iptables -I INPUT") != 2 {
+		t.Errorf("两个端口应当插两条，实际：%v", fe.calls)
+	}
+	if !fe.contains("--dport 80") || !fe.contains("--dport 443") {
+		t.Errorf("两个端口都要下到，实际：%v", fe.calls)
+	}
+
+	// firewalld：每个端口一条永久规则，最后只 reload 一次
+	fe.reset()
+	forceBackend(t, fwKindFirewalld)
+	if err := fwApply(rule); err != nil {
+		t.Fatalf("firewalld 下发失败：%v", err)
+	}
+	if fe.count("--add-rich-rule") != 2 {
+		t.Errorf("两个端口应当加两条 rich rule，实际：%v", fe.calls)
+	}
+	if fe.count("--reload") != 1 {
+		t.Errorf("reload 只该跑一次，实际：%v", fe.calls)
+	}
+	if fe.calls[len(fe.calls)-1] != "firewall-cmd --reload" {
+		t.Errorf("reload 必须是最后一步，实际：%v", fe.calls)
+	}
+
+	// ufw：每个端口一条 allow
+	fe.reset()
+	forceBackend(t, fwKindUFW)
+	if err := fwApply(rule); err != nil {
+		t.Fatalf("ufw 下发失败：%v", err)
+	}
+	if fe.count("ufw allow from any") != 2 {
+		t.Errorf("ufw 两个端口应当放行两次，实际：%v", fe.calls)
+	}
+}
+
+func TestFwApplyFailureRollsBack(t *testing.T) {
+	fe := &fakeExec{}
+	fe.install(t)
+	forceBackend(t, fwKindIptables)
+	// 第二个端口失败
+	fe.failOn = "--dport 443"
+	fe.failErr = errors.New("iptables 报错：boom")
+
+	err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"})
+	if err == nil {
+		t.Fatal("应当报错")
+	}
+	// 80 必须先插、失败后必须被删掉，不能留半截
+	if !fe.contains("-I INPUT") || !fe.contains("-D INPUT") {
+		t.Errorf("已经生效的 80 端口必须被回滚，实际：%v", fe.calls)
+	}
+	if fe.contains("-D INPUT -s 0.0.0.0/0 -p tcp --dport 443") {
+		t.Errorf("没插成功的 443 不该去删，实际：%v", fe.calls)
+	}
+}
+
+// firewalld 里已经有这条规则时不能报错，否则用户点两次「生效」就永远失败。
+func TestFwApplyTreatsAlreadyEnabledAsOK(t *testing.T) {
+	fe := &fakeExec{}
+	fe.install(t)
+	forceBackend(t, fwKindFirewalld)
+	fe.failOn = "--add-rich-rule"
+	fe.failErr = errors.New(`firewall-cmd 报错：Error: ALREADY_ENABLED: rule family="ipv4" ...`)
+
+	if err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}); err != nil {
+		t.Fatalf("已经存在应当算成功，实际报错：%v", err)
+	}
+	if !fe.contains("--reload") {
+		t.Errorf("即使规则已存在，也该 reload 一次让状态一致，实际：%v", fe.calls)
+	}
+}
+
+func TestFwRevokeCmdSequences(t *testing.T) {
+	fe := &fakeExec{}
+	fe.install(t)
+	rule := FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"}
+
+	forceBackend(t, fwKindIptables)
+	if err := fwRevoke(rule); err != nil {
+		t.Fatalf("iptables 撤回失败：%v", err)
+	}
+	if fe.count("iptables -D INPUT") != 2 {
+		t.Errorf("两个端口都要删，实际：%v", fe.calls)
+	}
+
+	fe.reset()
+	forceBackend(t, fwKindFirewalld)
+	if err := fwRevoke(rule); err != nil {
+		t.Fatalf("firewalld 撤回失败：%v", err)
+	}
+	if fe.count("--remove-rich-rule") != 2 || fe.count("--reload") != 1 {
+		t.Errorf("firewalld 撤回应当删两条再 reload 一次，实际：%v", fe.calls)
+	}
+
+	fe.reset()
+	forceBackend(t, fwKindUFW)
+	if err := fwRevoke(rule); err != nil {
+		t.Fatalf("ufw 撤回失败：%v", err)
+	}
+	if fe.count("ufw delete allow") != 2 {
+		t.Errorf("ufw 撤回应当是 delete + 原参数，实际：%v", fe.calls)
+	}
+}
+
+// 系统里本来就没有这条规则时，撤回也算成功——否则手工删过一次就永远撤不掉。
+func TestFwRevokeIdempotent(t *testing.T) {
+	cases := []struct {
+		kind string
+		msg  string
+	}{
+		{fwKindFirewalld, "firewall-cmd 报错：Warning: NOT_ENABLED: rule ..."},
+		{fwKindUFW, "ufw 报错：Could not delete non-existent rule"},
+		{fwKindIptables, "iptables 报错：Bad rule (does a matching rule exist in that chain?)."},
+	}
+	for _, c := range cases {
+		fe := &fakeExec{}
+		fe.install(t)
+		forceBackend(t, c.kind)
+		fe.failOn = "80"
+		fe.failErr = errors.New(c.msg)
+		if err := fwRevoke(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}); err != nil {
+			t.Errorf("%s：本来就没有这条规则，撤回应当算成功，实际报错：%v", c.kind, err)
+		}
+	}
+}
+
+// 真正的错（不是"本来就没有"）必须报出来，不能吞掉。
+func TestFwRevokeReportsRealErrors(t *testing.T) {
+	fe := &fakeExec{}
+	fe.install(t)
+	forceBackend(t, fwKindIptables)
+	fe.failOn = "iptables -D"
+	fe.failErr = errors.New("iptables 报错：Permission denied")
+
+	if err := fwRevoke(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}); err == nil {
+		t.Fatal("权限错误必须报出来，不能被当成撤回成功")
+	}
+}
+
+// 超时必须停手并回滚，不能无限期占着面板的写锁。
+func TestFwApplyRespectsBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("这条要等真实时间")
+	}
+	fe := &fakeExec{delay: 30 * time.Millisecond}
+	fe.install(t)
+	forceBackend(t, fwKindIptables)
+	// 拿一条本该瞬间完成的规则不行，得让总预算先耗尽：临时把预算改小
+	old := fwTotalBudget
+	fwTotalBudget = 50 * time.Millisecond
+	defer func() { fwTotalBudget = old }()
+
+	err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "1,2,3,4,5", Source: "0.0.0.0/0"})
+	if err == nil {
+		t.Fatal("超预算应当停下并报错")
+	}
+	if !strings.Contains(err.Error(), "太慢") {
+		t.Errorf("要说清是响应太慢，实际：%v", err)
+	}
+	if !fe.contains("-D INPUT") {
+		t.Errorf("停手前要把已经打进去的撤回来，实际：%v", fe.calls)
+	}
+}
+
+// fwExplain 是用户真正看到的那句话，逐种情况验。
+func TestFwExplainMessages(t *testing.T) {
+	cases := []struct {
+		name    string
+		out     string
+		code    int
+		err     error
+		wantNil bool
+		mustHas []string
+		mustNot []string
+	}{
+		{name: "一切正常", out: "", code: 0, err: nil, wantNil: true},
+		{
+			name: "系统有话说", out: `Error: ALREADY_ENABLED: rule family="ipv4"`, code: 1,
+			err: errors.New("exit status 1"), mustHas: []string{"ALREADY_ENABLED"},
+		},
+		{
+			name: "系统一声不吭只给退出码", out: "", code: 2, err: errors.New("exit status 2"),
+			mustHas: []string{"退出码 2", "没给任何提示"},
+		},
+		{
+			name: "卡住超时", out: "", code: -1, err: errors.New("执行超时"),
+			mustHas: []string{"超时"}, mustNot: []string{"-1"},
+		},
+		{
+			name: "命令压根跑不起来", out: "", code: -1, err: errors.New("fork/exec /usr/sbin/iptables: no such file or directory"),
+			mustHas: []string{"no such file"},
+		},
+		{
+			name: "有退出码却没有错误对象", out: "", code: 5, err: nil,
+			mustHas: []string{"5"},
+		},
+	}
+	for _, c := range cases {
+		err := fwExplain("iptables", c.out, c.code, c.err)
+		if c.wantNil {
+			if err != nil {
+				t.Errorf("%s：不该报错，实际 %v", c.name, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%s：必须报错", c.name)
+			continue
+		}
+		msg := err.Error()
+		for _, w := range c.mustHas {
+			if !strings.Contains(msg, w) {
+				t.Errorf("%s：要含 %q，实际 %q", c.name, w, msg)
+			}
+		}
+		for _, w := range c.mustNot {
+			if strings.Contains(msg, w) {
+				t.Errorf("%s：不该含 %q，实际 %q", c.name, w, msg)
+			}
+		}
+		if strings.HasSuffix(strings.TrimSpace(msg), "：") {
+			t.Errorf("%s：冒号后面不能空着，实际 %q", c.name, msg)
+		}
+	}
+}
+
+// 真去 spawn 一次，确认拼装和实际进程对得上（非 root 环境跳过）
+func TestFwExecRealEndToEnd(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("非 root 会走 sudo，跳过")
+	}
+	if _, err := fwExecReal("/bin/true", nil, fwOpTimeout); err != nil {
+		t.Errorf("正常执行不该报错：%v", err)
+	}
+	_, err := fwExecReal("/bin/sh", []string{"-c", "echo 'Error: ALREADY_ENABLED: x' >&2; exit 1"}, fwOpTimeout)
+	if err == nil || !strings.Contains(err.Error(), "ALREADY_ENABLED") {
+		t.Errorf("要带上系统原话，实际：%v", err)
+	}
+	_, err = fwExecReal("/bin/sleep", []string{"5"}, 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "超时") {
+		t.Errorf("超时要报超时，实际：%v", err)
 	}
 }
