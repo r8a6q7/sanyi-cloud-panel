@@ -59,6 +59,10 @@ type fwBackend struct {
 
 // detectFirewall 老实识别这台机器现在靠哪套在干活。
 // 老代码只看"命令存不存在"就报"运行中"，那是假的：firewalld 装着没开也算运行中。
+// fwDetect 是"这台机器到底用哪套防火墙"的入口。抽成变量只为测试能钉住某一支，
+// 生产里就是 detectFirewall 本身。
+var fwDetect = detectFirewall
+
 func detectFirewall() fwBackend {
 	hasFirewalld := fwProbe("command -v firewall-cmd") != ""
 	if hasFirewalld {
@@ -485,7 +489,7 @@ func fwErrSaysMissing(err error) bool {
 // 返回后端是为了让台账记的是"真的下发时用的那套"，而不是事后重新探测一遍——
 // 探测要多跑三条系统命令，而且机器上刚好有变动的话会记成另一套。
 func fwApply(rule FirewallRule) (string, error) {
-	be := detectFirewall()
+	be := fwDetect()
 	if be.Kind == fwKindNone {
 		return "", fmt.Errorf("%s", be.Note)
 	}
@@ -522,16 +526,42 @@ func fwApply(rule FirewallRule) (string, error) {
 			// 不能留下"台账说没生效、系统里其实生效了"的半截状态，
 			// 否则用户以后既看不到也撤不掉。回滚已经成功的端口。
 			fwRollback(be.Kind, rule, ports, p)
-			return "", err
+			// 回滚是"尽力而为"，回滚自己也可能失败。与其让用户猜门到底开没开，
+			// 不如问一句系统，把剩下的原样报出来。
+			left := fwLeftover(be.Kind, rule, ports)
+			if len(left) > 0 {
+				return "", fmt.Errorf("%v。已经试着把打进去的部分撤回来，但系统里还剩 %s 这几条没撤掉——点上面的「核对一下」能看到，也可以再点一次「撤回」", err, strings.Join(left, "、"))
+			}
+			return "", fmt.Errorf("%v。打进去的部分已经撤回来了，系统里没留东西，可以放心重试", err)
 		}
 	}
 	if be.Kind == fwKindFirewalld {
 		// --permanent 只写配置，不 reload 不生效
 		if _, err := fwRun("firewall-cmd", []string{"--reload"}); err != nil {
-			return "", err
+			// 这一步失败最阴：永久配置里已经有这条了，只是运行时还没加载。
+			// 面板会告诉用户"没成功"，可下一次谁 reload、或者机器一重启，
+			// 它自己就冒出来了——一条用户以为不存在、也从来撤不掉的规则。
+			// 所以必须立刻把刚写进永久配置的那部分抹掉。
+			fwRollback(be.Kind, rule, ports, "")
+			return "", fmt.Errorf("规则已经写进永久配置了，但让防火墙重新加载时失败：%v。刚写进去的部分已经撤掉，这次算没生效", err)
 		}
 	}
 	return be.Kind, nil
+}
+
+// fwLeftover 数一数：这次下发实际上在系统里留下了哪些端口。
+// 只有 iptables 能逐条问得清楚，别的后端老实说"不知道"，返回空。
+func fwLeftover(kind string, rule FirewallRule, ports []string) []string {
+	if kind != fwKindIptables {
+		return nil
+	}
+	var left []string
+	for _, p := range ports {
+		if fwCheckOne(rule, p) == "ok" {
+			left = append(left, p)
+		}
+	}
+	return left
 }
 
 // fwRollback 把已经成功打进去的端口撤回来，best-effort，不再往上冒错。
@@ -554,7 +584,7 @@ func fwRollback(kind string, rule FirewallRule, ports []string, failedAt string)
 // fwRevoke 撤回单条规则。规则本来就不在系统里，也算撤回成功（要幂等，
 // 否则用户手工删过一次以后就永远撤不掉了）。
 func fwRevoke(rule FirewallRule) error {
-	be := detectFirewall()
+	be := fwDetect()
 	if be.Kind == fwKindNone {
 		return fmt.Errorf("%s", be.Note)
 	}
@@ -587,7 +617,18 @@ func fwRevoke(rule FirewallRule) error {
 			lastErr = err
 		}
 	}
-	return lastErr
+	if lastErr == nil {
+		return nil
+	}
+	// 撤到一半出岔子，最想知道的是"现在门到底还关着几条"。
+	// 与其让用户自己数，不如问一句系统。问不到就老实说问不到。
+	if be.Kind == fwKindIptables {
+		if left := fwLeftover(be.Kind, rule, ports); len(left) > 0 {
+			return fmt.Errorf("%v。系统里这几条还在：%s，再点一次「撤回」试试", lastErr, strings.Join(left, "、"))
+		}
+		return fmt.Errorf("%v。实际上已经都撤掉了，刷新一下页面看看", lastErr)
+	}
+	return fmt.Errorf("%v。这套防火墙没法逐条确认撤干净没有，去系统里看一眼更保险", lastErr)
 }
 
 // ---------- HTTP ----------
