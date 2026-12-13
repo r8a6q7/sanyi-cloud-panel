@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -452,8 +453,13 @@ func TestFwApplyCmdSequences(t *testing.T) {
 	rule := FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"}
 
 	forceBackend(t, fwKindIptables)
-	if err := fwApply(rule); err != nil {
+	kind, err := fwApply(rule)
+	if err != nil {
 		t.Fatalf("iptables 下发失败：%v", err)
+	}
+	// 台账里记的后端要就是刚刚真正用的那套，不是事后重新探测的
+	if kind != fwKindIptables {
+		t.Errorf("返回的后端应是 %q，实际 %q", fwKindIptables, kind)
 	}
 	if fe.count("iptables -I INPUT") != 2 {
 		t.Errorf("两个端口应当插两条，实际：%v", fe.calls)
@@ -465,7 +471,7 @@ func TestFwApplyCmdSequences(t *testing.T) {
 	// firewalld：每个端口一条永久规则，最后只 reload 一次
 	fe.reset()
 	forceBackend(t, fwKindFirewalld)
-	if err := fwApply(rule); err != nil {
+	if _, err := fwApply(rule); err != nil {
 		t.Fatalf("firewalld 下发失败：%v", err)
 	}
 	if fe.count("--add-rich-rule") != 2 {
@@ -481,7 +487,7 @@ func TestFwApplyCmdSequences(t *testing.T) {
 	// ufw：每个端口一条 allow
 	fe.reset()
 	forceBackend(t, fwKindUFW)
-	if err := fwApply(rule); err != nil {
+	if _, err := fwApply(rule); err != nil {
 		t.Fatalf("ufw 下发失败：%v", err)
 	}
 	if fe.count("ufw allow from any") != 2 {
@@ -497,7 +503,7 @@ func TestFwApplyFailureRollsBack(t *testing.T) {
 	fe.failOn = "--dport 443"
 	fe.failErr = errors.New("iptables 报错：boom")
 
-	err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"})
+	_, err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80,443", Source: "0.0.0.0/0"})
 	if err == nil {
 		t.Fatal("应当报错")
 	}
@@ -518,7 +524,7 @@ func TestFwApplyTreatsAlreadyEnabledAsOK(t *testing.T) {
 	fe.failOn = "--add-rich-rule"
 	fe.failErr = errors.New(`firewall-cmd 报错：Error: ALREADY_ENABLED: rule family="ipv4" ...`)
 
-	if err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}); err != nil {
+	if _, err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "80", Source: "0.0.0.0/0"}); err != nil {
 		t.Fatalf("已经存在应当算成功，实际报错：%v", err)
 	}
 	if !fe.contains("--reload") {
@@ -606,7 +612,7 @@ func TestFwApplyRespectsBudget(t *testing.T) {
 	fwTotalBudget = 50 * time.Millisecond
 	defer func() { fwTotalBudget = old }()
 
-	err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "1,2,3,4,5", Source: "0.0.0.0/0"})
+	_, err := fwApply(FirewallRule{Action: "allow", Protocol: "tcp", Port: "1,2,3,4,5", Source: "0.0.0.0/0"})
 	if err == nil {
 		t.Fatal("超预算应当停下并报错")
 	}
@@ -695,5 +701,94 @@ func TestFwExecRealEndToEnd(t *testing.T) {
 	_, err = fwExecReal("/bin/sleep", []string{"5"}, 200*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "超时") {
 		t.Errorf("超时要报超时，实际：%v", err)
+	}
+}
+
+// ---------- 第四轮：输入边界 ----------
+
+// 用户写 1.2.3.4/24，iptables 实际执行的是 1.2.3.0/24。
+// 台账要是原样存 1.2.3.4/24，看着像只挡了一个地址，其实整个网段都被框进去了。
+func TestFwSourceNormalizesCIDR(t *testing.T) {
+	cases := map[string]string{
+		"1.2.3.4/24":      "1.2.3.0/24",
+		"1.2.3.0/24":      "1.2.3.0/24",
+		"1.2.3.4/32":      "1.2.3.4/32",
+		"10.1.2.3/8":      "10.0.0.0/8",
+		"192.168.5.77/16": "192.168.0.0/16",
+		"1.2.3.4":         "1.2.3.4", // 裸地址保持原样，不补 /32
+		"0.0.0.0/0":       "0.0.0.0/0",
+	}
+	for in, want := range cases {
+		got, why := fwSource(in)
+		if why != "" {
+			t.Errorf("%q 不该被拒：%s", in, why)
+			continue
+		}
+		if got != want {
+			t.Errorf("%q 规范成 %q，期望 %q", in, got, want)
+		}
+	}
+}
+
+// 只认 0.0.0.0/0 是不够的：半个互联网的网段一样能把自己锁死。
+func TestFwSourceBroad(t *testing.T) {
+	old := fwLocalIPs
+	fwLocalIPs = func() []net.IP { return []net.IP{net.ParseIP("10.0.0.5").To4()} }
+	defer func() { fwLocalIPs = old }()
+
+	broad := []string{"0.0.0.0/0", "0.0.0.0/1", "128.0.0.0/1", "10.0.0.0/8", "10.0.0.0/24", "0.0.0.0/7", "11.0.0.0/8"}
+	narrow := []string{"1.2.3.0/24", "192.168.1.0/24", "1.2.3.4", "8.8.8.8/32", "172.16.0.0/16"}
+	for _, s := range broad {
+		if !fwSourceBroad(s) {
+			t.Errorf("%q 应当算宽泛（会圈进服务器自己）", s)
+		}
+	}
+	for _, s := range narrow {
+		if fwSourceBroad(s) {
+			t.Errorf("%q 不该算宽泛", s)
+		}
+	}
+}
+
+// 第二道保险不能只挡 0.0.0.0/0。
+func TestFwRuleDangerCoversBroadRanges(t *testing.T) {
+	old := fwLocalIPs
+	fwLocalIPs = func() []net.IP { return []net.IP{net.ParseIP("10.0.0.5").To4()} }
+	defer func() { fwLocalIPs = old }()
+
+	blocked := []FirewallRule{
+		{Action: "deny", Port: "22", Source: "0.0.0.0/0"},
+		{Action: "deny", Port: "22", Source: "0.0.0.0/1"},
+		{Action: "deny", Port: "22", Source: "128.0.0.0/1"},
+		{Action: "deny", Port: "22", Source: "10.0.0.0/8"},
+		{Action: "deny", Port: "8888", Source: "0.0.0.0/1"},
+		{Action: "deny", Port: "80,8888", Source: "0.0.0.0/0"},
+	}
+	for _, r := range blocked {
+		if fwRuleDanger(r, 8888) == "" {
+			t.Errorf("deny %s from %s 会把人锁在外面，应当拦下", r.Port, r.Source)
+		}
+	}
+	allowed := []FirewallRule{
+		{Action: "deny", Port: "22", Source: "1.2.3.0/24"}, // 小网段，不含自己
+		{Action: "deny", Port: "80", Source: "0.0.0.0/0"},  // 不是 22 也不是面板端口
+		{Action: "allow", Port: "22", Source: "0.0.0.0/0"}, // 放行不会锁死
+		{Action: "deny", Port: "22", Source: "1.2.3.4"},    // 单个地址
+	}
+	for _, r := range allowed {
+		if d := fwRuleDanger(r, 8888); d != "" {
+			t.Errorf("%s %s from %s 不该被拦，却报了：%s", r.Action, r.Port, r.Source, d)
+		}
+	}
+}
+
+// 填 80,80 只该插一条，不该插两条一模一样的。
+func TestFwPortsDedup(t *testing.T) {
+	got, why := fwPorts("80,80,443,080")
+	if why != "" {
+		t.Fatalf("不该被拒：%s", why)
+	}
+	if len(got) != 2 || got[0] != "80" || got[1] != "443" {
+		t.Errorf("应当只剩 80 和 443，实际 %v", got)
 	}
 }

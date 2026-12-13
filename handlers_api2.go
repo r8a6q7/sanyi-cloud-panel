@@ -563,6 +563,7 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 	// 反过来做的话：改前确认档位会先回 code=2，前端带确认头重发一次，
 	// 台账里就会多出一条重复规则。
 	applyNow := strVal(m, "apply") == "1"
+	appliedKind := ""
 	if applyNow {
 		zh := "把这台机器的防火墙改成：" +
 			map[bool]string{true: "放行", false: "拒绝"}[action == "allow"] +
@@ -570,17 +571,19 @@ func apiFirewallAdd(w http.ResponseWriter, r *http.Request) {
 		if !sysGuardGate(w, r, zh) {
 			return
 		}
-		if err := fwApply(rule); err != nil {
+		kind, err := fwApply(rule)
+		if err != nil {
 			failJSON(w, err.Error(), 1)
 			return
 		}
+		appliedKind = kind
 	}
 
 	id := db.next("firewall_rules")
 	rule.ID = id
 	if applyNow {
 		rule.Applied = 1
-		rule.Backend = detectFirewall().Kind
+		rule.Backend = appliedKind
 		rule.AppliedAt = now()
 	}
 	db.mu.Lock()

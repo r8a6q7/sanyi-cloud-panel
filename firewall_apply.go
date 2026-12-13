@@ -103,7 +103,20 @@ func fwPorts(port string) ([]string, string) {
 			return nil, "端口只能填数字，多个用逗号分开，比如 80,443（不支持 8000-9000 这种段）"
 		}
 		// 存规范形式：填 "022" 也存成 "22"，否则台账里看着像另一个端口
-		out = append(out, strconv.Itoa(n))
+		v := strconv.Itoa(n)
+		// 填 "80,80" 只留一份：不去重的话系统里会插两条一模一样的规则，
+		// 台账里也显示成 "80,80"，看着像两个端口。
+		dup := false
+		for _, e := range out {
+			if e == v {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		out = append(out, v)
 	}
 	if len(out) == 0 {
 		return nil, "端口没填"
@@ -129,8 +142,12 @@ func fwSource(src string) (string, string) {
 	if ip := net.ParseIP(s); ip != nil {
 		return s, ""
 	}
-	if _, _, err := net.ParseCIDR(s); err == nil {
-		return s, ""
+	if _, ipnet, err := net.ParseCIDR(s); err == nil {
+		// 存网段的起始地址，不存用户随手写的那个 IP。
+		// 用户写 1.2.3.4/24，iptables 实际执行的是 1.2.3.0/24——
+		// 台账却写着 1.2.3.4/24，看着像只动了那一个地址，其实整个网段都被框进去了。
+		// 填 deny 的时候这就是"本想挡一个 IP，结果挡了一个网段"。
+		return ipnet.String(), ""
 	}
 	return "", "来源得是 IPv4 地址（像 1.2.3.4）或网段（像 10.0.0.0/8）。全部都放就填 0.0.0.0/0"
 }
@@ -144,8 +161,8 @@ func fwRuleDanger(rule FirewallRule, panelPort int) string {
 	if why != "" {
 		return why
 	}
-	if src != "0.0.0.0/0" {
-		return "" // 只封某个来源，不会连自己一起封死
+	if !fwSourceBroad(src) {
+		return "" // 只封某个小范围来源，基本不会连自己一起封死
 	}
 	// 必须按数字比，不能比字符串：填 "022" 或 "08888" 也是同一个端口，
 	// 字符串比不出相等，但 iptables 照样会把它当成 22 / 8888 执行。
@@ -155,13 +172,70 @@ func fwRuleDanger(rule FirewallRule, panelPort int) string {
 			continue
 		}
 		if n == 22 {
-			return "这条会把 22 端口（SSH 远程登录）对整个互联网关掉。执行完你就连不上服务器了，只能去云控制台救——所以面板不执行它"
+			return "这条会把 22 端口（SSH 远程登录）" + fwScopeWord(src) + "关掉。执行完你就连不上服务器了，只能去云控制台救——所以面板不执行它"
 		}
 		if n == panelPort {
-			return "这条会把面板自己的 " + strconv.Itoa(panelPort) + " 端口关掉。执行完这个页面就打不开了——所以面板不执行它"
+			return "这条会把面板自己的 " + strconv.Itoa(panelPort) + " 端口" + fwScopeWord(src) + "关掉。执行完这个页面就打不开了——所以面板不执行它"
 		}
 	}
 	return ""
+}
+
+// fwScopeWord 说清这条规则到底封了多大一片——写 0.0.0.0/0 和写 10.0.0.0/8
+// 都算"会锁死自己"，但原因一个是全覆盖、一个是范围太大，
+// 所以这里只说"多半会把你自己也圈进去"，不能硬说网段里就有本机地址。
+func fwScopeWord(src string) string {
+	if src == "0.0.0.0/0" {
+		return "对整个互联网"
+	}
+	return "对 " + src + " 这一片（范围太大，多半会把你自己也圈进去）"
+}
+
+// fwLocalIPs 本机的 IPv4 地址（不含回环）。抽成变量，测试能换。
+var fwLocalIPs = localIPv4s
+
+func localIPv4s() []net.IP {
+	var out []net.IP
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		if ip4 := ipn.IP.To4(); ip4 != nil && !ip4.IsLoopback() {
+			out = append(out, ip4)
+		}
+	}
+	return out
+}
+
+// fwSourceBroad 这个来源是不是"宽到很可能把服务器自己也框进去"。
+//
+// 只认 0.0.0.0/0 是不够的：0.0.0.0/1、128.0.0.0/1 各占半个互联网，
+// 10.0.0.0/8 是内网常见段，这些配上 deny 22 或面板端口照样能把自己锁在外面，
+// 而原来的判断全放过去了——两道保险等于只有一道。
+//
+// 所以：网段前缀 ≤ 8（覆盖至少 1/256 个互联网），或者网段里含有本机地址，都算宽。
+func fwSourceBroad(src string) bool {
+	if src == "0.0.0.0/0" {
+		return true
+	}
+	_, ipnet, err := net.ParseCIDR(src)
+	if err != nil {
+		return false // 裸 IP，就一个地址
+	}
+	if ones, bits := ipnet.Mask.Size(); bits == 32 && ones <= 8 {
+		return true
+	}
+	for _, ip := range fwLocalIPs() {
+		if ipnet.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // fwBuildArgs 按后端算出"下发"和"撤回"各要跑什么。两条命令都由规则本身推导，
@@ -295,28 +369,30 @@ func fwErrSaysMissing(err error) bool {
 	return false
 }
 
-// fwApply 把单条规则真的打到系统上。成功后调用方负责标记 applied。
-func fwApply(rule FirewallRule) error {
+// fwApply 把单条规则真的打到系统上，并返回实际用的后端。
+// 返回后端是为了让台账记的是"真的下发时用的那套"，而不是事后重新探测一遍——
+// 探测要多跑三条系统命令，而且机器上刚好有变动的话会记成另一套。
+func fwApply(rule FirewallRule) (string, error) {
 	be := detectFirewall()
 	if be.Kind == fwKindNone {
-		return fmt.Errorf("%s", be.Note)
+		return "", fmt.Errorf("%s", be.Note)
 	}
 	ports, why := fwPorts(rule.Port)
 	if why != "" {
-		return fmt.Errorf("%s", why)
+		return "", fmt.Errorf("%s", why)
 	}
 	if d := fwRuleDanger(rule, Port); d != "" {
-		return fmt.Errorf("%s", d)
+		return "", fmt.Errorf("%s", d)
 	}
 	start := time.Now()
 	for _, p := range ports {
 		if time.Since(start) > fwTotalBudget {
 			fwRollback(be.Kind, rule, ports, p)
-			return fmt.Errorf("防火墙命令响应太慢，%d 个端口跑了 %s 还没完。已经停下并撤回了前面生效的部分，过一会儿再试", len(ports), fwTotalBudget)
+			return "", fmt.Errorf("防火墙命令响应太慢，%d 个端口跑了 %s 还没完。已经停下并撤回了前面生效的部分，过一会儿再试", len(ports), fwTotalBudget)
 		}
 		bin, args, _, _, err := fwBuildArgs(be.Kind, rule, p)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if _, err := fwRun(bin, args); err != nil {
 			// firewalld 里已经有这条一模一样的永久规则：说明之前下发过，
@@ -328,16 +404,16 @@ func fwApply(rule FirewallRule) error {
 			// 不能留下"台账说没生效、系统里其实生效了"的半截状态，
 			// 否则用户以后既看不到也撤不掉。回滚已经成功的端口。
 			fwRollback(be.Kind, rule, ports, p)
-			return err
+			return "", err
 		}
 	}
 	if be.Kind == fwKindFirewalld {
 		// --permanent 只写配置，不 reload 不生效
 		if _, err := fwRun("firewall-cmd", []string{"--reload"}); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return be.Kind, nil
 }
 
 // fwRollback 把已经成功打进去的端口撤回来，best-effort，不再往上冒错。
@@ -427,6 +503,13 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rule := db.Rules[idx]
+	if rule.Applied == 1 {
+		// 不挡这一下的话，手快点两次、或者网络慢前端重试一次，iptables 就会插进
+		// 两条一模一样的规则（-I 不查重），而台账只有一条——撤回时只删掉一条，
+		// 系统里永远剩一条既显示"未生效"、实际还在拦着的规则。
+		failJSON(w, "这条已经显示生效了，不用重复下发。要是你手工把系统里的删了，先点「撤回」再点「生效」", 1)
+		return
+	}
 	// 自保检查放在闸门之前：这种规则连确认都不给点，说清楚为什么不执行
 	if d := fwRuleDanger(rule, Port); d != "" {
 		failJSON(w, d, 1)
@@ -437,13 +520,21 @@ func apiFirewallApply(w http.ResponseWriter, r *http.Request) {
 		rule.Port, rule.Protocol, rule.Direction, rule.Source)) {
 		return
 	}
-	if err := fwApply(rule); err != nil {
+	kind, err := fwApply(rule)
+	if err != nil {
 		failJSON(w, err.Error(), 1)
 		return
 	}
 	db.mu.Lock()
+	if idx >= len(db.Rules) || db.Rules[idx].ID != id {
+		// 理论上到不了这儿：apply 是在全局写锁里跑的，别人删不掉这条。
+		// 但真到了，也不能去写一个已经不在的槽位。
+		db.mu.Unlock()
+		failJSON(w, "规则刚被改动过，刷新看看", 1)
+		return
+	}
 	db.Rules[idx].Applied = 1
-	db.Rules[idx].Backend = detectFirewall().Kind
+	db.Rules[idx].Backend = kind
 	db.Rules[idx].AppliedAt = now()
 	db.mu.Unlock()
 	db.save()

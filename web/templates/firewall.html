@@ -13,8 +13,8 @@
   <b>打个比方：</b>防火墙就是门卫，只管“哪个门开着、谁能进”。
   这里的规则分两种状态：<b>仅登记</b>（写在台账里，系统没动）和 <b>已生效</b>（真的打到这台机器的防火墙上了）。
   新增时勾上“添加后立即生效”就会真的下发；也可以先登记，事后点“生效”。
-  <br><b>两道保险：</b>会把 22 端口或面板的 {{.FwPanelPort}} 端口对整个互联网关掉的规则，面板直接不执行、也不让登记——
-  那种规则一执行你就彻底进不来了。
+  <br><b>两道保险：</b>会把 22 端口或面板的 {{.FwPanelPort}} 端口关掉、而来源又是"全部"或者一大片网段的规则，
+  面板直接不执行、也不让登记——那种规则一执行你就彻底进不来了。来源填 1.2.3.4/24 会按整个 1.2.3.0/24 算，别把"一个地址"和"一个网段"弄混。
   <br><b>Docker 开的容器不在管：</b>用 Docker 跑的程序，外面能不能连进来取决于 Docker 自己的端口映射
   （建容器时那串 <span class="mono">-p 8000:80</span>），不走这里的入站规则。所以在这里“放行”它不生效，
   <b>在这里“拦住”它其实也拦不住</b>——真想关掉一个容器端口，得去改 Docker 那边的映射。
@@ -74,9 +74,9 @@
           <td data-label="操作">
             <div class="ops" style="justify-content:flex-end">
               {{if eq .Applied 1}}
-                <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}')">撤回</button>
+                <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}', this)">撤回</button>
               {{else}}
-                <button class="btn btn-sm btn-primary" onclick="applyRule({{.ID}}, '{{.Port}}')">生效</button>
+                <button class="btn btn-sm btn-primary" onclick="applyRule({{.ID}}, '{{.Port}}', this)">生效</button>
               {{end}}
               <button class="btn btn-sm btn-danger" onclick="delRule({{.ID}}, '{{.Port}}', {{.Applied}})">删除</button>
             </div>
@@ -115,26 +115,37 @@ function openAddRule() {
   });
 }
 
-async function applyRule(id, port) {
+async function applyRule(id, port, btn) {
   const ok = await Sanyi.confirmDialog({
     title: "让规则真的生效",
     message: `会把这台机器的防火墙改成：端口 ${Sanyi.esc(port)} 按这条规则处理。确定吗？`,
     okText: "生效",
   });
   if (!ok) return;
+  // 下发要跑系统命令，慢的时候得让人看见"在跑"，也防止手快点两遍
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "下发中…"; }
   try { await Sanyi.api(`/api/firewall/${id}/apply`, "POST", {}); Sanyi.toast("已生效"); location.reload(); }
-  catch (e) { Sanyi.toast(e.message, "error"); }
+  catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    Sanyi.toast(e.message, "error");
+  }
 }
 
-async function revokeRule(id, port) {
+async function revokeRule(id, port, btn) {
   const ok = await Sanyi.confirmDialog({
     title: "撤回规则",
     message: `从系统防火墙里撤掉端口 ${Sanyi.esc(port)} 这条？台账里的记录会保留。`,
     danger: true, okText: "撤回",
   });
   if (!ok) return;
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "撤回中…"; }
   try { await Sanyi.api(`/api/firewall/${id}/revoke`, "POST", {}); Sanyi.toast("已撤回"); location.reload(); }
-  catch (e) { Sanyi.toast(e.message, "error"); }
+  catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    Sanyi.toast(e.message, "error");
+  }
 }
 
 async function delRule(id, port, applied) {
