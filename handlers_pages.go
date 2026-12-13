@@ -236,6 +236,10 @@ func handleBackup(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "backup", pageBase(r, "backup"))
 }
 
+func handleMigrate(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "migrate", pageBase(r, "migrate"))
+}
+
 func handleCron(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "cron")
 	pd.Jobs = db.Crons

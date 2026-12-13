@@ -403,6 +403,12 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 搬迁扫描要遍历网站目录算大小、传包要解压，都慢，而且都是"先看再动"，
+		// 不能整段占着全局写锁让全站陪等。
+		if strings.HasPrefix(r.URL.Path, "/api/migrate/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
 		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
 		if r.URL.Path == "/logout" {
@@ -465,6 +471,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /files", pageAuthAdmin(handleFiles))
 	mux.HandleFunc("GET /trash", pageAuthAdmin(handleTrash))
 	mux.HandleFunc("GET /backup", pageAuthAdmin(handleBackup))
+	mux.HandleFunc("GET /migrate", pageAuthAdmin(handleMigrate))
 	mux.HandleFunc("GET /cron", pageAuthAdmin(handleCron))
 	mux.HandleFunc("GET /firewall", pageAuthAdmin(handleFirewall))
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
@@ -485,6 +492,13 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/alerts/settings", apiAuth(adminOnly(apiAlertsSave)))
 	mux.HandleFunc("POST /api/alerts/test", apiAuth(adminOnly(apiAlertsTest)))
 	mux.HandleFunc("POST /api/alerts/scan", apiAuth(adminOnly(apiAlertsScan)))
+
+	// 宝塔搬迁：扫描要遍历网站目录算大小、传包要解压几百 MB。
+	// 两条都不碰台账主数据（接管时才写），整段豁免全局写锁。
+	mux.HandleFunc("GET /api/migrate/scan", apiAuth(adminOnly(apiMigrateScan)))
+	mux.HandleFunc("POST /api/migrate/adopt", apiAuth(adminOnly(apiMigrateAdopt)))
+	mux.HandleFunc("POST /api/migrate/upload", apiAuth(adminOnly(apiMigrateUpload)))
+	mux.HandleFunc("POST /api/migrate/import", apiAuth(adminOnly(apiMigrateImport)))
 	mux.HandleFunc("GET /api/system/overview", apiAuth(anyRole(apiSystemOverview)))
 	mux.HandleFunc("GET /api/system/monitor", apiAuth(anyRole(apiSystemMonitor)))
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))
