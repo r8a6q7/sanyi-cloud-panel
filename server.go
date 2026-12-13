@@ -369,6 +369,14 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
+		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
+		if r.URL.Path == "/logout" {
+			storeMu.Lock()
+			defer storeMu.Unlock()
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			storeMu.RLock()
 			defer storeMu.RUnlock()

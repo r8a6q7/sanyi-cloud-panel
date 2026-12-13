@@ -226,6 +226,19 @@ func selfSignedCert(host string) (string, string, error) {
 
 // restartSelfAsync 延迟重启面板自己。先回复前端再重启，不然请求会被腰斩。
 // 返回 false 表示不是 systemd 托管的，只能提示用户手动重启。
+// applyHTTPSFallback 是后台协程用的：把面板退回 HTTP，并记下为什么退。
+// 单独抽成函数就为了一件事——能测出它到底有没有拿全局锁。
+// 后台协程没有请求上下文，也就没有 storeGuard 那把锁；不自己拿锁就改台账，
+// 会跟正在读设置的请求撞上，Go 的 map 并发读写是直接崩进程。
+func applyHTTPSFallback(cause error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	db.Settings["panel_https_enabled"] = "0"
+	db.Settings["panel_listen_host"] = "0.0.0.0"
+	db.Settings["panel_https_error"] = "开启后整链路自检没通过，已自动退回 HTTP：" + cause.Error()
+	db.save()
+}
+
 func restartSelfAsync() bool {
 	if DemoMode {
 		return false
@@ -314,9 +327,7 @@ func startPanelHTTPSVerify() {
 		if err := panelHTTPSProbe(domain, 3); err != nil {
 			log.Printf("面板 HTTPS 整链路自检没过（%v），自动退回 HTTP 并重启", err)
 			_ = removePanelConf()
-			db.setSetting("panel_https_enabled", "0")
-			db.setSetting("panel_listen_host", "0.0.0.0")
-			db.setSetting("panel_https_error", "开启后整链路自检没通过，已自动退回 HTTP："+err.Error())
+			applyHTTPSFallback(err)
 			_ = os.Remove(flagPath)
 			restartSelfAsync()
 			return

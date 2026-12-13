@@ -211,23 +211,58 @@ func loadStore() *Store {
 
 // save 原子落盘：先写临时文件再 rename，避免进程被杀时把 store.json 写坏；
 // 权限 0600，避免同机其他用户读取密码哈希。调用方需持有全局读/写锁。
+// 落盘失败一律记进 lastSaveErr：只打日志的话，用户看到的是"操作成功"，
+// 重启之后改动凭空消失，最难查。
 func (s *Store) save() {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		log.Printf("[数据] 序列化失败，本次改动未保存: %v", err)
+		noteSaveFail("数据整理失败，这次改动没存进去：" + err.Error())
 		return
 	}
 	tmp := DBPath + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		log.Printf("[数据] 写入临时文件失败（磁盘满或权限不足？）: %v", err)
+		noteSaveFail("写不进数据文件（多半是磁盘满了或权限不对）：" + err.Error())
 		return
 	}
 	if err := os.Rename(tmp, DBPath); err != nil {
 		_ = os.Remove(tmp)
-		log.Printf("[数据] 原子替换失败: %v", err)
+		noteSaveFail("替换数据文件失败：" + err.Error())
 		return
 	}
 	_ = os.Chmod(DBPath, 0o600)
+	clearSaveFail()
+}
+
+// 最近一次落盘失败的原因。用独立的小锁，不跟 storeMu / db.mu 混，
+// 避免在持锁路径里再加一层可能反序的锁。
+var (
+	saveFailMu  sync.Mutex
+	lastSaveErr string
+	lastSaveAt  string
+)
+
+func noteSaveFail(reason string) {
+	saveFailMu.Lock()
+	lastSaveErr = reason
+	lastSaveAt = now()
+	saveFailMu.Unlock()
+	log.Printf("[数据] %s", reason)
+}
+
+func clearSaveFail() {
+	saveFailMu.Lock()
+	if lastSaveErr != "" {
+		lastSaveErr = ""
+		lastSaveAt = ""
+	}
+	saveFailMu.Unlock()
+}
+
+// saveFailState 给页面用：有错就把原因和时间一起交出去。
+func saveFailState() (string, string) {
+	saveFailMu.Lock()
+	defer saveFailMu.Unlock()
+	return lastSaveErr, lastSaveAt
 }
 
 func (s *Store) next(table string) int {

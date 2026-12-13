@@ -150,6 +150,15 @@ func renderLoginError(w http.ResponseWriter, username, msg string) {
 }
 
 func handleLogout(w http.ResponseWriter, r *http.Request) {
+	// 只清浏览器 Cookie 不算真登出：那份 Cookie 在别的设备、浏览器历史、
+	// 抓包里还留着，12 小时内照样能满权限进来。所以这里必须把服务端令牌换掉。
+	// 代价是这个账号在其它设备上的登录会一起失效——安全和方便之间选安全。
+	if s := readSession(r); s != nil {
+		if u := db.userByID(s.UID); u != nil {
+			u.SessToken = randomToken()
+			db.save()
+		}
+	}
 	clearSession(w)
 	http.Redirect(w, r, "/login", http.StatusFound)
 }

@@ -841,7 +841,7 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	okJSON(w, map[string]any{
+	resp := map[string]any{
 		"panel_name":      db.getSetting("panel_name"),
 		"panel_version":   db.getSetting("panel_version"),
 		"sys_guard":       sysGuardMode(),
@@ -851,7 +851,15 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 		"operation_count": opCount,
 		"site_count":      len(visibleSites(r)),
 		"db_count":        dbCount,
-	}, "ok")
+	}
+	// 落盘出没出错只告诉管理员：这是服务器的事，站点管理员看了也帮不上忙。
+	if u != nil && u.Role == RoleAdmin {
+		if e, at := saveFailState(); e != "" {
+			resp["save_error"] = e
+			resp["save_error_at"] = at
+		}
+	}
+	okJSON(w, resp, "ok")
 }
 
 func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {

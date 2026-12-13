@@ -219,6 +219,14 @@ func apiUsersUpdate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	self := currentUser(r)
 
+	// 有人会以为"分配网站给谁"是在改账号时传一个站点列表。真这么做的话，
+	// 下面的代码不认识这个字段，会静默忽略、还回一句"账号已更新"，
+	// 看着像成功了其实什么都没发生。这里直接把话说清楚。
+	if _, ok := m["site_ids"]; ok {
+		failJSON(w, "分配网站不在账号这里改。去「我的网站」点那个站的「改」，把「归谁管」选成这个人", 1)
+		return
+	}
+
 	// 密码：非空才改
 	if pw := strVal(m, "password"); pw != "" {
 		if len([]rune(pw)) < 8 {

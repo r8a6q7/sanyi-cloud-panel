@@ -82,6 +82,7 @@
     <div class="card">
       <div class="card-head"><h3>我这里有多少东西</h3></div>
       <div class="card-body">
+        <div id="saveErrBox" class="alert alert-danger" style="display:none;margin-bottom:12px"></div>
         <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
         <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
         <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
@@ -238,6 +239,21 @@ async function loadSettings() {
   document.getElementById("stat-login").textContent = d.login_count;
   document.getElementById("stat-op").textContent = d.operation_count;
   document.getElementById("stat-site").textContent = d.site_count;
+
+  // 数据没写进磁盘的话，必须当场喊出来。
+  // 不然用户看到的是"操作成功"，重启之后改动全没了，只会以为自己点错了。
+  const errBox = document.getElementById("saveErrBox");
+  if (errBox) {
+    if (d.save_error) {
+      errBox.style.display = "";
+      errBox.innerHTML = "<b>刚才的改动没存进磁盘（" + (d.save_error_at || "") + "）</b><br>" +
+        Sanyi.esc(d.save_error) +
+        "<br>界面上的东西还在，但重启面板就没了。先去看磁盘是不是满了、目录权限对不对。";
+    } else {
+      errBox.style.display = "none";
+      errBox.innerHTML = "";
+    }
+  }
   const dbEl = document.getElementById("stat-db");
   if (dbEl) dbEl.textContent = d.db_count;
   if (IS_ADMIN) {
