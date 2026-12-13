@@ -297,8 +297,10 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	// 3) 生成 WordPress 管理员账号，用户不用自己想
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
+	// 装到 nginx 真正当根用的目录。框架站的根在 public 里，装到站点目录
+	// 的话，WordPress 明明装好了、首页还是 404。
 	opts := WordPressOptions{
-		SiteRoot: site.RootPath, SiteDomain: site.Domain, DB: rec,
+		SiteRoot: siteDocRoot(*site), SiteDomain: site.Domain, DB: rec,
 		Title:      site.Name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,
