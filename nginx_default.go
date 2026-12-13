@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const defaultConfName = "sanyi-default"
+const defaultConfName = "default"
 
 func renderDefaultConf() string {
 	return "# 三亿控云 · 未绑定域名的兜底（自动生成，别手改）\n" +
@@ -53,6 +53,10 @@ func ensureDefaultServer() (bool, error) {
 	if DemoMode {
 		return false, nil
 	}
+	// 早先的写法会生成 sanyi-sanyi-default.conf。先清掉：留着它，
+	// 既会让"别人已经有 default_server"的检查误判，又会和新文件撞成
+	// 两个 default_server，nginx -t 直接失败，全机的站一起挂。
+	_ = os.Remove(systemNginxConf("sanyi-default"))
 	if otherDefaultServerExists() {
 		return false, nil
 	}
