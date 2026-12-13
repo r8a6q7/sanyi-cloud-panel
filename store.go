@@ -122,6 +122,7 @@ type Store struct {
 	Trash    []TrashItem       `json:"trash_items"`
 	Backups  []BackupItem      `json:"backup_items"`
 	Diags    []DiagItem        `json:"diagnostic_items"`
+	Tokens   []APIToken        `json:"api_tokens,omitempty"`
 	Settings map[string]string `json:"settings"`
 	Seq      map[string]int    `json:"seq"`
 }

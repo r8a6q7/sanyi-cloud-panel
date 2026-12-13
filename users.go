@@ -35,6 +35,13 @@ func currentUser(r *http.Request) *User {
 	if s == nil {
 		return nil
 	}
+	// API 令牌不是台账里的账号，这里给它一个"虚拟管理员"身份。
+	// 它到底能干什么，在 apiAuth 里已经按令牌级别和白名单卡过一遍了；
+	// 走到这儿的只是让下游 adminOnly / visibleSites 认识它。
+	// 伪造不了：session 有 HMAC 签名，且必须 UID=0 + api: 前缀同时成立。
+	if s.UID == 0 && strings.HasPrefix(s.Username, "api:") {
+		return &User{ID: 0, Username: s.Username, Role: RoleAdmin, Status: 1}
+	}
 	return db.userByID(s.UID)
 }
 

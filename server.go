@@ -252,6 +252,56 @@ func pageAuth(next http.HandlerFunc) http.HandlerFunc {
 func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess := readSession(r)
+		var apiTok *APIToken
+		if sess == nil {
+			if plain := tokenFromRequest(r); plain != "" {
+				apiTok = findTokenBySecret(plain)
+				if apiTok == nil {
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": "API 令牌无效、已过期，或者已经被吊销了"})
+					return
+				}
+				if apiTokenPathBlocked(r.URL.Path) {
+					forbiddenJSON(w, "这个接口不对 API 开放（账号、令牌这类东西只能人在面板上看）")
+					return
+				}
+				if !apiRateAllow(apiTok.ID) {
+					w.Header().Set("Retry-After", "60")
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(http.StatusTooManyRequests)
+					_ = json.NewEncoder(w).Encode(map[string]any{"code": 429, "msg": "调得太快了，这个令牌每分钟最多 120 次，等一分钟再来"})
+					return
+				}
+				// 写操作的边界：必须 write 级，且必须落在白名单里。
+				// 白名单之外的一律拒绝——API 不给高危操作开口子。
+				if !isReadMethod(r.Method) {
+					if apiTok.Level != apiLevelWrite {
+						forbiddenJSON(w, "这个令牌是只读的，只能查，不能改")
+						return
+					}
+					if !apiTokenWriteAllowed(r.Method, r.URL.Path) {
+						forbiddenJSON(w, "这个接口不让 API 动：它属于高危操作，必须人到面板上亲手点")
+						return
+					}
+				}
+				// 用量记在令牌上；读请求只加内存计数，写请求（此时已持写锁）才落盘。
+				db.mu.Lock()
+				for i := range db.Tokens {
+					if db.Tokens[i].ID == apiTok.ID {
+						db.Tokens[i].Calls++
+						db.Tokens[i].LastUsedAt = now()
+						apiTok = &db.Tokens[i]
+						break
+					}
+				}
+				db.mu.Unlock()
+				if !isReadMethod(r.Method) {
+					db.save()
+				}
+				sess = &Session{Username: "api:" + apiTok.Name, Role: RoleAdmin}
+			}
+		}
 		if sess == nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -463,6 +513,11 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/settings/logs", apiAuth(adminOnly(apiSettingsLogs)))
 	// 系统操作保护：档位 + 这台机器上不归面板管的站和库
 	mux.HandleFunc("GET /api/guard/status", apiAuth(adminOnly(apiGuardStatus)))
+	// 对外 API 令牌（只有登录着的管理员能管，令牌自己进不来）
+	mux.HandleFunc("GET /api/tokens", apiAuth(adminOnly(apiTokensList)))
+	mux.HandleFunc("POST /api/tokens", apiAuth(adminOnly(apiTokensCreate)))
+	mux.HandleFunc("POST /api/tokens/{id}/revoke", apiAuth(adminOnly(apiTokensRevoke)))
+	mux.HandleFunc("DELETE /api/tokens/{id}", apiAuth(adminOnly(apiTokensDelete)))
 	mux.HandleFunc("GET /api/settings/https", apiAuth(adminOnly(apiPanelHTTPSStatus)))
 	mux.HandleFunc("POST /api/settings/https/enable", apiAuth(adminOnly(apiPanelHTTPSEnable)))
 	mux.HandleFunc("POST /api/settings/https/disable", apiAuth(adminOnly(apiPanelHTTPSDisable)))
