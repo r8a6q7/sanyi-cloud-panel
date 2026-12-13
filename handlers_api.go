@@ -73,6 +73,12 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
 		return
 	}
+	// 两个站绑同一个域名：nginx 只认第一个匹配的 server，另一个站从此"看着在跑、其实不生效"，
+	// 而且改了半天没反应，最难查。这里直接拦。
+	if why := domainTaken(domain, 0); why != "" {
+		failJSON(w, why, 1)
+		return
+	}
 	if domain == "" {
 		domain = name + ".example.com"
 	}
@@ -109,6 +115,8 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	remark := strVal(m, "remark")
 
 	os.MkdirAll(root, 0o755)
+	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
+	chownWeb(root)
 	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer)
 	if cerr != nil {
 		failJSON(w, cerr.Error(), 1)
@@ -120,6 +128,7 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	idx := filepath.Join(root, "index.html")
 	if _, err := os.Stat(idx); err != nil {
 		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
+		chownWeb(idx)
 	}
 
 	// 发布到系统 nginx 并平滑重载；失败就不建台账，避免“看着建好了其实打不开”。
@@ -151,6 +160,24 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	db.save()
 	db.logOp(sessionOf(r).Username, "新增站点", name)
 	okJSON(w, map[string]any{"id": id}, "站点创建成功")
+}
+
+// domainTaken 检查这个域名是不是已经绑在别的站上。selfID 传 0 表示新建。
+// 域名比对不分大小写：Nginx 里 a.com 和 A.com 是同一个。
+func domainTaken(domain string, selfID int) string {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return ""
+	}
+	for _, site := range db.Sites {
+		if site.ID == selfID {
+			continue
+		}
+		if strings.ToLower(site.Domain) == d {
+			return "域名 " + domain + " 已经绑在网站「" + site.Name + "」上了。同一个域名只能给一个站用，不然两个站互相抢，谁都打开不正常"
+		}
+	}
+	return ""
 }
 
 // underWebRoot 判断给定目录是否在站点根目录之下（含根目录本身）。
@@ -327,6 +354,10 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			if v := strings.TrimSpace(strVal(m, "domain")); v != "" {
 				if !safeToken(v) {
 					failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
+					return
+				}
+				if why := domainTaken(v, s.ID); why != "" {
+					failJSON(w, why, 1)
 					return
 				}
 				s.Domain = v

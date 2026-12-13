@@ -294,10 +294,10 @@ func deployWordPress(opts WordPressOptions) error {
 	if _, code, err := wp("rewrite", "structure", "/%postname%/"); err != nil && code != 0 {
 		return fmt.Errorf("伪静态没设好，不影响使用")
 	}
-	// 装完把整个站点目录交给 www-data，nginx 才能正常读写
-	if _, code, err := runRoot("bash", []string{"-c",
-		"chown -R www-data:www-data " + shellQuote(root)}, acmeOtherTimeout); err != nil || code != 0 {
-		return fmt.Errorf("WordPress 装好了，但文件权限没改对")
+	// 装完把整个站点目录交给 nginx/php 的运行用户，nginx 才能正常读写。
+	// 用户不是写死的 www-data：宝塔叫 www，OpenCloudOS 叫 nginx，写死就这一步必失败。
+	if err := chownWebTree(root); err != nil {
+		return fmt.Errorf("WordPress 装好了，但文件权限没改对：%v", err)
 	}
 	return nil
 }

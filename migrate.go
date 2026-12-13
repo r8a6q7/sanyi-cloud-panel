@@ -1409,6 +1409,11 @@ func importBtSite(xdir, name string) string {
 	if cerr2 != nil {
 		return "文件没拷完：" + cerr2.Error()
 	}
+	// 搬过来的文件是 root 的。宝塔上这些文件原本属于 www，
+	// 不交还给 nginx/php 的用户，站能打开但后台上传、装插件、写缓存全失败。
+	if oerr := chownWebTree(root); oerr != nil {
+		return "文件到位了，但属主没交还给网站用户：" + oerr.Error()
+	}
 
 	php := fileHasPHP(root)
 	phpVer := ""

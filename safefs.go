@@ -166,7 +166,10 @@ func siteWriteFile(abs string, data []byte, perm fs.FileMode) error {
 		return r.WriteFile(rel, data, perm)
 	})
 	if err != nil && realPathAllowed(abs) {
-		return os.WriteFile(abs, data, perm)
+		err = os.WriteFile(abs, data, perm)
+	}
+	if err == nil {
+		inheritOwner(abs) // 写出来的文件要跟着目录走，不然 PHP 改不了
 	}
 	return err
 }
@@ -176,7 +179,10 @@ func siteMkdirAll(abs string, perm fs.FileMode) error {
 		return r.MkdirAll(rel, perm)
 	})
 	if err != nil && realPathAllowed(abs) {
-		return os.MkdirAll(abs, perm)
+		err = os.MkdirAll(abs, perm)
+	}
+	if err == nil {
+		inheritOwner(abs)
 	}
 	return err
 }
@@ -245,6 +251,7 @@ func siteWriteFileAtomic(abs string, data []byte, perm fs.FileMode) error {
 		_ = root.Remove(tmp)
 		return err
 	}
+	inheritOwner(abs)
 	return nil
 }
 
@@ -288,6 +295,7 @@ func siteCopyIn(abs string, src io.Reader, perm fs.FileMode) error {
 		_ = root.Remove(tmp)
 		return err
 	}
+	inheritOwner(abs)
 	return nil
 }
 
@@ -316,6 +324,7 @@ func atomicWritePlain(abs string, data []byte, perm fs.FileMode) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	inheritOwner(abs)
 	return nil
 }
 
@@ -342,6 +351,7 @@ func copyInPlain(abs string, src io.Reader, perm fs.FileMode) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	inheritOwner(abs)
 	return nil
 }
 

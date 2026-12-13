@@ -263,6 +263,12 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			// 解包出来的东西全是 root 的。不交还给 nginx/php 的用户，
+			// 站点照样能打开（读得了），但后台传图、装插件、写缓存全会失败，
+			// 而且报错是"无法创建目录"，看不出是权限的事。
+			if cerr := chownWebTree(to); cerr != nil {
+				db.logOp(sessionOf(r).Username, "恢复后改属主失败", c.Name()+"："+cerr.Error())
+			}
 		}
 	}
 
