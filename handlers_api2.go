@@ -27,6 +27,18 @@ func safePath(rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 用户从别处复制来一个完整路径时，别把它当相对路径又拼一层：
+	// /www/wwwroot/site 会被拼成 /www/wwwroot/www/wwwroot/site，看着"创建成功"，
+	// 目录却不在他看的地方。落在站点根内的绝对路径直接认，根外的照旧拒绝。
+	if filepath.IsAbs(rel) {
+		clean := filepath.Clean(rel)
+		if !withinDir(clean, base) {
+			return "", os.ErrPermission
+		}
+		if r, e := filepath.Rel(base, clean); e == nil {
+			rel = r
+		}
+	}
 	p, err := filepath.Abs(filepath.Join(base, rel))
 	if err != nil {
 		return "", err
