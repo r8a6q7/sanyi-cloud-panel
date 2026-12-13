@@ -5,8 +5,10 @@
 
 window.Sanyi = {
   // 统一的 API 请求封装
-  async api(url, method = "GET", body = null) {
-    const opts = { method, headers: {} };
+  // extra 可以带额外请求头（重发确认用）；后台回 code=2 表示"这一步要动系统，先问一句"，
+  // 弹确认后再带着 X-Sanyi-Confirm 头重发一次。
+  async api(url, method = "GET", body = null, extra = null) {
+    const opts = { method, headers: Object.assign({}, extra || {}) };
     if (body && !(body instanceof FormData)) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
@@ -28,6 +30,18 @@ window.Sanyi = {
       data = await res.json();
     } catch (e) {
       throw new Error("服务器返回的内容看不懂，可能是面板出问题了，看下日志");
+    }
+    if (data.code === 2) {
+      // 系统操作保护：改前确认档位。说清要动什么，点了头才发出去。
+      const ok = await Sanyi.confirmDialog({
+        title: "这一步会动系统",
+        message: Sanyi.esc(data.msg || "这个操作会改系统里的东西，确定继续？"),
+        danger: false,
+        okText: "确认，动手",
+        cancelText: "算了",
+      });
+      if (!ok) throw new Error("已取消");
+      return Sanyi.api(url, method, body, Object.assign({}, extra || {}, { "X-Sanyi-Confirm": "1" }));
     }
     if (data.code !== 0) throw new Error(Sanyi.friendly(data.msg || "请求失败"));
     return data.data;

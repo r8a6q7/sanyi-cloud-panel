@@ -665,6 +665,9 @@ func apiDockerList(w http.ResponseWriter, r *http.Request) {
 
 // apiDockerInstall 一键装 Docker 并把服务拉起来。
 func apiDockerInstall(w http.ResponseWriter, r *http.Request) {
+	if !sysGuardGate(w, r, "在系统里装 Docker（会改软件源、装系统包、开系统服务）") {
+		return
+	}
 	if err := dockerInstall(); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -679,6 +682,9 @@ func apiDockerDaemon(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "还没装 Docker，先点「帮我装 Docker」", 1)
 		return
 	}
+	if !sysGuardGate(w, r, "启动系统里的 Docker 服务") {
+		return
+	}
 	if err := startDockerDaemon(); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -691,6 +697,9 @@ func apiDockerDaemon(w http.ResponseWriter, r *http.Request) {
 func apiDockerCtl(w http.ResponseWriter, r *http.Request) {
 	cid := r.PathValue("cid")
 	action := r.PathValue("action")
+	if !sysGuardGate(w, r, "动系统里正在跑的容器 "+cid+"（启动/停止/重启）") {
+		return
+	}
 	if err := dockerAction(cid, action); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -714,6 +723,9 @@ func isInstalled(name string) bool {
 func apiMarketInstall(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	key := strVal(m, "key")
+	if !sysGuardGate(w, r, "在系统里装「"+key+"」（会改软件源、装系统包、开系统服务）") {
+		return
+	}
 	if err := marketInstall(key); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -753,6 +765,7 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, map[string]any{
 		"panel_name":      db.getSetting("panel_name"),
 		"panel_version":   db.getSetting("panel_version"),
+		"sys_guard":       sysGuardMode(),
 		"username":        s.Username,
 		"role":            role,
 		"login_count":     loginCount,
@@ -764,9 +777,27 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 
 func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
-	name := strings.TrimSpace(strVal(m, "panel_name"))
-	if name != "" {
+	if name := strings.TrimSpace(strVal(m, "panel_name")); name != "" {
 		db.setSetting("panel_name", name)
+	}
+	// 档位本身不设闸门：设成「只看不动」以后还得能改回来，否则面板就锁死了。
+	// 但要留日志——谁在什么时候解开过锁，得查得到。
+	if mode := strings.ToLower(strings.TrimSpace(strVal(m, "sys_guard"))); mode != "" {
+		switch mode {
+		case sysGuardFull, sysGuardConfirm, sysGuardReadonly:
+			if mode != sysGuardMode() {
+				db.setSetting(sysGuardKey, mode)
+				zh := map[string]string{
+					sysGuardFull:     "完全放开",
+					sysGuardConfirm:  "改前确认",
+					sysGuardReadonly: "只看不动",
+				}[mode]
+				db.logOp(sessionOf(r).Username, "改系统操作保护档位", zh)
+			}
+		default:
+			failJSON(w, "保护档位只有三种：完全放开、改前确认、只看不动", 1)
+			return
+		}
 	}
 	okJSON(w, nil, "面板设置已保存")
 }

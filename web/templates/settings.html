@@ -33,6 +33,29 @@
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>系统操作保护</h3>
+        <span class="sub" id="guard-badge">--</span>
+      </div>
+      <div class="card-body">
+        <div class="hint-box">
+          这台机器上除了面板自己建的网站和数据库，还有系统本来就有的东西：软件包、Docker、nginx 主配置、别人早就在跑的站和库。<b>这个档位管的就是这些</b>。<br>
+          面板自己建的网站、数据库、备份、证书不受影响，照常能改。
+        </div>
+        <div class="field">
+          <label>动系统层东西时怎么办</label>
+          <select id="guard-mode">
+            <option value="full">完全放开 —— 装什么改什么都不问（自己独用的机器选这个）</option>
+            <option value="confirm">改前确认 —— 每次动系统前弹一句问你要不要（推荐）</option>
+            <option value="readonly">只看不动 —— 系统层一律锁死，看得见改不了</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" onclick="saveGuard()">保存档位</button>
+        <div id="guard-external" style="margin-top:16px;font-size:13px;color:var(--text-2)"></div>
+      </div>
+    </div>
     {{end}}
 
     <div class="card">
@@ -200,6 +223,55 @@ async function loadSettings() {
     loadLogs("operation");
     loadHTTPS();
     loadUsers();
+    loadGuard();
+  }
+}
+
+// ---------- 系统操作保护 ----------
+const GUARD_ZH = { full: "完全放开", confirm: "改前确认", readonly: "只看不动" };
+
+async function loadGuard() {
+  const sel = document.getElementById("guard-mode");
+  if (!sel) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/guard/status");
+  } catch (e) {
+    document.getElementById("guard-badge").textContent = "读不到";
+    return;
+  }
+  sel.value = d.mode;
+  setGuardBadge(d.mode);
+
+  // 这台机器上不归面板管的东西：只提示，不碰
+  const parts = [];
+  if (!d.nginx_ready) {
+    parts.push(`没装 nginx，系统里没有别人的站可谈`);
+  } else if (d.site_count > 0) {
+    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.site_count} 个网站不归面板管</b>（面板不会去动它们）：</div>
+      <div style="word-break:break-all;margin-bottom:12px">${d.external_sites.map(Sanyi.esc).join("、")}</div>`);
+  }
+  if (d.db_count > 0) {
+    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
+      <div style="word-break:break-all">${d.external_dbs.map(Sanyi.esc).join("、")}</div>`);
+  }
+  document.getElementById("guard-external").innerHTML =
+    parts.length ? parts.join("") : "系统里没发现别人的网站和数据库，这台机器就是面板自己在用。";
+}
+
+function setGuardBadge(mode) {
+  const b = document.getElementById("guard-badge");
+  if (b) b.textContent = GUARD_ZH[mode] || mode;
+}
+
+async function saveGuard() {
+  const mode = document.getElementById("guard-mode").value;
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { sys_guard: mode });
+    setGuardBadge(mode);
+    Sanyi.toast("档位已保存");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
   }
 }
 

@@ -8,6 +8,8 @@
   也可以在这一页点右上角「新建数据库」手动建。所有账号都只允许本机连接，外面摸不到 3306 端口。
 </div>
 
+<div class="hint-box" id="db-external" style="display:none;border-color:#f59e0b55;background:#f59e0b14;font-size:13px"></div>
+
 <div class="page-actions" style="display:flex;justify-content:flex-end;margin-bottom:12px">
   <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
 </div>
@@ -139,5 +141,21 @@ async function delDb(id, name) {
     location.reload();
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
+
+// 这台机器上可能有面板接手之前就存在的库。列出来告诉用户"它们在这儿，我不碰"，
+// 免得用户以为自己少看了几个库，或者以为面板把它们弄丢了。
+(async function () {
+  try {
+    const d = await Sanyi.api("/api/guard/status");
+    if (!d || !d.db_count) return;
+    const box = document.getElementById("db-external");
+    if (!box) return;
+    box.style.display = "";
+    box.innerHTML =
+      `这台机器上还有 <b>${d.db_count}</b> 个数据库不归面板管：` +
+      `<span style="word-break:break-all">${d.external_dbs.map(Sanyi.esc).join("、")}</span>。` +
+      `面板不会动它们，也不会出现在上面的表里；要用请自己手工接过来。`;
+  } catch (e) {}
+})();
 </script>
 {{end}}

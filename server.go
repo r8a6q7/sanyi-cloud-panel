@@ -461,6 +461,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/settings/panel", apiAuth(adminOnly(apiSettingsPanel)))
 	mux.HandleFunc("POST /api/settings/password", apiAuth(anyRole(apiSettingsPassword)))
 	mux.HandleFunc("GET /api/settings/logs", apiAuth(adminOnly(apiSettingsLogs)))
+	// 系统操作保护：档位 + 这台机器上不归面板管的站和库
+	mux.HandleFunc("GET /api/guard/status", apiAuth(adminOnly(apiGuardStatus)))
 	mux.HandleFunc("GET /api/settings/https", apiAuth(adminOnly(apiPanelHTTPSStatus)))
 	mux.HandleFunc("POST /api/settings/https/enable", apiAuth(adminOnly(apiPanelHTTPSEnable)))
 	mux.HandleFunc("POST /api/settings/https/disable", apiAuth(adminOnly(apiPanelHTTPSDisable)))
