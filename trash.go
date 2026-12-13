@@ -156,7 +156,22 @@ func emptyTrash() error {
 	return nil
 }
 
-// purgeExpiredTrash 启动时清掉过期项
+// startTrashJanitor 让"到期自动清"真的自动。
+// 页面和说明书都写着"30 天到期自动清"，但清理原来只在启动时跑一次：
+// 面板半年不重启，回收站就一直躺着占盘，用户查半天找不到空间去哪了。
+// 这里每 6 小时扫一次，够勤快也不吵。
+func startTrashJanitor() {
+	go func() {
+		for {
+			time.Sleep(6 * time.Hour)
+			storeMu.Lock()
+			purgeExpiredTrash()
+			storeMu.Unlock()
+		}
+	}()
+}
+
+// purgeExpiredTrash 清掉过期项（启动时和后台每 6 小时各跑一次）
 func purgeExpiredTrash() {
 	now := time.Now()
 	keep := []TrashItem{}

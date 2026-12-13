@@ -85,6 +85,11 @@ func main() {
 	// 老版本生成的站点配置可能缺 .php 拦截段。趁还没接请求，先补一遍，
 	// 这样不会和"正在改站"的操作撞车。
 	repairSiteConfsOnBoot()
+	// 站点配置和证书对一遍账：证书文件被手工清了、或证书加了配置没跟上，
+	// 都会导致 https 打不开、甚至 nginx -t 失败把整机站点带下来。
+	if n := syncSiteConfsWithCerts(); n > 0 {
+		log.Printf("按证书现状修正了 %d 份站点配置", n)
+	}
 
 	log.Printf("三亿控云 Go 版 v%s 启动，监听 %s:%d（演示模式=%v，数据目录=%s）",
 		PanelVersion, Host, Port, DemoMode, DataDir)
@@ -130,6 +135,9 @@ func main() {
 
 	// 告警在后台自己转：五分钟看一次，出事才叫人，没事不吵。
 	startAlertLoop()
+
+	// 回收站"30 天到期自动清"也要真的自动，不能只在重启时才清。
+	startTrashJanitor()
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("服务启动失败: %v", err)

@@ -464,7 +464,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if php == 1 {
 		idx = "index index.php index.html;"
 	}
-	return "# 三亿控云生成 - 站点 " + name + "\n" +
+	out := "# 三亿控云生成 - 站点 " + name + "\n" +
 		"server {\n" +
 		"    listen " + itoa(port) + ";\n" +
 		"    server_name " + serverName + ";\n" +
@@ -475,7 +475,57 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		"        try_files $uri $uri/ " + fallback + ";\n" +
 		"    }\n" +
 		phpBlock +
-		"}\n", nil
+		"}\n"
+
+	// 这个域名有证书、证书文件也都在，就再起一个 443 的 server。
+	// 只把证书登记进台账而不改站点配置的话，用户点完「申请证书」再打开
+	// https:// 是连不上的——证书躺在那儿，谁也没用它。
+	if cp, kp := siteCertFor(domain); cp != "" {
+		out += "# 三亿控云生成 - 站点 " + name + "（HTTPS）\n" +
+			"server {\n" +
+			"    listen 443 ssl;\n" +
+			"    server_name " + serverName + ";\n" +
+			"    root " + root + ";\n" +
+			"    ssl_certificate     " + cp + ";\n" +
+			"    ssl_certificate_key " + kp + ";\n" +
+			"    ssl_protocols TLSv1.2 TLSv1.3;\n" +
+			"    ssl_session_cache shared:SSL:10m;\n" +
+			"    " + idx + "\n" +
+			"    client_max_body_size 100m;\n" +
+			"    location / {\n" +
+			"        try_files $uri $uri/ " + fallback + ";\n" +
+			"    }\n" +
+			phpBlock +
+			"}\n"
+	}
+	return out, nil
+}
+
+// siteCertFor 找这个域名能用的证书：台账里有、两个文件都真在盘上。
+// 文件不在就返回空——配置里只要写上一个不存在的证书路径，
+// nginx -t 当场失败，这台机器上所有站点一起起不来。
+func siteCertFor(domain string) (certPath, keyPath string) {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" || db == nil {
+		return "", ""
+	}
+	for i := len(db.Certs) - 1; i >= 0; i-- {
+		c := db.Certs[i]
+		if strings.ToLower(strings.TrimSpace(c.Domain)) != d {
+			continue
+		}
+		if c.CertPath == "" || c.KeyPath == "" {
+			continue
+		}
+		if _, err := os.Stat(c.CertPath); err != nil {
+			continue
+		}
+		if _, err := os.Stat(c.KeyPath); err != nil {
+			continue
+		}
+		return c.CertPath, c.KeyPath
+	}
+	return "", ""
 }
 
 func defaultIndex(name, domain string) string {

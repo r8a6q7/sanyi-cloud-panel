@@ -5,7 +5,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -81,4 +83,89 @@ func firstLine(s string) string {
 		return s[:160]
 	}
 	return s
+}
+
+// refreshSiteConfsForDomain 证书换了、续了、删了之后，把这个域名的站点配置
+// 重发一遍：证书是在配置里被引用的，光改台账，nginx 那边一点变化都没有。
+func refreshSiteConfsForDomain(domain string) error {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return nil
+	}
+	var firstErr error
+	for _, s := range db.Sites {
+		if !strings.EqualFold(strings.TrimSpace(s.Domain), domain) {
+			continue
+		}
+		if s.Name == "" || !safeToken(s.Name) {
+			continue
+		}
+		port := s.Port
+		if port == 0 {
+			port = 80
+		}
+		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("站点 %s 的配置写不进去：%v", s.Name, err)
+			}
+			continue
+		}
+		if s.Status == 1 {
+			if err := publishNginx(s.Name, local); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+// syncSiteConfsWithCerts 启动时对一遍账：配置里引用了证书、证书文件却没了
+// （比如手工删了 ssl 目录），nginx -t 会直接失败，整机所有站一起起不来。
+// 反过来，证书加了但配置没跟上，就是 https 打不开。两边都按现状重发。
+func syncSiteConfsWithCerts() (fixed int) {
+	if DemoMode {
+		return 0
+	}
+	for _, s := range db.Sites {
+		if s.Name == "" || !safeToken(s.Name) || strings.TrimSpace(s.Domain) == "" {
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		raw, err := os.ReadFile(local)
+		if err != nil {
+			continue
+		}
+		hasTLS := strings.Contains(string(raw), "ssl_certificate")
+		cp, _ := siteCertFor(s.Domain)
+		if hasTLS == (cp != "") {
+			continue
+		}
+		port := s.Port
+		if port == 0 {
+			port = 80
+		}
+		conf, rerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
+		if rerr != nil {
+			continue
+		}
+		if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
+			continue
+		}
+		if s.Status == 1 {
+			if perr := publishNginx(s.Name, local); perr == nil {
+				fixed++
+			}
+			continue
+		}
+		fixed++
+	}
+	return fixed
 }

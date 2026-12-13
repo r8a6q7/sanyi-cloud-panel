@@ -2,6 +2,11 @@
 package main
 
 import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -677,26 +682,161 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "域名不能为空", 1)
 		return
 	}
+	certPEM := strVal(m, "cert_pem")
+	keyPEM := strVal(m, "key_pem")
+
+	var certPath, keyPath string
+	if strings.TrimSpace(certPEM) != "" || strings.TrimSpace(keyPEM) != "" {
+		// 用户把证书内容粘进来了：这才是"真装上"。写到固定目录，校验能解析、
+		// 私钥能对上证书，然后让站点配置去引用它。
+		if strings.TrimSpace(certPEM) == "" || strings.TrimSpace(keyPEM) == "" {
+			failJSON(w, "证书和私钥要一起粘进来，少一个都装不上", 1)
+			return
+		}
+		dir := sslDirFor(domain)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			failJSON(w, "证书目录建不起来："+err.Error(), 1)
+			return
+		}
+		cp := filepath.Join(dir, "fullchain.pem")
+		kp := filepath.Join(dir, "key.pem")
+		if err := os.WriteFile(cp, []byte(certPEM+"\n"), 0o600); err != nil {
+			failJSON(w, "证书写不进去："+err.Error(), 1)
+			return
+		}
+		if err := os.WriteFile(kp, []byte(keyPEM+"\n"), 0o600); err != nil {
+			_ = os.Remove(cp)
+			failJSON(w, "私钥写不进去："+err.Error(), 1)
+			return
+		}
+		issuer, vf, vt, err := readCertMeta(cp)
+		if err != nil {
+			_ = os.Remove(cp)
+			_ = os.Remove(kp)
+			failJSON(w, "这段内容不是有效证书："+err.Error(), 1)
+			return
+		}
+		if why := certKeyMatch(cp, kp); why != "" {
+			_ = os.Remove(cp)
+			_ = os.Remove(kp)
+			failJSON(w, why, 1)
+			return
+		}
+		certPath, keyPath = cp, kp
+		// 证书里带着签发机构和有效期，比手填的准
+		m["issuer"] = issuer
+		m["valid_from"] = vf
+		m["valid_to"] = vt
+	}
+
 	id := db.next("ssl_certs")
 	db.Certs = append(db.Certs, SSLCert{
 		ID: id, Domain: domain, Issuer: strVal(m, "issuer"),
 		ValidFrom: strVal(m, "valid_from"), ValidTo: strVal(m, "valid_to"),
 		Status: "valid", Remark: strVal(m, "remark"), CreatedAt: now(),
+		CertPath: certPath, KeyPath: keyPath,
 	})
 	db.save()
 	db.logOp(sessionOf(r).Username, "登记证书", domain)
-	okJSON(w, map[string]any{"id": id}, "证书登记成功")
+
+	if certPath == "" {
+		okJSON(w, map[string]any{"id": id},
+			"信息记下了。但要 https 真的能用，得把证书内容粘进来，或者直接用「申请免费证书」")
+		return
+	}
+	if err := refreshSiteConfsForDomain(domain); err != nil {
+		failJSON(w, "证书装好了，但站点配置重发失败（"+err.Error()+"）。去「我的网站」把这个站保存一次就接上了", 1)
+		return
+	}
+	okJSON(w, map[string]any{"id": id}, "证书装好了，https://"+domain+" 现在能访问")
+}
+
+// certKeyMatch 确认私钥和证书是一对。装错对的话 nginx -t 过不了，
+// 整机所有站点一起起不来，宁可现在就拦住。
+func certKeyMatch(certPath, keyPath string) string {
+	certData, err := os.ReadFile(certPath) // #nosec G304 -- 路径由程序内部拼出
+	if err != nil {
+		return "证书文件读不出来"
+	}
+	keyData, err := os.ReadFile(keyPath) // #nosec G304 -- 路径由程序内部拼出
+	if err != nil {
+		return "私钥文件读不出来"
+	}
+	cb, _ := pem.Decode(certData)
+	if cb == nil {
+		return "证书不是 PEM 格式"
+	}
+	kb, _ := pem.Decode(keyData)
+	if kb == nil {
+		return "私钥不是 PEM 格式"
+	}
+	cert, err := x509.ParseCertificate(cb.Bytes)
+	if err != nil {
+		return "证书解析失败"
+	}
+	priv, err := parsePrivateKey(kb.Bytes)
+	if err != nil {
+		return "私钥解析失败"
+	}
+	pub, ok := priv.Public().(*ecdsa.PublicKey)
+	if !ok {
+		// RSA 私钥也支持，这里只做"公钥能不能对上"的比对
+		rsaPub, ok2 := priv.Public().(*rsa.PublicKey)
+		if !ok2 {
+			return "私钥类型认不出来（支持 RSA / ECDSA）"
+		}
+		rp, ok3 := cert.PublicKey.(*rsa.PublicKey)
+		if !ok3 || rp.N.Cmp(rsaPub.N) != 0 {
+			return "私钥和证书不是一对，装上去 nginx 也起不来"
+		}
+		return ""
+	}
+	ep, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok || ep.X.Cmp(pub.X) != 0 || ep.Y.Cmp(pub.Y) != 0 {
+		return "私钥和证书不是一对，装上去 nginx 也起不来"
+	}
+	return ""
+}
+
+// parsePrivateKey 依次试 PKCS8 / EC / PKCS1。
+func parsePrivateKey(der []byte) (crypto.Signer, error) {
+	if k, err := x509.ParsePKCS8PrivateKey(der); err == nil {
+		if s, ok := k.(crypto.Signer); ok {
+			return s, nil
+		}
+	}
+	if k, err := x509.ParseECPrivateKey(der); err == nil {
+		return k, nil
+	}
+	if k, err := x509.ParsePKCS1PrivateKey(der); err == nil {
+		return k, nil
+	}
+	return nil, fmt.Errorf("不是能认的私钥格式")
 }
 
 func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for i := range db.Certs {
-		if db.Certs[i].ID == id {
-			db.Certs = append(db.Certs[:i], db.Certs[i+1:]...)
-			db.save()
-			okJSON(w, nil, "证书已删除")
+		if db.Certs[i].ID != id {
+			continue
+		}
+		domain := db.Certs[i].Domain
+		if !certBelongsTo(r, domain) {
+			failJSON(w, "这个证书对应的域名不属于你", 1)
 			return
 		}
+		db.Certs = append(db.Certs[:i], db.Certs[i+1:]...)
+		db.save()
+		// 站点配置里还引着这张证书的话，得先把它从配置里摘掉。
+		// 只删台账不重发，配置就指向一个被清空的路径，nginx -t 当场失败，
+		// 这台机器上所有站点一起起不来。
+		if err := refreshSiteConfsForDomain(domain); err != nil {
+			failJSON(w, "证书记录已删，但站点配置没切回 HTTP（"+err.Error()+"）。去「我的网站」把这个站保存一次", 1)
+			return
+		}
+		db.logOp(sessionOf(r).Username, "删除证书", domain)
+		okJSON(w, nil, "证书已删除，站点已经改回 HTTP 访问")
+		return
 	}
 	failJSON(w, "证书不存在", 1)
 }
@@ -716,7 +856,12 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.logOp(sessionOf(r).Username, "申请证书", domain)
-	okJSON(w, map[string]any{"id": cert.ID, "domain": cert.Domain}, "证书申请成功，已经装好")
+	// 证书装好了，还得让站点的 nginx 配置真去引用它，否则 https 还是打不开。
+	if rerr := refreshSiteConfsForDomain(cert.Domain); rerr != nil {
+		failJSON(w, "证书申请成功、文件也装好了，但站点配置重发失败（"+rerr.Error()+"）。去「我的网站」把这个站保存一次，或重启面板，就会接上", 1)
+		return
+	}
+	okJSON(w, map[string]any{"id": cert.ID, "domain": cert.Domain}, "证书申请成功，已经装好。https://"+cert.Domain+" 现在能访问了")
 }
 
 // apiSSLRenew 手动续期；force=1 时强制续。
@@ -743,7 +888,12 @@ func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.logOp(sessionOf(r).Username, "续期证书", domain)
-	okJSON(w, nil, "证书已续期")
+	// 续期换的是盘上的证书文件，nginx 要重载才会用新证书。
+	if rerr := refreshSiteConfsForDomain(domain); rerr != nil {
+		failJSON(w, "证书续期成功了，但站点配置重发失败（"+rerr.Error()+"），重载一次 nginx 就好", 1)
+		return
+	}
+	okJSON(w, nil, "证书已续期，已经生效")
 }
 
 // ---------- Docker ----------

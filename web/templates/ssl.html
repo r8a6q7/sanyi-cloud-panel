@@ -87,6 +87,12 @@ function openAddCert() {
       { name: "valid_from", label: "生效日期", type: "date" },
       { name: "valid_to", label: "到期日期", type: "date" },
       { name: "remark", label: "备注（可选）" },
+      { name: "cert_pem", label: "证书内容（PEM，可选）", type: "textarea",
+        placeholder: "-----BEGIN CERTIFICATE-----\n……\n-----END CERTIFICATE-----",
+        hint: "从别处买的证书粘这里，粘贴后 https 立刻能用。不粘就只登记信息、https 不会生效" },
+      { name: "key_pem", label: "私钥内容（PEM，可选）", type: "textarea",
+        placeholder: "-----BEGIN PRIVATE KEY-----\n……",
+        hint: "私钥不会显示在任何页面，只落在服务器的证书目录里" },
     ],
     onSubmit: async (data) => {
       if (!data.domain) return Sanyi.toast("请输入域名", "error");
