@@ -376,8 +376,8 @@ func TestRenderDefaultConf(t *testing.T) {
 	if !strings.Contains(c, "listen 80 default_server;") {
 		t.Fatalf("兜底 server 没声明 default_server：\n%s", c)
 	}
-	if !strings.Contains(c, "server_name _;") {
-		t.Fatalf("兜底 server 没写 server_name _：\n%s", c)
+	if !strings.Contains(c, "server_name sanyi-unbound.invalid;") {
+		t.Fatalf("兜底 server 没写一个只给自己用的 server_name：\n%s", c)
 	}
 	if !strings.Contains(c, "acme-challenge") {
 		t.Fatalf("兜底把证书验证路径也挡了，证书会签不下来：\n%s", c)

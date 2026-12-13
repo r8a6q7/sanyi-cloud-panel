@@ -17,7 +17,7 @@ func renderDefaultConf() string {
 	return "# 三亿控云 · 未绑定域名的兜底（自动生成，别手改）\n" +
 		"server {\n" +
 		"    listen 80 default_server;\n" +
-		"    server_name _;\n" +
+		"    server_name sanyi-unbound.invalid;\n" +
 		"    charset utf-8;\n" +
 		"    location /.well-known/acme-challenge/ {\n" +
 		"        root " + filepath.Join(DataDir, "acme-webroot") + ";\n" +
