@@ -486,6 +486,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/backups/import/run", apiAuth(adminOnly(apiBackupImportRun)))
 	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(adminOnly(apiBackupDownload)))
 	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(adminOnly(apiBackupRestore)))
+	mux.HandleFunc("POST /api/backups/cleanup", apiAuth(adminOnly(apiBackupCleanup)))
 	mux.HandleFunc("DELETE /api/backups/{id}", apiAuth(adminOnly(apiBackupDelete)))
 
 	// API - 诊断包

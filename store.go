@@ -271,6 +271,45 @@ func (s *Store) next(table string) int {
 	return s.Seq[table]
 }
 
+// maxID 取一组记录里最大的编号，空集返回 0。
+func maxID[T any](items []T, get func(T) int) int {
+	m := 0
+	for _, it := range items {
+		if v := get(it); v > m {
+			m = v
+		}
+	}
+	return m
+}
+
+// resyncSeq 把各表序号校正到「不小于现有最大编号」。
+// 恢复备份时台账整份换成备份那一刻的，序号也跟着退回去了，
+// 而磁盘上的东西（回收站条目、站点目录）还是新的。
+// 不校正的话，恢复后新建的东西会拿到已经用过的编号，
+// 轻则顶掉老记录，重则撞上回收站里同号的目录直接失败。
+func (s *Store) resyncSeq() {
+	if s.Seq == nil {
+		s.Seq = map[string]int{}
+	}
+	set := func(table string, max int) {
+		if max > s.Seq[table] {
+			s.Seq[table] = max
+		}
+	}
+	set("users", maxID(s.Users, func(x User) int { return x.ID }))
+	set("sites", maxID(s.Sites, func(x Site) int { return x.ID }))
+	set("databases", maxID(s.Dbs, func(x Database) int { return x.ID }))
+	set("cron_jobs", maxID(s.Crons, func(x CronJob) int { return x.ID }))
+	set("firewall_rules", maxID(s.Rules, func(x FirewallRule) int { return x.ID }))
+	set("ssl_certs", maxID(s.Certs, func(x SSLCert) int { return x.ID }))
+	set("login_logs", maxID(s.Logins, func(x LoginLog) int { return x.ID }))
+	set("operation_logs", maxID(s.Ops, func(x OperationLog) int { return x.ID }))
+	set("trash", maxID(s.Trash, func(x TrashItem) int { return x.ID }))
+	set("backups", maxID(s.Backups, func(x BackupItem) int { return x.ID }))
+	set("diagnostic", maxID(s.Diags, func(x DiagItem) int { return x.ID }))
+	set("api_tokens", maxID(s.Tokens, func(x APIToken) int { return x.ID }))
+}
+
 // ---------- 查询与写日志 ----------
 func (s *Store) findUser(username string) *User {
 	for i := range s.Users {

@@ -184,14 +184,16 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 			confPath := filepath.Join(nginxConfDir(), site.Name+".conf")
 			if _, err := os.Lstat(confPath); err == nil {
 				if _, terr := moveToTrash(confPath); terr != nil {
-					failJSON(w, "站点配置没挪进回收站，先别重复删", 1)
+					failJSON(w, "站点配置没挪进回收站（"+terr.Error()+"），先别重复删", 1)
 					return
 				}
 			}
+			var trouble []string
 			if site.RootPath != "" {
 				if _, err := os.Lstat(site.RootPath); err == nil {
-					// 目录挪失败不阻断台账删除，提示用户即可
+					// 目录挪失败不阻断台账删除，但必须说清楚，不能骗用户说进了回收站
 					if _, terr := moveToTrash(site.RootPath); terr != nil {
+						trouble = append(trouble, "网站目录没挪进回收站（"+terr.Error()+"），文件还在 "+site.RootPath+" 原地")
 						db.logOp(sessionOf(r).Username, "站点目录未进回收站", site.RootPath)
 					}
 				}
@@ -199,6 +201,10 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 			db.Sites = append(db.Sites[:i], db.Sites[i+1:]...)
 			db.save()
 			db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
+			if len(trouble) > 0 {
+				okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")
+				return
+			}
 			okJSON(w, nil, "站点已删除，文件在回收站里")
 			return
 		}

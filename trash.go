@@ -30,25 +30,39 @@ func trashRoot() string { return filepath.Join(DataDir, trashDirName) }
 
 func trashItemPath(id int) string { return filepath.Join(trashRoot(), itoa(id)) }
 
+// nextTrashID 取一个磁盘上确实空着的回收站编号。
+// 恢复备份后台账序号会退回备份那一刻，可磁盘上已经有更大的编号了，
+// 直接拿就会撞：撞到文件是悄悄覆盖别人的东西，撞到目录直接失败。
+// 这里一路往后挪到空位为止。
+func nextTrashID() int {
+	for i := 0; i < 1000; i++ {
+		id := db.next("trash")
+		if _, err := os.Lstat(trashItemPath(id)); err != nil {
+			return id
+		}
+	}
+	return db.next("trash")
+}
+
 // moveToTrash 把文件/目录挪进回收站，返回台账记录
 func moveToTrash(absPath string) (*TrashItem, error) {
 	info, err := os.Lstat(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("文件不存在或已经被删")
 	}
-	id := db.next("trash")
+	id := nextTrashID()
 	dst := trashItemPath(id)
 	if err := os.MkdirAll(trashRoot(), 0o700); err != nil {
-		return nil, fmt.Errorf("回收站建不起来")
+		return nil, fmt.Errorf("回收站建不起来：%v", err)
 	}
 	// 同盘直接改名（原子、快）；跨盘失败则复制再删
 	if rerr := os.Rename(absPath, dst); rerr != nil {
 		if cerr := copyTree(absPath, dst); cerr != nil {
 			_ = os.RemoveAll(dst)
-			return nil, fmt.Errorf("移到回收站失败")
+			return nil, fmt.Errorf("移到回收站失败：改名没成（%v），复制也没成（%v）", rerr, cerr)
 		}
 		if rerr2 := os.RemoveAll(absPath); rerr2 != nil {
-			return nil, fmt.Errorf("原件没删干净，先别重复操作")
+			return nil, fmt.Errorf("原件没删干净，先别重复操作：%v", rerr2)
 		}
 	}
 	size := int64(0)

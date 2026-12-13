@@ -25,6 +25,7 @@
         <tbody id="backup-body"></tbody>
       </table>
     </div>
+    <div id="orphanBox" style="display:none;margin-top:12px"></div>
   </div>
 </div>
 
@@ -54,11 +55,58 @@
 
 {{define "scripts"}}
 <script>
+function fmtSize(n) {
+  if (n >= 1 << 30) return (n / (1 << 30)).toFixed(1) + " GB";
+  if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+  return n + " B";
+}
+
+// 盘上有、列表里没有的备份包（恢复备份后最常见）。
+// 不说出来的话，这些包一直占着磁盘，用户在列表上还看不见、也删不掉。
+function renderOrphans(list) {
+  const box = document.getElementById("orphanBox");
+  if (!box) return;
+  if (!list.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const total = list.reduce((s, o) => s + (o.size || 0), 0);
+  const names = list.map((o) => Sanyi.esc(o.filename) + "（" + Sanyi.esc(o.size_str) + "）").join("<br>");
+  box.style.display = "";
+  box.innerHTML = `<div class="alert alert-tip">
+    <div style="margin-bottom:8px"><b>还有 ${list.length} 个备份包没人认领，共占 ${fmtSize(total)}。</b>
+    它们还在备份目录里躺着，只是列表上看不见了——恢复备份之后常见。</div>
+    <div class="mono" style="font-size:12px;color:var(--text-2);margin-bottom:10px">${names}</div>
+    <button class="btn btn-sm btn-danger" onclick="cleanupOrphans(this)">清理这些包</button>
+  </div>`;
+}
+
+async function cleanupOrphans(btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: "清理没人认领的备份包",
+    message: "这些包在列表上已经看不见了，但还占着磁盘。删了就找不回来，确定清理？",
+    okText: "清理",
+  });
+  if (!ok) return;
+  btn.disabled = true;
+  btn.textContent = "清理中…";
+  try {
+    const r = await Sanyi.api("/api/backups/cleanup", "POST", {});
+    Sanyi.toast(r && r.removed ? `清掉 ${r.removed} 个，腾出 ${r.freed_str}` : "清理完成", "success");
+    loadBackups();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+    btn.textContent = "清理这些包";
+  }
+}
+</script>
+
+<script>
 async function loadBackups() {
   try {
     const d = await Sanyi.api("/api/backups");
     const tbody = document.getElementById("backup-body");
     tbody.innerHTML = "";
+    renderOrphans(d.orphans || []);
     if (!d.items.length) {
       tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><p>还没有备份</p></div></td></tr>`;
       return;

@@ -113,7 +113,66 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 			"size_str": humanSize(b.Size), "created_at": b.CreatedAt, "exists": exists,
 		})
 	}
-	okJSON(w, map[string]any{"items": items}, "")
+	okJSON(w, map[string]any{"items": items, "orphans": orphanBackups()}, "")
+}
+
+// orphanBackups 找盘上有、台账里没有的备份包。
+// 恢复全量包会把台账整份换回备份那一刻，之后新建的备份记录就跟着没了，
+// 文件却还在：列表上看不见，清空也清不掉，白占地方。
+func orphanBackups() []map[string]any {
+	known := map[string]bool{}
+	for _, b := range db.Backups {
+		known[b.Filename] = true
+	}
+	out := []map[string]any{}
+	ents, err := os.ReadDir(backupsDir())
+	if err != nil {
+		return out
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".tar.gz") || known[name] {
+			continue
+		}
+		info, ierr := e.Info()
+		if ierr != nil {
+			continue
+		}
+		out = append(out, map[string]any{
+			"filename": name, "size": info.Size(), "size_str": humanSize(info.Size()),
+		})
+	}
+	return out
+}
+
+// apiBackupCleanup 把没人认领的备份包删掉。
+func apiBackupCleanup(w http.ResponseWriter, r *http.Request) {
+	orph := orphanBackups()
+	if len(orph) == 0 {
+		okJSON(w, nil, "没有多余的备份包，盘上的和列表里的一条条都对得上")
+		return
+	}
+	freed := int64(0)
+	removed := 0
+	var failed []string
+	for _, o := range orph {
+		name, _ := o["filename"].(string)
+		size, _ := o["size"].(int64)
+		if err := os.Remove(filepath.Join(backupsDir(), name)); err != nil {
+			failed = append(failed, name)
+			continue
+		}
+		freed += size
+		removed++
+	}
+	db.logOp(sessionOf(r).Username, "清理多余备份包", itoa(removed))
+	db.save()
+	if len(failed) > 0 {
+		failJSON(w, "清掉了 "+itoa(removed)+" 个，还有 "+itoa(len(failed))+" 个删不掉（"+strings.Join(failed, "、")+"），多半是权限问题", 1)
+		return
+	}
+	okJSON(w, map[string]any{"removed": removed, "freed": freed, "freed_str": humanSize(freed)},
+		"清掉 "+itoa(removed)+" 个没人认领的备份包，腾出 "+humanSize(freed))
 }
 
 func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
@@ -184,12 +243,15 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 
 	// 恢复台账：先备份当前台账再替换
 	storeRestored := false
+	var trashedStore *TrashItem
 	srcStore := filepath.Join(staging, "store", "store.json")
 	if _, err := os.Lstat(srcStore); err == nil {
-		if _, err := moveToTrash(DBPath); err != nil {
-			failJSON(w, "当前台账没挪进回收站，为防覆盖已停止", 1)
+		it, terr := moveToTrash(DBPath)
+		if terr != nil {
+			failJSON(w, "当前台账没挪进回收站（"+terr.Error()+"），为防覆盖已停止", 1)
 			return
 		}
+		trashedStore = it
 		if rerr := os.Rename(srcStore, DBPath); rerr != nil {
 			failJSON(w, "台账归位失败，旧台账在回收站里", 1)
 			return
@@ -201,6 +263,15 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 			db = ndb
 		}
 		storeRestored = true
+		// 刚挪进回收站的那份旧台账，记录还捏在手里，得补回新台账里。
+		// 不补的话，回收站里就躺着一个没人看得见、清不掉的孤儿文件。
+		if trashedStore != nil {
+			db.Trash = append(db.Trash, *trashedStore)
+		}
+		// 包里的序号是备份那一刻的，比磁盘上已有的编号小。
+		// 不校正，恢复完新建东西就会拿到用过的编号：
+		// 回收站里撞到同名目录直接失败，撞到同名文件就把里面的东西悄悄顶掉。
+		db.resyncSeq()
 		// 把当前操作人原样写回去：密码、令牌、管理员身份都不变。
 		// 这样恢复完这个窗口还能接着用，不会刚恢复完就把自己关在外面。
 		if keep != nil {
@@ -220,9 +291,9 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 				keep.Status = 1
 				db.Users = append(db.Users, *keep)
 			}
-			// 兜底：万一包里连一个管理员都没有，别的账号也登不进来了
-			db.save()
 		}
+		// 兜底：万一包里连一个管理员都没有，别的账号也登不进来了
+		db.save()
 	}
 
 	// 恢复数据库：staging/sql 里每个 .sql 按文件名匹配纳管库导回
@@ -260,7 +331,13 @@ func apiBackupDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for i := range db.Backups {
 		if db.Backups[i].ID == id {
-			_ = os.Remove(filepath.Join(backupsDir(), db.Backups[i].Filename))
+			fp := filepath.Join(backupsDir(), db.Backups[i].Filename)
+			// 文件删不掉就别把记录抹了，不然列表上没了、盘上还占着，
+			// 用户永远不知道那几 G 跑哪儿去了。
+			if err := os.Remove(fp); err != nil && !os.IsNotExist(err) {
+				failJSON(w, "备份文件没删掉（"+err.Error()+"），记录先留着，再点一次试试", 1)
+				return
+			}
 			db.Backups = append(db.Backups[:i], db.Backups[i+1:]...)
 			db.save()
 			db.logOp(sessionOf(r).Username, "删除备份", itoa(id))
