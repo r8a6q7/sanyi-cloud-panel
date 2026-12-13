@@ -25,10 +25,13 @@ type checkItem struct {
 }
 
 // healthz 无登录健康检查：面板活着就回 200，供自己回连和外部探测
+//
+// 回 `ok 版本号`：升级脚本要靠这串版本号判断「新程序是不是真起来了」。
+// 只往后加了版本，前缀仍是 ok，任何只判状态码或判前缀的调用方都不受影响。
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
+	_, _ = w.Write([]byte("ok " + PanelVersion))
 }
 
 func apiSelfCheck(w http.ResponseWriter, r *http.Request) {

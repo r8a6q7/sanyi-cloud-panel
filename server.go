@@ -369,6 +369,12 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 查更新要发外网请求（6~10 秒），升级要下载十来兆的文件。
+		// 这俩不碰台账，绝不能让全站陪着转圈。
+		if strings.HasPrefix(r.URL.Path, "/api/update/") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
 		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
 		if r.URL.Path == "/logout" {
@@ -440,6 +446,11 @@ func newServer() *http.ServeMux {
 
 	// API - 系统
 	mux.HandleFunc("GET /healthz", handleHealthz)
+
+	// 面板自更新
+	mux.HandleFunc("GET /api/update/check", apiAuth(adminOnly(apiUpdateCheck)))
+	mux.HandleFunc("GET /api/update/status", apiAuth(adminOnly(apiUpdateStatus)))
+	mux.HandleFunc("POST /api/update/apply", apiAuth(adminOnly(apiUpdateApply)))
 	mux.HandleFunc("GET /api/selfcheck", apiAuth(adminOnly(apiSelfCheck)))
 	mux.HandleFunc("GET /api/system/overview", apiAuth(anyRole(apiSystemOverview)))
 	mux.HandleFunc("GET /api/system/monitor", apiAuth(anyRole(apiSystemMonitor)))

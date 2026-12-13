@@ -24,6 +24,26 @@
   <div style="display:flex;flex-direction:column;gap:16px">
     {{if .IsAdmin}}
     <div class="card">
+      <div class="card-head">
+        <h3>版本与升级</h3>
+        <span class="sub" id="upd-badge">当前 {{.PanelVersion}}</span>
+      </div>
+      <div class="card-body">
+        <div class="mini-cell"><span>你现在这版</span><span>{{.PanelVersion}}</span></div>
+        <div class="mini-cell"><span>线上最新版</span><span id="upd-latest">还没查</span></div>
+        <div id="upd-msg" class="hint-box" style="display:none;margin-top:10px"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
+          <button class="btn btn-primary btn-sm" id="upd-go" style="display:none" onclick="applyUpdate()">升级到最新版</button>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+          升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
+          <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-head"><h3>面板叫啥名</h3></div>
       <div class="card-body">
         <div class="settings-group">
@@ -262,7 +282,154 @@ async function loadSettings() {
     loadUsers();
     loadGuard();
     loadTokens();
+    loadUpdateStatus();
   }
+}
+
+// ---------- 版本与升级 ----------
+let updLatest = "";
+
+// 页面一打开就看一眼：上次升级到底成了没有（包括"新版本没起来、已经退回"这种情况）
+async function loadUpdateStatus() {
+  const box = document.getElementById("upd-msg");
+  if (!box) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/update/status");
+  } catch (e) {
+    return; // 读不到就算了，不影响别的功能
+  }
+  if (d.running) {
+    box.style.display = "";
+    box.innerHTML = "<b>正在升级</b>，面板会断几十秒，这期间别关页面。";
+    pollUpdate();
+    return;
+  }
+  const r = d.result;
+  if (!r) return;
+  if (r.phase === "OK") {
+    box.style.display = "";
+    box.innerHTML = "上次升级成功：现在跑的是 <b>" + Sanyi.esc(r.version) + "</b>。";
+  } else if (r.phase === "ROLLBACK" || r.phase === "FAIL") {
+    box.style.display = "";
+    box.style.borderColor = "#e74c3c55";
+    box.style.background = "#e74c3c10";
+    box.innerHTML = "<b>上次升级没成，已经退回 " + Sanyi.esc(r.version || d.current) + "，面板照旧能用。</b><br>" +
+      Sanyi.esc(r.msg || "没留下原因") +
+      "<br>想再试一次，过一会儿点下面的按钮。";
+  }
+}
+
+async function checkUpdate() {
+  const badge = document.getElementById("upd-badge");
+  const latestEl = document.getElementById("upd-latest");
+  const msg = document.getElementById("upd-msg");
+  const btnCheck = document.getElementById("upd-check");
+  const btnGo = document.getElementById("upd-go");
+  btnCheck.disabled = true;
+  btnCheck.textContent = "正在查…";
+  latestEl.textContent = "正在查…";
+  try {
+    const d = await Sanyi.api("/api/update/check");
+    updLatest = d.latest || "";
+    latestEl.textContent = d.latest || "—";
+    msg.style.display = "";
+    msg.style.borderColor = "";
+    msg.style.background = "";
+    if (d.has_update) {
+      msg.innerHTML = "<b>有新版本 " + Sanyi.esc(d.latest) + "</b>（来源：" +
+        (d.source === "gitee" ? "国内源" : "GitHub") + "）。点下面按钮就装。";
+      btnGo.style.display = "";
+      btnGo.textContent = "升级到 " + d.latest;
+      if (badge) badge.textContent = "有新版本";
+    } else if (d.same) {
+      msg.innerHTML = "已经是最新版了，不用动。";
+      btnGo.style.display = "none";
+      if (badge) badge.textContent = "已是最新";
+    } else {
+      msg.innerHTML = "线上最新是 " + Sanyi.esc(d.latest) + "，比你现在这版还旧——你跑的可能是自己编译的版本，这种情况不自动降级。";
+      btnGo.style.display = "none";
+    }
+  } catch (e) {
+    latestEl.textContent = "没查到";
+    msg.style.display = "";
+    msg.style.borderColor = "#e74c3c55";
+    msg.style.background = "#e74c3c10";
+    msg.innerHTML = Sanyi.esc(e.message);
+    btnGo.style.display = "none";
+  } finally {
+    btnCheck.disabled = false;
+    btnCheck.textContent = "查一下有没有新版";
+  }
+}
+
+async function applyUpdate() {
+  if (!updLatest) return;
+  const ok = await Sanyi.confirmDialog({
+    title: "升级到 " + updLatest,
+    message: "面板会下载新程序、核对校验值，然后重启一次。重启那几十秒里页面打不开是正常的，别关页面、别重复点。万一新版本起不来，会自动退回现在这版。",
+    okText: "开始升级",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/update/apply", "POST", {});
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  const box = document.getElementById("upd-msg");
+  box.style.display = "";
+  box.innerHTML = "<b>开始升级了</b>，面板马上会断线，这几十秒打不开是正常的。";
+  Sanyi.toast("开始升级，别关页面");
+  pollUpdate();
+}
+
+// 升级期间面板会自己重启，请求断断续续是常态，断了就等两秒再问，最多等三分钟。
+function pollUpdate() {
+  const started = Date.now();
+  const box = document.getElementById("upd-msg");
+  const btnGo = document.getElementById("upd-go");
+  if (btnGo) {
+    btnGo.disabled = true;
+    btnGo.textContent = "正在升级…";
+  }
+  const tick = async () => {
+    if (Date.now() - started > 180000) {
+      box.style.display = "";
+      box.innerHTML = "<b>等了 3 分钟还没回话。</b>刷新一下页面看版本变没变：变了就是升好了；还是老版本就说明这次没成，可以再点一次。";
+      if (btnGo) { btnGo.disabled = false; btnGo.textContent = "升级到最新版"; }
+      return;
+    }
+    try {
+      const d = await Sanyi.api("/api/update/status");
+      const cur = d.current || "";
+      if (updLatest && cur === updLatest) {
+        box.style.display = "";
+        box.style.borderColor = "";
+        box.style.background = "";
+        box.innerHTML = "<b>升到 " + Sanyi.esc(cur) + " 了。</b>刷新页面就是新版本。";
+        if (btnGo) { btnGo.disabled = false; btnGo.style.display = "none"; }
+        const latestEl = document.getElementById("upd-latest");
+        if (latestEl) latestEl.textContent = cur;
+        Sanyi.toast("升级完成，刷新页面");
+        return;
+      }
+      const r = d.result;
+      if (r && (r.phase === "ROLLBACK" || r.phase === "FAIL")) {
+        box.style.display = "";
+        box.style.borderColor = "#e74c3c55";
+        box.style.background = "#e74c3c10";
+        box.innerHTML = "<b>这次没升成，已经退回 " + Sanyi.esc(r.version || cur) + "，面板照旧能用。</b><br>" +
+          Sanyi.esc(r.msg || "没留下原因");
+        if (btnGo) { btnGo.disabled = false; btnGo.textContent = "再试一次"; }
+        return;
+      }
+    } catch (e) {
+      // 面板正在重启，连不上是预期内的，继续等
+    }
+    setTimeout(tick, 2000);
+  };
+  tick();
 }
 
 // ---------- 系统操作保护 ----------

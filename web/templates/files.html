@@ -70,6 +70,7 @@ function bindFileEvents() {
     if (el.dataset.act === "open") goPath(rel);
     else if (el.dataset.act === "edit") editFile(rel);
     else if (el.dataset.act === "del") delFile(rel, name);
+    else if (el.dataset.act === "ren") renFile(rel, name);
   });
 }
 
@@ -87,8 +88,8 @@ async function goPath(p) {
       const rel = Sanyi.escAttr(f.rel);
       const name = Sanyi.escAttr(f.name);
       const ops = f.is_dir
-        ? `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`
-        : `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+        ? `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`
+        : `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       tbody.innerHTML += `<tr>
         <td><a href="javascript:void(0)" data-act="${f.is_dir ? "open" : "edit"}" data-rel="${rel}">${icons(f.name, f.is_dir)}${Sanyi.esc(f.name)}</a></td>
         <td>${f.is_dir ? '-' : f.size_str}</td>
@@ -151,6 +152,22 @@ async function editFile(rel) {
       },
     });
   } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 改名：只改名字，不挪地方。目标重名会被后端挡住，不会覆盖别人的文件。
+async function renFile(rel, name) {
+  Sanyi.formDialog({
+    title: `改名 · ${Sanyi.esc(name)}`,
+    fields: [{ name: "name", label: "新名字", value: name, placeholder: "例如 logo.png" }],
+    onSubmit: async (data) => {
+      const n = (data.name || "").trim();
+      if (!n) return Sanyi.toast("新名字不能为空", "error");
+      if (n === name) return Sanyi.toast("名字没变，不用改");
+      await Sanyi.api("/api/files/rename", "POST", { path: rel, name: n });
+      Sanyi.toast("改好了");
+      goPath(curPath);
+    },
+  });
 }
 
 async function delFile(rel, name) {

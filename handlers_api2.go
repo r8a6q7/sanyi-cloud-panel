@@ -303,8 +303,18 @@ func apiFilesRename(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
+	if dest == p {
+		failJSON(w, "名字没变，不用改", 1)
+		return
+	}
+	// 目标已存在时直接拒绝：底层 rename 会静默覆盖，等于把同名的那个文件删了。
+	// 这种"点一下就没了一个文件"的事不能靠人小心，得拦在入口。
+	if _, err := siteStat(dest); err == nil {
+		failJSON(w, "这个名字已经有了，换一个。改名不会覆盖已有的文件", 1)
+		return
+	}
 	if err := siteRename(p, dest); err != nil {
-		failJSON(w, "重命名失败", 1)
+		failJSON(w, "重命名失败："+err.Error(), 1)
 		return
 	}
 	okJSON(w, nil, "重命名成功")
