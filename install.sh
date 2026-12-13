@@ -20,6 +20,12 @@ BIN_PATH="/usr/local/bin/sanyi-panel"     # 编译产物
 DATA_DIR="/var/lib/sanyi-panel"           # 数据目录（账号/密码哈希/面板数据，独立于程序目录）
 # 源码包地址：release 里用固定文件名，这样 /latest/download/ 永远指向最新版
 SANYI_URL="${SANYI_URL:-https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest/download/sanyi-cloud-panel-source.zip}"
+# 国内镜像仓库（Gitee）。国内机器先试这个，几秒拿不到就回落到 GitHub，
+# 不让海外链路拖住整个安装过程。仓库还没建/没发版时，这里会静默失败，不影响原有流程。
+# 注意：Gitee 发版时源码包必须作为「附件」上传，文件名固定为
+#       sanyi-cloud-panel-source.zip；只打 tag 不传附件的话这里拿不到，会自动回落 GitHub。
+GITEE_OWNER="${SANYI_GITEE_OWNER:-sanyi-cloud}"
+GITEE_REPO="${SANYI_GITEE_REPO:-sanyi-cloud-panel}"
 
 # ---------- 解析参数 ----------
 while [ $# -gt 0 ]; do
@@ -79,31 +85,55 @@ else
       # 1) 先直连 GitHub：海外机最快；慢于 30KB/s 持续 12 秒就主动放弃，不干等
       # 2) 再依次换国内镜像（ghfast / gh-proxy / ghproxy）
       # 3) 每个通道下完都做一次压缩包完整性校验，残缺就换下一个，绝不拿半个包去编译
-      ok "下载：$SANYI_URL"
-      # 候选地址：先按固定名（发版永远用这个），再按「带 tag 的真实资产名」兜底，
-      # 万一哪天资产名又被改回去，也不至于 404 到底。
-      CAND_URLS="$SANYI_URL"
-      LATEST_TAG=$(curl -s --max-time 8 "https://api.github.com/repos/r8a6q7/sanyi-cloud-panel/releases/latest" \
-        | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
-      if [ -n "$LATEST_TAG" ]; then
-        CAND_URLS="$CAND_URLS https://github.com/r8a6q7/sanyi-cloud-panel/releases/download/$LATEST_TAG/sanyi-cloud-panel-$LATEST_TAG-source.zip"
-      fi
       GOT_ZIP=""
-      for CU in $CAND_URLS; do
-        for MIRROR in "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/"; do
-          [ -n "$MIRROR" ] && warn "直连太慢或失败，换镜像重试：$MIRROR"
-          if curl -fL --connect-timeout 8 --speed-limit 30720 --speed-time 12 --max-time 300 \
-               -o "$TMP_ZIP" "${MIRROR}${CU}" 2>/dev/null \
+      # ---------- 第一优先：国内镜像（Gitee） ----------
+      # 国内机器访问 GitHub 经常超时，先把这一步试完（最多 6 秒探测 + 一次下载），
+      # 成了就用国内包，省得在那干等。仓库没建、没发版、网络不通都只是静默跳过。
+      if [ -n "$GITEE_OWNER" ] && [ -n "$GITEE_REPO" ]; then
+        GTAG=$(curl -s --max-time 6 "https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO/releases/latest" 2>/dev/null \
+          | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p' | head -n1)
+        if [ -n "$GTAG" ]; then
+          ok "国内镜像有 $GTAG 版，先试 Gitee"
+          if curl -fL --connect-timeout 6 --max-time 240 -o "$TMP_ZIP" \
+               "https://gitee.com/$GITEE_OWNER/$GITEE_REPO/releases/download/$GTAG/sanyi-cloud-panel-source.zip" 2>/dev/null \
              && unzip -tq "$TMP_ZIP" >/dev/null 2>&1; then
             GOT_ZIP=1
-            [ -n "$MIRROR" ] && ok "镜像下载成功"
-            break 2
+            ok "从国内镜像下载成功（Gitee $GTAG）"
+          else
+            rm -f "$TMP_ZIP"
+            warn "国内镜像没下成，换 GitHub 再试"
           fi
-          rm -f "$TMP_ZIP"
-        done
-      done
+        fi
+      fi
+
+      # ---------- 回落到 GitHub：直连 + 国内加速镜像 ----------
       if [ -z "$GOT_ZIP" ]; then
-        err "所有下载通道都不通（直连 + 3 个镜像）。三个办法："
+        ok "下载：$SANYI_URL"
+        # 候选地址：先按固定名（发版永远用这个），再按「带 tag 的真实资产名」兜底，
+        # 万一哪天资产名又被改回去，也不至于 404 到底。
+        CAND_URLS="$SANYI_URL"
+        LATEST_TAG=$(curl -s --max-time 8 "https://api.github.com/repos/r8a6q7/sanyi-cloud-panel/releases/latest" \
+          | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
+        if [ -n "$LATEST_TAG" ]; then
+          CAND_URLS="$CAND_URLS https://github.com/r8a6q7/sanyi-cloud-panel/releases/download/$LATEST_TAG/sanyi-cloud-panel-$LATEST_TAG-source.zip"
+        fi
+        for CU in $CAND_URLS; do
+          for MIRROR in "" "https://ghfast.top/" "https://gh-proxy.com/" "https://ghproxy.net/"; do
+            [ -n "$MIRROR" ] && warn "直连太慢或失败，换镜像重试：$MIRROR"
+            if curl -fL --connect-timeout 8 --speed-limit 30720 --speed-time 12 --max-time 300 \
+                 -o "$TMP_ZIP" "${MIRROR}${CU}" 2>/dev/null \
+               && unzip -tq "$TMP_ZIP" >/dev/null 2>&1; then
+              GOT_ZIP=1
+              [ -n "$MIRROR" ] && ok "镜像下载成功"
+              break 2
+            fi
+            rm -f "$TMP_ZIP"
+          done
+        done
+      fi  # 结束"回落 GitHub"分支
+
+      if [ -z "$GOT_ZIP" ]; then
+        err "所有下载通道都不通（国内镜像 + 直连 + 3 个加速镜像）。三个办法："
         echo "   1) 换个网络再跑一次（手机热点经常比机房好使）"
         echo "   2) 浏览器打开 https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest 手动下载源码包"
         echo "   3) 传上服务器后执行：bash install.sh --url /路径/sanyi-cloud-panel-source.zip"
