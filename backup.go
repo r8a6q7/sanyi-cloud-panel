@@ -330,7 +330,7 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		db.save()
 		// 台账换回来了，站点的 nginx 配置不一定跟着回来。
 		// 缺的当场补上，用户恢复完刷新页面就能打开站，不用等下次重启。
-		if made, mfail := ensureSiteConfs(); made > 0 || mfail > 0 {
+		if made, mfail := ensureSiteConfsHeld(); made > 0 || mfail > 0 {
 			db.logOp(sessionOf(r).Username, "恢复后补配置",
 				fmt.Sprintf("补上 %d 份，失败 %d 份", made, mfail))
 		}

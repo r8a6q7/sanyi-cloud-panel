@@ -20,12 +20,18 @@ func confMissingPHPGuard(raw []byte) bool {
 
 // repairSiteConfs 补齐老配置，返回补了几个、失败几个。
 func repairSiteConfs() (fixed int, failed int) {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+	return repairSiteConfsHeld()
+}
+
+// repairSiteConfsHeld 调用方必须已持有 storeMu（读锁或写锁都行）。
+// 全局锁不可重入：持写锁的请求里再 RLock 会当场把整个面板锁死。
+func repairSiteConfsHeld() (fixed int, failed int) {
 	if DemoMode {
 		return 0, 0
 	}
-	storeMu.RLock()
 	sites := append([]Site(nil), db.Sites...)
-	storeMu.RUnlock()
 
 	for _, s := range sites {
 		if s.Name == "" {
@@ -98,12 +104,19 @@ func repairSiteConfsOnBoot() {
 // ensureSiteConfs 台账里有站、配置却不在了的，补一份。
 // 恢复备份会把台账整份换掉，配置没跟着回来的时候，站就"在面板里、打不开"。
 func ensureSiteConfs() (fixed int, failed int) {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+	return ensureSiteConfsHeld()
+}
+
+// ensureSiteConfsHeld 调用方必须已持有 storeMu。
+// 恢复备份是从一个"已经握着全局写锁"的请求里调进来的（POST，中间件串行化写入），
+// 这里再 RLock 就是自己等自己，面板当场全站卡死、只有重启能救。
+func ensureSiteConfsHeld() (fixed int, failed int) {
 	if DemoMode {
 		return 0, 0
 	}
-	storeMu.RLock()
 	sites := append([]Site(nil), db.Sites...)
-	storeMu.RUnlock()
 
 	for _, s := range sites {
 		if s.Name == "" || !safeToken(s.Name) {
