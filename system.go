@@ -319,22 +319,25 @@ func publicIP() string {
 
 // ---------- 进程 ----------
 func processList(limit int) []map[string]any {
-	out := runCmd("ps -eo pid,user,pcpu,pmem,comm --sort=-pcpu | head -" + strconv.Itoa(limit+1))
+	return parseProcesses(runCmd("ps -eo pid,user,pcpu,pmem,comm --sort=-pcpu | head -"+strconv.Itoa(limit+1)), limit)
+}
+
+// parseProcesses 解析 ps 的输出。ps 的列是右对齐的，每行开头有一堆空格，
+// 早先按"第一个空格"切，切出来的第一段永远是空的，进程名全成了空白——
+// 页面上那一列看过去就是"谁在吃 CPU：空"。
+func parseProcesses(out string, limit int) []map[string]any {
 	var procs []map[string]any
 	for i, ln := range strings.Split(out, "\n") {
 		if i == 0 || strings.TrimSpace(ln) == "" {
 			continue
 		}
-		p := strings.SplitN(ln, " ", 2)
-		if len(p) < 2 {
-			continue
-		}
-		f := strings.Fields(p[1])
-		if len(f) < 4 {
+		f := strings.Fields(ln)
+		if len(f) < 5 {
 			continue
 		}
 		procs = append(procs, map[string]any{
-			"pid": f[0], "user": f[1], "cpu": f[2], "mem": f[3], "name": p[0],
+			"pid": f[0], "user": f[1], "cpu": f[2], "mem": f[3],
+			"name": strings.Join(f[4:], " "),
 		})
 	}
 	if len(procs) > limit {
