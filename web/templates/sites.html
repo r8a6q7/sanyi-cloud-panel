@@ -121,7 +121,7 @@ async function editSite(id) {
     fields: [
       { name: "domain", label: "访问用的域名", value: s.domain, hint: "只填一个域名，多个域名请分多个网站" },
       { name: "remark", label: "备注（给自己看的）", value: s.remark || "" },
-      { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80，不懂别改" },
+      { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80。原来没域名、被自动分到别的端口的，绑上域名后会自动回到 80，不用管" },
       { name: "root_path", label: "网站文件在哪个目录", value: s.root_path, advanced: true, readonly: true,
         hint: "目录跟网站绑死了，改不了也不该改。真要换目录，删了这个站重建，再把文件传上去" },
       { name: "php_enabled", label: "要不要 PHP", type: "select", value: String(s.php_enabled || 0), advanced: true,

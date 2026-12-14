@@ -611,6 +611,8 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			s := &db.Sites[i]
+			oldDomain := strings.TrimSpace(s.Domain)
+			oldPort := sitePortOf(*s)
 			if v := strings.TrimSpace(strVal(m, "domain")); v != "" {
 				if !safeToken(v) {
 					failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
@@ -680,6 +682,13 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				s.OwnerID = o
+			}
+			// 以前没域名、现在绑上域名了：端口要是当初面板自动分的（8081 起），
+			// 顺手改回 80。否则用户以为绑完域名就能直接输域名，结果还得加个 :8081。
+			// 用户自己显式改过端口的，尊重他的选择，不动。
+			if oldDomain == "" && strings.TrimSpace(s.Domain) != "" &&
+				sitePortOf(*s) >= 8081 && sitePortOf(*s) == oldPort {
+				s.Port = 80
 			}
 			// 没域名的站全靠端口区分。两个都没域名、还用同一个端口，
 			// 后改的那个会把先来的顶掉，页面看着在跑其实打不开——直接拦下说清楚。
