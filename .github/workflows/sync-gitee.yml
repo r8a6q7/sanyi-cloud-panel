@@ -1,0 +1,50 @@
+name: 同步到 Gitee
+
+# 为什么要有这个：GitHub 和 Gitee 两边分开推，早晚会有一边忘掉。
+# 之前就吃过亏——Gitee 默认分支还指着 master，人家打开仓库只看见老版本，
+# 以为新东西没发。现在只在 GitHub 推，Gitee 这边自动跟上。
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch: # 手动补同步用
+
+concurrency:
+  group: sync-gitee
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 推 main 和标签过去
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -e
+          git remote add gitee "https://sanyijituan:${GITEE_TOKEN}@gitee.com/sanyijituan/sanyi-cloud-panel.git"
+          git fetch origin "+refs/heads/*:refs/remotes/origin/*" --tags --prune
+          git push gitee refs/remotes/origin/main:refs/heads/main
+          git push gitee --tags
+
+      - name: 核对两边提交是否一致
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -e
+          want=$(git rev-parse origin/main)
+          got=$(curl -sS "https://gitee.com/api/v5/repos/sanyijituan/sanyi-cloud-panel/branches/main?access_token=${GITEE_TOKEN}" \
+                | python3 -c "import sys,json;print(json.load(sys.stdin)['commit']['sha'])")
+          echo "GitHub main: $want"
+          echo "Gitee  main: $got"
+          if [ "$want" != "$got" ]; then
+            echo "::error::两边对不上，Gitee 没收到这次提交"
+            exit 1
+          fi
+          echo "对得上"
