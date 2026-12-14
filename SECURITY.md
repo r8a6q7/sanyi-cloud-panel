@@ -137,4 +137,19 @@ CI 里排除了 `G104 / G301 / G306 / G302 / G115`，理由：
 | G301 / G306 / G302 权限 | 网站目录必须 0755、页面必须 0644，否则 nginx 读不到。收紧会把站搞挂 |
 | G115 整数溢出 | 全是 `os.FileMode(hdr.Mode)` 这类转换，来源是 tar/zip 文件头，不来自网络输入 |
 
-**规矩：不许为了让 CI 变绿，把新告警往 exclude 里塞。** 要么改代码，要么在该行加 `#nosec` 并写清为什么安全——现在代码里有 37 处 `#nosec`，每一处都标了理由，可以搜 `#nosec` 逐个复核。
+**规矩：不许为了让 CI 变绿，把新告警往 exclude 里塞。** 要么改代码，要么在该行加 `#nosec` 并写清为什么安全——现在代码里有 70 处 `#nosec`，每一处都标了理由，可以搜 `#nosec` 逐个复核。
+
+### 2026-12-14：gosec 升到 2.30 后新报的 14 条，怎么判的
+
+上游 2.30 加了跨函数污点分析（G702/G703/G122），代码没动，闸门突然红了。逐条追了数据来源，没有一条能被利用，全部按规矩就地标注，没有往 exclude 里加：
+
+| 位置 | 规则 | 判断依据 |
+|---|---|---|
+| `nginx_repair.go`、`nginx_publish.go`、`nginx_default.go` 读写站点配置 | G304/G703 | 文件名由站点名拼出，站点名在**每个入口**都过 `safeToken`（建站、改名、备份导入、搬迁导入），纯点号也拒；发出去前再核一遍 |
+| `database_manage.go` 改 MariaDB 配置 | G304/G703 | 路径只来自写死的 `mariadbBindConfCandidates`，不接外部输入 |
+| `update.go` 查 systemd 单元 | G204/G702 | 单元名只可能是写死的候选（`sanyi-panel` 等） |
+| `update.go` 起升级单元 | G204 | `exec.Command` 走参数数组不过 shell；版本号进脚本前由 `shq()` 引起来 |
+| `update.go` 读升级结果、`webuser.go` 读 php-fpm 配置 | G304 | 固定路径 / 写死的 Glob |
+| `webuser.go` 递归改属主 | G122 | 用的是 `Lchown`：改链接自身，不跟进去；`WalkDir` 也不进符号链接目录 |
+
+同一件事的另一半：CI 里 gosec / govulncheck 原来是 `@latest`，上游一发版规则就变，闸门红得莫名其妙。现在版本写死（`gosec@v2.30.0`、`govulncheck@v1.1.4`），升版本单独做、单独看结果。

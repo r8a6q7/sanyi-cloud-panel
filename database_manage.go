@@ -84,6 +84,7 @@ func hardenMariaDBBind() (bool, error) {
 // 规则：已经有 127.0.0.1 就不动；有 0.0.0.0 就换掉；没有就插到 [mysqld] 后面；
 // 连 [mysqld] 都没有就把整个段追加到文件尾。
 func hardenMariaDBBindAt(path string) (bool, error) {
+	// #nosec G304 -- path 只来自 mariadbBindConfCandidates 里写死的几个系统路径（测试里传临时文件）
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
@@ -128,8 +129,8 @@ func hardenMariaDBBindAt(path string) (bool, error) {
 		return false, nil
 	}
 	// 留一份原件：改坏了用户能自己退回去，不会"数据库再也起不来、还不知道为什么"
-	_ = os.WriteFile(path+".sanyi.bak", raw, 0o644)
-	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil {
+	_ = os.WriteFile(path+".sanyi.bak", raw, 0o644)                    // #nosec G703 -- 同上，path 是写死的系统配置路径
+	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil { // #nosec G703 -- 同上，path 是写死的系统配置路径
 		return false, err
 	}
 	return true, nil

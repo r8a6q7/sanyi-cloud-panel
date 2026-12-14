@@ -386,6 +386,7 @@ func unitLoaded(name string) bool {
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		return false
 	}
+	// #nosec G204 G702 -- name 只可能是 sanyi-panel / sanyi-cloud-panel 这类写死的候选，不接外部输入
 	out, err := exec.Command("systemctl", "show", "-p", "LoadState", name+".service").Output()
 	if err != nil {
 		return false
@@ -415,7 +416,7 @@ func writeUpdateResult(phase, version, msg string) error {
 
 func readUpdateResult() *updateResult {
 	p := updateResultPath()
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(p) // #nosec G304 -- p 是 updateResultPath()，固定落在数据目录里
 	if err != nil {
 		return nil
 	}
@@ -648,6 +649,7 @@ func apiUpdateApply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	unit := fmt.Sprintf("sanyi-panel-upgrade-%d", time.Now().Unix())
+	// #nosec G204 -- exec.Command 走参数数组不过 shell；版本号进脚本前由 shq() 引起来，带元字符也执行不了
 	cmd := exec.Command("systemd-run", "--unit="+unit, "--collect", "--no-block", "--quiet",
 		"--description=sanyi-panel upgrade to "+latest, "/bin/sh", scriptPath)
 	if out, err := cmd.CombinedOutput(); err != nil {

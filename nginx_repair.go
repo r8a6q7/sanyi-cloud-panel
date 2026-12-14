@@ -38,6 +38,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 			continue
 		}
 		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		// #nosec G304 -- local 是「数据目录/nginx/站点名.conf」，站点名由 safeToken 把关（只认字母数字点横线下划线，纯点号也拒），下面第 122 行发出去之前还再核一遍
 		raw, err := os.ReadFile(local)
 		if err != nil {
 			continue // 本地没有这份配置，不是面板管的，跳过
@@ -71,7 +72,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 			if err := publishNginx(s.Name, local); err != nil {
 				// 系统里没接上，本地也退回原样。否则下次启动会以为"已经是新配置"
 				// 而跳过这一站，系统那份就永远差一段。
-				_ = os.WriteFile(local, raw, 0o644)
+				_ = os.WriteFile(local, raw, 0o644) // #nosec G703 -- 同上，路径来自校验过的站点名，且写的是面板自己的配置目录
 				failed++
 				continue
 			}

@@ -32,12 +32,15 @@ jobs:
 
       - name: 依赖漏洞（govulncheck）
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          # 版本写死：这条闸门要的是"可重现"。之前用 @latest，上游一升级规则，
+          # 代码没动闸门也变红，谁也不知道到底是谁的问题。
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck ./...
 
       - name: 静态安全扫描（gosec）
         run: |
-          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          # 同上，写死版本。升版本是件要单独做、单独看结果的事，不该悄悄发生。
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           gosec -exclude-dir=vendor \
             -exclude=G104,G301,G306,G302,G115 \
             -severity=low -confidence=medium \

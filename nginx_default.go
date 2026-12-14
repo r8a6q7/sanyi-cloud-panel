@@ -72,7 +72,7 @@ func otherDefaultServerExists() bool {
 		if filepath.Base(f) == systemNginxPrefix+defaultConfName+".conf" {
 			continue
 		}
-		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") {
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
 			return true
 		}
 	}
@@ -83,7 +83,7 @@ func otherDefaultServerExists() bool {
 func writeDefaultConf(withDefault bool) (bool, error) {
 	want := renderDefaultConf(withDefault)
 	local := filepath.Join(nginxConfDir(), defaultConfName+".conf")
-	if cur, err := os.ReadFile(local); err == nil && string(cur) == want {
+	if cur, err := os.ReadFile(local); err == nil && string(cur) == want { // #nosec G304 -- local 由常量 defaultConfName 拼出，不含任何外部输入
 		if _, err := os.Stat(systemNginxConf(defaultConfName)); err == nil {
 			return false, nil
 		}

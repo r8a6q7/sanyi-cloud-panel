@@ -139,6 +139,7 @@ func syncSiteConfsWithCerts() (fixed int) {
 			continue
 		}
 		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		// #nosec G304 -- local 由 safeToken 校验过的站点名拼出（本文件 138 行就在做这件事），越不出配置目录
 		raw, err := os.ReadFile(local)
 		if err != nil {
 			continue

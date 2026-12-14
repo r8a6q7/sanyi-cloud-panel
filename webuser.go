@@ -46,7 +46,7 @@ func detectWebUser() *webAccount {
 	for _, glob := range []string{"/www/server/php/*/etc/php-fpm.d/*.conf", "/etc/php-fpm.d/*.conf", "/etc/php/*/fpm/pool.d/*.conf"} {
 		paths, _ := filepath.Glob(glob)
 		for _, p := range paths {
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(p) // #nosec G304 -- p 来自上面写死的几组 Glob，不是用户给的
 			if err != nil {
 				continue
 			}
@@ -117,6 +117,7 @@ func chownWebTree(root string) error {
 		if err != nil {
 			return nil
 		}
+		// #nosec G122 -- 用的是 Lchown：改的是链接自己的属主，不跟进去改链接指向的东西；WalkDir 本身也不进符号链接目录
 		if e := os.Lchown(p, a.UID, a.GID); e != nil && firstErr == nil {
 			firstErr = e
 		}
