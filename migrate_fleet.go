@@ -170,6 +170,12 @@ func fleetDBTaken(name string) bool {
 // 逐条落，一条失败不影响下一条——用户搬十个站，不能因为第八个站的名
 // 不合法，前七个也白导了。
 func apiMigrateImportFleet(w http.ResponseWriter, r *http.Request) {
+	// 整机导入会往网站目录里放文件，不能和后台备份同时进行
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
 	m := jsonBody(r)
 	token := strings.TrimSpace(strVal(m, "token"))
 	if token == "" || !safeToken(token) {

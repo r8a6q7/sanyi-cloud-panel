@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
+	"sync/atomic"
 )
 
 // findDatabaseByName 按库名找纳管记录，找不到返回 nil。
@@ -35,18 +35,16 @@ func backupsDir() string { return filepath.Join(DataDir, "backups") }
 
 // apiBackupCreate 建备份。
 // 带 path 是单文件备份（老用法）；不带就走范围选择：全量，或按网站/库/任务挑。
+// apiBackupCreate 只做毫秒级的校验和下单，真正的打包交给后台跑，
+// 免得备份期间整站跟着一起转圈。
 func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	rel := strVal(m, "path")
-	ts := time.Now().Format("20060102-150405")
 	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
 		failJSON(w, "备份目录建不起来，看磁盘是不是满了", 1)
 		return
 	}
-
-	kind, note, scope := "full", "全部网站文件和面板台账", ""
-	var entries []archiveEntry
-
+	// 能马上查出来的错先查掉，别扔到后台再报
 	if rel != "" {
 		p, err := safePath(rel)
 		if err != nil {
@@ -57,49 +55,25 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, "文件不存在", 1)
 			return
 		}
-		entries = append(entries, archiveEntry{p, "files/" + filepath.ToSlash(rel)})
-		kind, note = "path", rel
 	} else {
+		// 外层 storeGuard 已经给这条路径加了读锁，这里不能再拿（会自锁）
 		plan, msg := parseBackupPlan(m)
 		if plan == nil {
 			failJSON(w, msg, 1)
 			return
 		}
-		ent, man, err := plan.entries()
-		if err != nil {
-			failJSON(w, "备份准备失败："+err.Error(), 1)
-			return
-		}
-		entries = ent
-		kind = man.Kind
-		scope = plan.scopeDesc()
-		note = scope
-		defer os.RemoveAll(filepath.Join(DataDir, "tmp-sql"))
-		defer os.RemoveAll(filepath.Join(DataDir, "tmp-manifest"))
 	}
-
-	fname := "backup-" + ts + ".tar.gz"
-	fpath := filepath.Join(backupsDir(), fname)
-	if err := createTarGz(fpath, entries); err != nil {
-		failJSON(w, "备份失败："+err.Error(), 1)
+	if atomic.LoadInt32(&heavyGate) == 1 {
+		failJSON(w, "现在有别的活正在跑（备份、恢复或导入），等它干完再来", 1)
 		return
 	}
-	// 包里可能有证书私钥和库密码，只给 root 读写
-	_ = os.Chmod(fpath, 0o600)
-
-	info, _ := os.Stat(fpath)
-	item := BackupItem{
-		ID: db.next("backups"), Filename: fname, Kind: kind, Scope: scope, Note: note,
-		Size: info.Size(), CreatedAt: now(),
+	if !backupJob.begin() {
+		failJSON(w, "上一个备份还在跑（"+backupJob.snapshot()["stage"].(string)+"），等它完事再来", 1)
+		return
 	}
-	db.Backups = append(db.Backups, item)
-	db.save()
-	db.logOp(sessionOf(r).Username, "创建备份", fname+" "+scope)
-	hint := "备份完成，存在面板自己的备份目录里"
-	if kind == "selective" {
-		hint = "备份完成。这个包里可能有证书私钥和库密码，别放网盘"
-	}
-	okJSON(w, map[string]any{"id": item.ID, "size_str": humanSize(item.Size), "scope": scope}, hint)
+	user := sessionOf(r).Username
+	go runBackupJob(m, rel, user)
+	okJSON(w, map[string]any{"job": true}, "备份已经在后台跑了，页面会显示进度，不用一直等着")
 }
 
 func apiBackupList(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +151,12 @@ func apiBackupCleanup(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
+	// 恢复会大动网站文件，不能和后台备份同时进行
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
 	id := pathID(r, "id")
 	var found *BackupItem
 	for i := range db.Backups {

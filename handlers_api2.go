@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -869,26 +870,33 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiSSLApply 真实调用 acme.sh 申请并安装证书（可能耗时几十秒）。
+// apiSSLApply 只下单，签发交给后台任务（ssl_job.go）——签发要连外网跑几十秒，
+// 占着全局写锁会让整站在申请期间转圈。
 func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
-	domain := strVal(m, "domain")
+	domain := strings.TrimSpace(strVal(m, "domain"))
 	if domain == "" {
 		failJSON(w, "域名不能为空", 1)
 		return
 	}
-	cert, err := issueCertificate(domain, strVal(m, "email"))
-	if err != nil {
-		db.logOp(sessionOf(r).Username, "申请证书失败", domain)
-		failJSON(w, err.Error(), 1)
+	if !validDomain(domain) {
+		failJSON(w, "域名不合法："+domain, 1)
 		return
 	}
-	db.logOp(sessionOf(r).Username, "申请证书", domain)
-	// 证书装好了，还得让站点的 nginx 配置真去引用它，否则 https 还是打不开。
-	if rerr := refreshSiteConfsForDomain(cert.Domain); rerr != nil {
-		failJSON(w, "证书申请成功、文件也装好了，但站点配置重发失败（"+rerr.Error()+"）。去「我的网站」把这个站保存一次，或重启面板，就会接上", 1)
+	email := strings.TrimSpace(strVal(m, "email"))
+	if email != "" {
+		if _, err := mail.ParseAddress(email); err != nil {
+			failJSON(w, "邮箱格式不对："+email, 1)
+			return
+		}
+	}
+	if !sslJob.begin(domain) {
+		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
 		return
 	}
-	okJSON(w, map[string]any{"id": cert.ID, "domain": cert.Domain}, "证书申请成功，已经装好。https://"+cert.Domain+" 现在能访问了")
+	user := sessionOf(r).Username
+	go runSSLApply(domain, email, user)
+	okJSON(w, map[string]any{"job": true, "domain": domain}, "正在申请证书，页面会显示进度，不用一直等着")
 }
 
 // apiSSLRenew 手动续期；force=1 时强制续。
@@ -909,18 +917,13 @@ func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.URL.Query().Get("force") == "1"
-	if err := renewCertificate(domain, force); err != nil {
-		db.logOp(sessionOf(r).Username, "续期证书失败", domain)
-		failJSON(w, err.Error(), 1)
+	if !sslJob.begin(domain) {
+		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
 		return
 	}
-	db.logOp(sessionOf(r).Username, "续期证书", domain)
-	// 续期换的是盘上的证书文件，nginx 要重载才会用新证书。
-	if rerr := refreshSiteConfsForDomain(domain); rerr != nil {
-		failJSON(w, "证书续期成功了，但站点配置重发失败（"+rerr.Error()+"），重载一次 nginx 就好", 1)
-		return
-	}
-	okJSON(w, nil, "证书已续期，已经生效")
+	user := sessionOf(r).Username
+	go runSSLRenew(domain, force, user)
+	okJSON(w, map[string]any{"job": true, "domain": domain}, "正在续期，页面会显示进度")
 }
 
 // ---------- Docker ----------

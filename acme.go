@@ -165,7 +165,10 @@ func sslDirFor(domain string) string {
 
 // issueCertificate 走完整流程：申请 -> 安装证书到固定位置 -> 读证书信息 -> 更新台账。
 // 失败时返回给人看的中文原因，不甩 acme.sh 英文原文。
-func issueCertificate(domain, email string) (*SSLCert, error) {
+// issueCertificateFiles 只负责跑 acme 签发、把文件装到固定路径、读证书信息，
+// 不碰台账。拆出来是因为签发要连外网、跑十几到几十秒——这段时间必须放在
+// 全局锁外面，不然申请证书期间整个面板都转圈。记账由调用方持锁做。
+func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	domain = strings.TrimSpace(domain)
 	if !validDomain(domain) {
 		return nil, fmt.Errorf("域名不合法：%s", domain)
@@ -234,8 +237,40 @@ func issueCertificate(domain, email string) (*SSLCert, error) {
 	return &cert, nil
 }
 
-// renewCertificate 手动续期；日常自动续期由 acme.sh 安装时写入的 cron 负责。
+// issueCertificate 同步版：签发 + 记账。给持锁的调用方用（比如后台任务里）。
+func issueCertificate(domain, email string) (*SSLCert, error) {
+	cert, err := issueCertificateFiles(domain, email)
+	if err != nil {
+		return nil, err
+	}
+	upsertCert(cert)
+	return cert, nil
+}
+
+// renewCertificate 手动续期（同步版：续期 + 记账）。
 func renewCertificate(domain string, force bool) error {
+	if err := renewCertificateFiles(domain, force); err != nil {
+		return err
+	}
+	return upsertRenewedCert(domain)
+}
+
+// upsertRenewedCert 续期之后把新证书信息记进台账（读文件，很快，调用方持锁）。
+func upsertRenewedCert(domain string) error {
+	fullchain := filepath.Join(sslDirFor(domain), "fullchain.pem")
+	key := filepath.Join(sslDirFor(domain), "key.pem")
+	if issuer, vf, vt, err := readCertMeta(fullchain); err == nil {
+		upsertCert(&SSLCert{
+			Domain: domain, Issuer: issuer, ValidFrom: vf, ValidTo: vt,
+			Status: certStatusByExpiry(vt), CertPath: fullchain, KeyPath: key,
+			Remark: "acme.sh 续期", CreatedAt: now(),
+		})
+	}
+	return nil
+}
+
+// renewCertificateFiles 只跑 acme 续期和装文件，不记账——慢的一半放在锁外。
+func renewCertificateFiles(domain string, force bool) error {
 	domain = strings.TrimSpace(domain)
 	if !validDomain(domain) {
 		return fmt.Errorf("域名不合法：%s", domain)
@@ -258,13 +293,6 @@ func renewCertificate(domain string, force bool) error {
 	if out2, _, err2 := runArgs(bin, []string{"--install-cert", "-d", domain, "--ecc",
 		"--fullchain-file", fullchain, "--key-file", key}, acmeOtherTimeout); err2 != nil {
 		return fmt.Errorf("新证书没装上：%s", acmeHumanHint(out2))
-	}
-	if issuer, vf, vt, err3 := readCertMeta(fullchain); err3 == nil {
-		upsertCert(&SSLCert{
-			Domain: domain, Issuer: issuer, ValidFrom: vf, ValidTo: vt,
-			Status: certStatusByExpiry(vt), CertPath: fullchain, KeyPath: key,
-			Remark: "acme.sh 续期", CreatedAt: now(),
-		})
 	}
 	return nil
 }

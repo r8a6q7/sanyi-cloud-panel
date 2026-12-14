@@ -419,12 +419,22 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 创建备份：真正的打包已经交给后台任务（backup_job.go），这里只下单。
+		// 注意这里给的是读锁、不是完全不锁：storeGuard 在 apiAuth 外层，
+		// 鉴权要读用户表和令牌表，一点不锁就会跟并发写请求抢内存（历史上崩过）。
+		// 下单本身毫秒级，台账由后台任务自己单独持写锁写，不用整段占写锁。
+		if r.Method == http.MethodPost && r.URL.Path == "/api/backups" {
+			storeMu.RLock()
+			defer storeMu.RUnlock()
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 搬迁里只有这两条该豁免：扫描要遍历网站目录算大小（几万个文件），
 		// 传包要解压几百 MB。它们都不改台账，占着写锁会让全站陪着转圈。
 		//
-		// 接管和导入必须走全局写锁，跟建站、建库一个口径——它们要动 db 和落盘，
-		// db.save 的前提就是调用方持锁，绕过去就是并发写内存。
-		if r.URL.Path == "/api/migrate/scan" || r.URL.Path == "/api/migrate/upload" || r.URL.Path == "/api/migrate/import-fleet" {
+		// 接管和导入（含整机批量导入 import-fleet）必须走全局写锁，跟建站、建库一个口径
+		// ——它们要动 db 和落盘，db.save 的前提就是调用方持锁，绕过去就是并发写内存。
+		if r.URL.Path == "/api/migrate/scan" || r.URL.Path == "/api/migrate/upload" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -560,6 +570,7 @@ func newServer() *http.ServeMux {
 	// API - 文件备份
 	mux.HandleFunc("GET /api/backups", apiAuth(adminOnly(apiBackupList)))
 	mux.HandleFunc("POST /api/backups", apiAuth(adminOnly(apiBackupCreate)))
+	mux.HandleFunc("GET /api/backups/status", apiAuth(adminOnly(apiBackupStatus)))
 	mux.HandleFunc("GET /api/backup/options", apiAuth(adminOnly(apiBackupOptions)))
 	mux.HandleFunc("POST /api/backups/import/upload", apiAuth(adminOnly(apiBackupImportUpload)))
 	mux.HandleFunc("POST /api/backups/import/run", apiAuth(adminOnly(apiBackupImportRun)))
@@ -595,6 +606,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/ssl", apiAuth(adminOnly(apiSSLAdd)))
 	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(adminOnly(apiSSLDelete)))
 	mux.HandleFunc("POST /api/ssl/apply", apiAuth(adminOnly(apiSSLApply)))
+	mux.HandleFunc("GET /api/ssl/status", apiAuth(anyRole(apiSSLStatus)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 
 	// API - Docker

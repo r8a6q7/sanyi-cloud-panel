@@ -105,6 +105,27 @@ function openAddCert() {
   });
 }
 
+// 申请/续期现在都在后台跑：这里轮询进度，跑完自动刷新页面。
+let sslTimer = null;
+
+function pollSSL() {
+  if (sslTimer) return;
+  sslTimer = setInterval(async () => {
+    let s;
+    try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
+    if (s.running) return;
+    clearInterval(sslTimer); sslTimer = null;
+    if (s.fail) {
+      Sanyi.toast("没成：" + s.fail, "error");
+      return;
+    }
+    if (s.last_domain) {
+      Sanyi.toast(s.last_msg || "证书任务完成", "success");
+      setTimeout(() => location.reload(), 1200);
+    }
+  }, 2000);
+}
+
 function openApply() {
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
@@ -114,11 +135,10 @@ function openApply() {
     ],
     onSubmit: async (data) => {
       if (!data.domain) return Sanyi.toast("请输入域名", "error");
-      Sanyi.toast("正在申请，大约要几十秒，别关页面");
       try {
         await Sanyi.api("/api/ssl/apply", "POST", data);
-        Sanyi.toast("证书申请成功，已经装好");
-        location.reload();
+        Sanyi.toast("已经开始申请了，后台在跑，页面会自己刷新");
+        pollSSL();
       } catch (e) { Sanyi.toast(e.message, "error"); }
     },
   });
@@ -127,11 +147,10 @@ function openApply() {
 async function renewCert(id, domain) {
   const ok = await Sanyi.confirmDialog({ title: "续期证书", message: `现在给 ${Sanyi.esc(domain)} 续期吗？` });
   if (!ok) return;
-  Sanyi.toast("正在续期，稍等");
   try {
     await Sanyi.api(`/api/ssl/${id}/renew`, "POST");
-    Sanyi.toast("证书已续期");
-    location.reload();
+    Sanyi.toast("已经开始续期，后台在跑");
+    pollSSL();
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
@@ -140,5 +159,13 @@ async function delCert(id, domain) {
   if (!ok) return;
   try { await Sanyi.api(`/api/ssl/${id}`, "DELETE"); Sanyi.toast("证书已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
 }
+
+// 页面打开时如果后台还有证书任务在跑，接着轮询
+(async () => {
+  try {
+    const s = await Sanyi.api("/api/ssl/status");
+    if (s.running) { Sanyi.toast(s.stage || "证书任务在跑，页面会自己刷新"); pollSSL(); }
+  } catch (e) {}
+})();
 </script>
 {{end}}

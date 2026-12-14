@@ -685,6 +685,12 @@ func apiMigrateScan(w http.ResponseWriter, r *http.Request) {
 // apiMigrateAdopt 真正接管。参数只有名字，路径一律在这边重新拼——
 // 前端传上来的东西不能直接当路径用。
 func apiMigrateAdopt(w http.ResponseWriter, r *http.Request) {
+	// 接管会把旧的网站目录挪过来，不能和后台备份同时进行
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
 	m := jsonBody(r)
 	siteNames := uniqList(strList(m, "sites"))
 	dbNames := uniqList(strList(m, "dbs"))
@@ -1362,6 +1368,12 @@ func extractZip(pkg, destRoot string) (skipped int, err error) {
 // 名字是用户在页面上改过的，所以这里不能拿"猜出来的名字"当准——
 // 但也绝不能让前端随便给个路径。名字过 safeToken，路径在这边拼。
 func apiMigrateImport(w http.ResponseWriter, r *http.Request) {
+	// 导入会往网站目录里放文件，不能和后台备份同时进行
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
 	m := jsonBody(r)
 	token := strings.TrimSpace(strVal(m, "token"))
 	kind := strings.TrimSpace(strVal(m, "kind"))

@@ -1,0 +1,134 @@
+package main
+
+import (
+	"net/http"
+	"sync"
+)
+
+// 申请/续期证书要连 Let's Encrypt 跑 acme.sh，验 HTTP-01 文件、等签发，
+// 十几秒到一分多钟都正常。以前这段整段跑在全局写锁里——用户点「申请证书」，
+// 全站跟着转到签发完，别人连页面都打不开。
+//
+// 现在改成后台任务：点一下立刻返回，前端轮询进度。慢的签发在锁外跑，
+// 只有「把证书写进台账 + 重发站点配置」这一小段才拿写锁。
+
+type sslJobState struct {
+	mu         sync.Mutex
+	running    bool
+	domain     string
+	stage      string
+	fail       string
+	lastDomain string
+	lastMsg    string
+	finishedAt string
+}
+
+var sslJob = &sslJobState{}
+
+func (b *sslJobState) begin(domain string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.running {
+		return false
+	}
+	b.running = true
+	b.domain = domain
+	b.stage = "准备中"
+	b.fail = ""
+	b.lastDomain = ""
+	b.lastMsg = ""
+	b.finishedAt = ""
+	return true
+}
+
+func (b *sslJobState) setStage(s string) {
+	b.mu.Lock()
+	b.stage = s
+	b.mu.Unlock()
+}
+
+func (b *sslJobState) failWith(domain, s string) {
+	b.mu.Lock()
+	b.fail = s
+	b.lastDomain = domain
+	b.running = false
+	b.finishedAt = now()
+	b.mu.Unlock()
+}
+
+func (b *sslJobState) succeed(domain, msg string) {
+	b.mu.Lock()
+	b.lastDomain = domain
+	b.lastMsg = msg
+	b.running = false
+	b.finishedAt = now()
+	b.mu.Unlock()
+}
+
+func (b *sslJobState) snapshot() map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return map[string]any{
+		"running":     b.running,
+		"domain":      b.domain,
+		"stage":       b.stage,
+		"fail":        b.fail,
+		"last_domain": b.lastDomain,
+		"last_msg":    b.lastMsg,
+		"finished_at": b.finishedAt,
+	}
+}
+
+// apiSSLStatus 给前端轮询。
+func apiSSLStatus(w http.ResponseWriter, r *http.Request) {
+	okJSON(w, sslJob.snapshot(), "")
+}
+
+// runSSLApply 后台申请证书。
+func runSSLApply(domain, email, user string) {
+	sslJob.setStage("正在向 Let's Encrypt 申请（要连外网，可能要等一会儿）")
+	cert, err := issueCertificateFiles(domain, email)
+	if err != nil {
+		storeMu.Lock()
+		db.logOp(user, "申请证书失败", domain)
+		storeMu.Unlock()
+		sslJob.failWith(domain, err.Error())
+		return
+	}
+
+	sslJob.setStage("证书拿到了，正在装到面板并重发站点配置")
+	storeMu.Lock()
+	upsertCert(cert)
+	db.logOp(user, "申请证书", domain)
+	rerr := refreshSiteConfsForDomain(cert.Domain)
+	storeMu.Unlock()
+
+	if rerr != nil {
+		sslJob.failWith(domain, "证书申请成功、文件也装好了，但站点配置重发失败（"+rerr.Error()+"）。去「我的网站」把这个站保存一次，或重启面板，就会接上")
+		return
+	}
+	sslJob.succeed(domain, "证书申请成功，已经装好。https://"+cert.Domain+" 现在能访问了")
+}
+
+// runSSLRenew 后台续期。
+func runSSLRenew(domain string, force bool, user string) {
+	sslJob.setStage("正在续期（要连外网）")
+	if err := renewCertificateFiles(domain, force); err != nil {
+		storeMu.Lock()
+		db.logOp(user, "续期证书失败", domain)
+		storeMu.Unlock()
+		sslJob.failWith(domain, err.Error())
+		return
+	}
+	sslJob.setStage("续好了，正在重发站点配置")
+	storeMu.Lock()
+	_ = upsertRenewedCert(domain)
+	db.logOp(user, "续期证书", domain)
+	rerr := refreshSiteConfsForDomain(domain)
+	storeMu.Unlock()
+	if rerr != nil {
+		sslJob.failWith(domain, "证书续期成功了，但站点配置重发失败（"+rerr.Error()+"），重载一次 nginx 就好")
+		return
+	}
+	sslJob.succeed(domain, "证书已续期。新证书有效期已经更新")
+}

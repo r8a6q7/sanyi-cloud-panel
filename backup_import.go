@@ -222,6 +222,12 @@ func precheckImport(man *backupManifest, xdir string) []importIssue {
 
 // apiBackupImportRun 真导。只导清单里的站点和库，逐项报结果。
 func apiBackupImportRun(w http.ResponseWriter, r *http.Request) {
+	// 导入会往网站目录里放文件，不能和后台备份同时进行
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
 	m := jsonBody(r)
 	token := strVal(m, "token")
 	if token == "" {
