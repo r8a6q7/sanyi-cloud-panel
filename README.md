@@ -174,21 +174,20 @@ Copyright (c) 2026 泗水县亿晨信息科技工作室
 
 ---
 
-## 📮 公众号：三亿财团
+## 📮 找我们：微信 & 抖音
 
 <p align="center">
-  <b>微信搜「三亿财团」，关注一下</b><br>
-  <sub>面板更新了啥、装机踩了啥坑、服务器咋能省俩钱，都在这儿唠。</sub><br>
-  <sub>用着哪儿别扭、想要啥功能，直接留言，我看见了就回。</sub>
+  <b>公众号「三亿财团」，抖音「王强.中国」</b><br>
+  <sub>面板更新了啥、装机踩了啥坑、服务器咋能省俩钱，两边都唠；有想法直接留言，我看见了就回。</sub>
 </p>
 
-<p align="center">
-  <img src="screenshots/公众号二维码.png" width="240" alt="三亿财团 微信公众号二维码">
-</p>
-
-<p align="center">
-  <sub>拿微信扫一下就行 · 三亿财团</sub>
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="160"><img src="screenshots/微信二维码.png" width="150" alt="三亿财团 微信公众号二维码"><br><sub>微信 · 三亿财团</sub></td>
+    <td width="40"></td>
+    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="王强.中国 抖音二维码"><br><sub>抖音 · @王强.中国</sub></td>
+  </tr>
+</table>
 
 ---
 
