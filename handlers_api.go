@@ -543,14 +543,24 @@ func doWPDeploy(id int, name, domain, user string) error {
 		return err
 	}
 	// 3) 生成后台账号
+	//    没域名时用 IP 当站点地址：wp core install 的 --url 和后台邮箱都得是真实在的东西，
+	//    传空的话 wp-cli 直接报错，用户看到的就是"WordPress 装不上"。
+	siteDomain := strings.TrimSpace(domain)
+	if siteDomain == "" {
+		if ip := publicIP(); ip != "" {
+			siteDomain = ip
+		} else {
+			siteDomain = "127.0.0.1"
+		}
+	}
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
 	opts := WordPressOptions{
-		SiteRoot: docRoot, SiteDomain: domain, DB: rec,
+		SiteRoot: docRoot, SiteDomain: siteDomain, DB: rec,
 		Title:      name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,
-		AdminEmail: "admin@" + domain,
+		AdminEmail: "admin@" + siteDomain,
 	}
 	if err := deployWordPress(opts); err != nil {
 		db.logOp(user, "装WordPress失败", name)

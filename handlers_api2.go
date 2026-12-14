@@ -1065,18 +1065,26 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "域名不合法：只能字母、数字、点、横线", 1)
 		return
 	}
-	if domain == "" {
-		domain = name + ".example.com"
-	}
-	if why := domainTaken(domain, 0); why != "" {
-		failJSON(w, why, 1)
-		return
+	// 没填域名就是"先用 IP 看"，别编个 name.example.com 糊上。
+	// 编了假域名，站是建好了，用 IP 一打开还是"要用自己的域名访问"，
+	// 小白装完第一眼就以为坏了——跟"新建网站"那边是同一个坑。
+	if domain != "" {
+		if why := domainTaken(domain, 0); why != "" {
+			failJSON(w, why, 1)
+			return
+		}
 	}
 	owner := 0
 	if me := currentUser(r); me != nil {
 		owner = me.ID
 	}
-	id, err := provisionSite(name, domain, filepath.Join(NginxWebRoot, name), 80, 0, "", "WordPress", owner)
+	// 没域名要占 80：一台机器只有第一个能占 IP 直达的位置，后面的自动挑端口，
+	// 否则两份 default_server 一撞，nginx -t 不过，整机站点全挂。
+	port := 80
+	if domain == "" && !shouldBeDefault80(name) {
+		port = pickFreeSitePort()
+	}
+	id, err := provisionSite(name, domain, filepath.Join(NginxWebRoot, name), port, 0, "", "WordPress", owner)
 	if err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -1104,7 +1112,8 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 		}()
 		err = doWPDeploy(id, name, domain, user)
 	})
-	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true},
+	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true,
+		"access_url": accessURLFor(r, domain, port), "port": port},
 		"网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码")
 }
 

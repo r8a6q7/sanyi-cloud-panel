@@ -310,9 +310,18 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	if port < 1 || port > 65535 {
 		port = 80
 	}
+	// 包里没域名：就按"用 IP 打开"来装。编个 name.example.com 的话，
+	// 导入完用 IP 一开还是提示"要用自己的域名访问"，人家以为备份白导了。
 	domain := s.Domain
-	if domain == "" {
-		domain = name + ".example.com"
+	if domain == "" && port == 80 && !shouldBeDefault80(name) {
+		// IP 直达位已经让别的站占了，只能单独给个端口，不然两份 default_server 打架
+		port = pickFreeSitePort()
+	}
+	willDefault := domain == "" && port == 80
+	if willDefault {
+		if err := yieldDefaultServer(); err != nil {
+			return nil, "准备站点默认位失败：" + err.Error()
+		}
 	}
 	phpVer := s.PHPVersion
 	if s.PHP == 1 && phpVer == "" {
@@ -336,9 +345,15 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	_ = os.MkdirAll(nginxConfDir(), 0o755)
 	localConf := filepath.Join(nginxConfDir(), name+".conf")
 	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
+		if willDefault {
+			_, _ = ensureDefaultServer()
+		}
 		return nil, "写站点配置失败"
 	}
 	if err := publishNginx(name, localConf); err != nil {
+		if willDefault {
+			_, _ = ensureDefaultServer()
+		}
 		return nil, err.Error()
 	}
 

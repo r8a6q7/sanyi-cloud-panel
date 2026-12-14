@@ -59,7 +59,7 @@
         全程不需要懂任何技术，装完用浏览器打开网址就能开始建站。
       </div>
       <div class="field"><label>站点名称</label><input id="wp-name" placeholder="例如 myblog（网站名，可随意填）"></div>
-      <div class="field"><label>绑定域名</label><input id="wp-domain" placeholder="例如 myblog.example.com" hint="留空则自动生成"></div>
+      <div class="field"><label>绑定域名</label><input id="wp-domain" placeholder="例如 myblog.example.com" hint="没域名就空着，装完用 IP 直接打开；以后买了域名再填"></div>
       <button class="btn btn-primary" onclick="deployWp()">开始一键部署</button>
     </div>
   </div>
@@ -109,10 +109,11 @@ async function deployWp() {
     if (!ok) return;
     const tip = document.getElementById("apps-tip");
     tip.style.display = "block";
-    let siteId = 0;
+    let siteId = 0, accessUrl = "";
     try {
       const d = await Sanyi.api("/api/market/wordpress", "POST", { name, domain });
       siteId = d.site_id || d.id;
+      accessUrl = d.access_url || "";
       Sanyi.toast("网站建好了，正在装 WordPress，装完会弹出来");
     } catch (e) {
       tip.style.display = "none";
@@ -139,7 +140,7 @@ async function deployWp() {
           danger: false,
           okText: "我记好了",
           cancelText: "",
-          message: `打开 <b>http://${Sanyi.esc(domain || (name + ".example.com"))}/wp-admin</b> 登录后台。<br><br>账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>以后在「我的网站」里点「已装博客·看账号」也能再看。`,
+          message: `打开 <b>${Sanyi.esc(accessUrl || ("http://" + name))}/wp-admin</b> 登录后台。<br><br>账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>以后在「我的网站」里点「已装博客·看账号」也能再看。`,
         });
         location.reload();
         return;
