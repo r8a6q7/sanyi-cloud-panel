@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"sync"
 )
@@ -86,6 +87,13 @@ func apiSSLStatus(w http.ResponseWriter, r *http.Request) {
 
 // runSSLApply 后台申请证书。
 func runSSLApply(domain, email, user string) {
+	// 后台 goroutine 要自己接住 panic，否则进程崩、sslJob 状态卡死
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("证书申请任务 panic（%s）: %v", domain, r)
+			sslJob.failWith(domain, "证书申请出了内部错误，已自动停下，看面板日志排查")
+		}
+	}()
 	sslJob.setStage("正在向 Let's Encrypt 申请（要连外网，可能要等一会儿）")
 	cert, err := issueCertificateFiles(domain, email)
 	if err != nil {
@@ -112,6 +120,12 @@ func runSSLApply(domain, email, user string) {
 
 // runSSLRenew 后台续期。
 func runSSLRenew(domain string, force bool, user string) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("证书续期任务 panic（%s）: %v", domain, r)
+			sslJob.failWith(domain, "证书续期出了内部错误，已自动停下，看面板日志排查")
+		}
+	}()
 	sslJob.setStage("正在续期（要连外网）")
 	if err := renewCertificateFiles(domain, force); err != nil {
 		storeMu.Lock()

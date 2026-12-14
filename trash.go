@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -161,14 +162,22 @@ func emptyTrash() error {
 // 面板半年不重启，回收站就一直躺着占盘，用户查半天找不到空间去哪了。
 // 这里每 6 小时扫一次，够勤快也不吵。
 func startTrashJanitor() {
-	go func() {
+	safeGo("回收站自动清理", func() {
 		for {
 			time.Sleep(6 * time.Hour)
-			storeMu.Lock()
-			purgeExpiredTrash()
-			storeMu.Unlock()
+			// 单轮清理 panic 不终止循环；用 defer 保证锁一定释放，避免锁被永久占住
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("回收站自动清理 panic，已跳过本轮：%v", r)
+					}
+				}()
+				storeMu.Lock()
+				defer storeMu.Unlock()
+				purgeExpiredTrash()
+			}()
 		}
-	}()
+	})
 }
 
 // purgeExpiredTrash 清掉过期项（启动时和后台每 6 小时各跑一次）

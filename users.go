@@ -54,7 +54,7 @@ func isAdmin(r *http.Request) bool {
 func adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin(r) {
-			forbiddenJSON(w, "这个操作只有管理员能做")
+			errJSON(w, http.StatusForbidden, codeForbidden, "这个操作只有管理员能做")
 			return
 		}
 		next(w, r)
@@ -65,7 +65,7 @@ func adminOnly(next http.HandlerFunc) http.HandlerFunc {
 func anyRole(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if currentUser(r) == nil {
-			unauthorizedJSON(w, "未登录或登录已过期")
+			errJSON(w, http.StatusUnauthorized, codeUnauthorized, "未登录或登录已过期")
 			return
 		}
 		next(w, r)
@@ -87,6 +87,16 @@ func canTouchSite(r *http.Request, site *Site) bool {
 
 // visibleSites 按身份过滤站点列表。
 func visibleSites(r *http.Request) []Site {
+	// 单站点级令牌：只能看到绑定的那一个站，别的站名都不露
+	if tok := currentAPIToken(r); tok != nil && tok.SiteID > 0 {
+		out := make([]Site, 0, 1)
+		for _, s := range db.Sites {
+			if s.ID == tok.SiteID {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
 	u := currentUser(r)
 	if u == nil {
 		return nil
@@ -375,6 +385,26 @@ func pageAuthAdmin(next http.HandlerFunc) http.HandlerFunc {
 // visibleCerts 按身份过滤证书列表：站点管理员只看得到自己名下站点对应的域名。
 // 页面渲染和 API 都必须走这个，别一个过滤一个不过滤——那样页面就成了后门。
 func visibleCerts(r *http.Request) []SSLCert {
+	// 单站点级令牌：只能看到绑定站点域名的证书
+	if tok := currentAPIToken(r); tok != nil && tok.SiteID > 0 {
+		var bound string
+		for _, s := range db.Sites {
+			if s.ID == tok.SiteID {
+				bound = s.Domain
+			}
+		}
+		if bound == "" {
+			return []SSLCert{}
+		}
+		bd := strings.ToLower(bound)
+		out := make([]SSLCert, 0, 1)
+		for _, c := range db.Certs {
+			if strings.ToLower(c.Domain) == bd {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
 	u := currentUser(r)
 	if u == nil {
 		return nil

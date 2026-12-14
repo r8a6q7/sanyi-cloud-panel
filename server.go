@@ -33,21 +33,6 @@ func emptyIfNil(data any) any {
 	return data
 }
 
-// forbiddenJSON 权限不足。必须带上 403 状态码：
-// 光在 body 里写 code=1 而 HTTP 返回 200，等于告诉所有调用方"成功了"，
-// 哪天有个不看 body 的脚本或第三方客户端接上来，就把无权当有权用了。
-func forbiddenJSON(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": 1, "msg": msg})
-}
-
-func unauthorizedJSON(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": msg})
-}
-
 func failJSON(w http.ResponseWriter, msg string, code int) {
 	writeJSON(w, map[string]any{"code": code, "msg": msg})
 }
@@ -305,31 +290,32 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 			if plain := tokenFromRequest(r); plain != "" {
 				apiTok = findTokenBySecret(plain)
 				if apiTok == nil {
-					w.Header().Set("Content-Type", "application/json; charset=utf-8")
-					w.WriteHeader(http.StatusUnauthorized)
-					_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": "API 令牌无效、已过期，或者已经被吊销了"})
+					errJSON(w, http.StatusUnauthorized, codeUnauthorized, "API 令牌无效、已过期，或者已经被吊销了")
 					return
 				}
 				if apiTokenPathBlocked(r.URL.Path) {
-					forbiddenJSON(w, "这个接口不对 API 开放（账号、令牌这类东西只能人在面板上看）")
+					errJSON(w, http.StatusForbidden, codeForbidden, "这个接口不对 API 开放（账号、令牌这类东西只能人在面板上看）")
 					return
 				}
 				if !apiRateAllow(apiTok.ID) {
 					w.Header().Set("Retry-After", "60")
-					w.Header().Set("Content-Type", "application/json; charset=utf-8")
-					w.WriteHeader(http.StatusTooManyRequests)
-					_ = json.NewEncoder(w).Encode(map[string]any{"code": 429, "msg": "调得太快了，这个令牌每分钟最多 120 次，等一分钟再来"})
+					errJSON(w, http.StatusTooManyRequests, codeRateLimited, "调得太快了，这个令牌每分钟最多 120 次，等一分钟再来")
+					return
+				}
+				// 单站点令牌总闸：白名单之外的路径一律拒绝，防止别的站数据从别的接口漏出去
+				if apiTok.SiteID > 0 && !apiSiteScopedPathAllowed(r.Method, r.URL.Path) {
+					errJSON(w, http.StatusForbidden, codeForbidden, "这串令牌绑定了单个站点，只能访问该站点相关的接口")
 					return
 				}
 				// 写操作的边界：必须 write 级，且必须落在白名单里。
 				// 白名单之外的一律拒绝——API 不给高危操作开口子。
 				if !isReadMethod(r.Method) {
 					if apiTok.Level != apiLevelWrite {
-						forbiddenJSON(w, "这个令牌是只读的，只能查，不能改")
+						errJSON(w, http.StatusForbidden, codeForbidden, "这个令牌是只读的，只能查，不能改")
 						return
 					}
 					if !apiTokenWriteAllowed(r.Method, r.URL.Path) {
-						forbiddenJSON(w, "这个接口不让 API 动：它属于高危操作，必须人到面板上亲手点")
+						errJSON(w, http.StatusForbidden, codeForbidden, "这个接口不让 API 动：它属于高危操作，必须人到面板上亲手点")
 						return
 					}
 				}
@@ -351,19 +337,19 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 			}
 		}
 		if sess == nil {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "msg": "未登录或登录已过期"})
+			errJSON(w, http.StatusUnauthorized, codeUnauthorized, "未登录或登录已过期")
 			return
 		}
 		r = withSession(r, sess)
+		// 把令牌本身也放进 context，handler 才能判断这是不是单站点级令牌
+		if apiTok != nil {
+			r = withAPIToken(r, apiTok)
+		}
 		// 初始密码没改之前，只放开设置相关的接口（改密、看日志），
 		// 其它接口一律拒绝，避免拿着初始密码就能建站、删库。
 		if db != nil && db.getSetting("default_password_in_use") == "1" &&
 			!strings.HasPrefix(r.URL.Path, "/api/settings") {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 403, "msg": "请先在「系统设置」里改掉初始密码"})
+			errJSON(w, http.StatusForbidden, codeForbidden, "请先在「系统设置」里改掉初始密码")
 			return
 		}
 		next(w, r)
@@ -372,7 +358,22 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 
 type ctxKey int
 
-const sessKey ctxKey = 0
+const (
+	sessKey   ctxKey = 0
+	apiTokKey ctxKey = 1
+)
+
+// currentAPIToken 取当前请求的 API 令牌；不是令牌请求（人登录的）返回 nil。
+func currentAPIToken(r *http.Request) *APIToken {
+	if t, ok := r.Context().Value(apiTokKey).(*APIToken); ok {
+		return t
+	}
+	return nil
+}
+
+func withAPIToken(r *http.Request, t *APIToken) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), apiTokKey, t))
+}
 
 func withSession(r *http.Request, s *Session) *http.Request {
 	ctx := context.WithValue(r.Context(), sessKey, s)
@@ -510,6 +511,8 @@ func newServer() *http.ServeMux {
 
 	// API - 系统
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	// MCP 端点：JSON-RPC over POST，给 Claude/Cursor 这类 AI 工具挂
+	mux.HandleFunc("POST /mcp", mcpAuth(handleMCP))
 
 	// 面板自更新
 	mux.HandleFunc("GET /api/update/check", apiAuth(adminOnly(apiUpdateCheck)))

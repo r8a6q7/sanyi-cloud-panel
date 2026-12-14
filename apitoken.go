@@ -30,11 +30,15 @@ const (
 
 // APIToken 库里只存 hash，明文只在创建那一刻回给用户一次。
 type APIToken struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	Hash       string `json:"hash"`
-	Prefix     string `json:"prefix"`
-	Level      string `json:"level"`
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Hash   string `json:"hash"`
+	Prefix string `json:"prefix"`
+	Level  string `json:"level"`
+	// SiteID 是二期加的「单站点级令牌」：0 = 全局令牌（能看全部站）；
+	// 填了某个站点 id，这串令牌就只能看、只能操作那一个站，别的站名都不会露给它。
+	// 典型场景：把一个站交给某个 AI 工具或客户，不想让它顺带摸到别的站。
+	SiteID     int    `json:"site_id"`
 	ExpiresAt  string `json:"expires_at,omitempty"` // 空 = 不过期；填 2026-12-31 表示当天还能用
 	Status     int    `json:"status"`               // 1 启用 0 已吊销
 	CreatedAt  string `json:"created_at"`
@@ -183,13 +187,80 @@ func isReadMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
+// apiSiteScopedPathAllowed 单站点令牌能访问的路径白名单。
+// 用默认拒绝而不是逐个 handler 过滤：站点令牌是“虚拟管理员”，能过所有管理员闸门，
+// 只要漏一个接口，别的站数据（数据库名、日志、WP 凭证、回收站…）就从那儿漏出去。
+// 白名单里只放跟“管好这一个站”有关的路径，新增接口默认对站点令牌关闭，必须显式加进来。
+func apiSiteScopedPathAllowed(method, path string) bool {
+	switch path {
+	// 读：已按站点过滤的列表，以及不含站点数据的系统指标
+	case "/api/sites", "/api/ssl", "/api/ssl/status",
+		"/api/backups/status", "/api/system/overview", "/api/system/monitor":
+		return true
+	// 写：这三个 handler 内部已强制限定到绑定站
+	case "/api/backups", "/api/ssl/apply":
+		return method == http.MethodPost
+	}
+	// 续期：/api/ssl/{id}/renew，handler 内部已校验域名归属
+	if apiCertRenewRe.MatchString(path) {
+		return method == http.MethodPost
+	}
+	return false
+}
+
+// siteTokenBoundDomain 给单站点令牌返回它绑定站点的域名。
+// 返回值：bound=绑定域名，scoped=是不是单站点令牌。
+// scoped=true 但 bound 为空，说明绑定的站点已经被删了——这串令牌该作废处理。
+func siteTokenBoundDomain(r *http.Request) (bound string, scoped bool) {
+	tok := currentAPIToken(r)
+	if tok == nil || tok.SiteID == 0 {
+		return "", false
+	}
+	for _, s := range db.Sites {
+		if s.ID == tok.SiteID {
+			return s.Domain, true
+		}
+	}
+	return "", true
+}
+
+// boundSiteName 给单站点令牌返回它绑定站点的「名字」。
+// scoped=true 但 name 为空，说明绑定的站点已经被删了。
+func boundSiteName(r *http.Request) (name string, scoped bool) {
+	tok := currentAPIToken(r)
+	if tok == nil || tok.SiteID == 0 {
+		return "", false
+	}
+	for _, s := range db.Sites {
+		if s.ID == tok.SiteID {
+			return s.Name, true
+		}
+	}
+	return "", true
+}
+
 // ---------- 管理接口（只给登录状态的管理员用，令牌自己进不来） ----------
+
+// revokeTokensForSite 吊销所有绑定到指定站点、且仍启用的令牌，返回吊销了几串。
+// 调用方（删站点）已经持有全局 storeMu，这里直接改内存，不再拿 db.mu，避免锁顺序问题。
+func revokeTokensForSite(siteID int) int {
+	revoked := 0
+	for ti := range db.Tokens {
+		if db.Tokens[ti].SiteID == siteID && db.Tokens[ti].Status == 1 {
+			db.Tokens[ti].Status = 0
+			revoked++
+		}
+	}
+	return revoked
+}
 
 type apiTokenView struct {
 	ID         int    `json:"id"`
 	Name       string `json:"name"`
 	Prefix     string `json:"prefix"`
 	Level      string `json:"level"`
+	SiteID     int    `json:"site_id"`
+	SiteName   string `json:"site_name"` // 方便前端直接显示，不用再拿 id 去查
 	ExpiresAt  string `json:"expires_at"`
 	Status     int    `json:"status"`
 	CreatedAt  string `json:"created_at"`
@@ -201,11 +272,20 @@ type apiTokenView struct {
 func apiTokensList(w http.ResponseWriter, r *http.Request) {
 	out := make([]apiTokenView, 0, len(db.Tokens))
 	for _, t := range db.Tokens {
-		out = append(out, apiTokenView{
+		v := apiTokenView{
 			ID: t.ID, Name: t.Name, Prefix: t.Prefix, Level: t.Level,
+			SiteID:    t.SiteID,
 			ExpiresAt: t.ExpiresAt, Status: t.Status, CreatedAt: t.CreatedAt,
 			LastUsedAt: t.LastUsedAt, Calls: t.Calls, Expired: apiTokenExpired(&t),
-		})
+		}
+		if t.SiteID > 0 {
+			for _, s := range db.Sites {
+				if s.ID == t.SiteID {
+					v.SiteName = s.Name
+				}
+			}
+		}
+		out = append(out, v)
 	}
 	okJSON(w, out, "ok")
 }
@@ -225,6 +305,26 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "级别只有两种：只读（read）、可写一点点（write）", 1)
 		return
 	}
+	// 可选：绑定到某个站点，绑完就只能看/操作这一个站。
+	// 必须用 intFromAny 而不是 strVal：调用方传数字（JSON number）时，strVal 只认字符串会读不到，
+	// 让 siteID 静默保持 0——本该隔离的单站点令牌变成能看所有站的全局令牌，安全边界被悄悄打破。
+	siteID := intFromAny(m["site_id"], 0)
+	if siteID < 0 {
+		failJSON(w, "site_id 填站点的数字编号", 1)
+		return
+	}
+	if siteID > 0 {
+		found := false
+		for _, s := range db.Sites {
+			if s.ID == siteID {
+				found = true
+			}
+		}
+		if !found {
+			failJSON(w, "要绑定的站点不存在，先把站点建好", 1)
+			return
+		}
+	}
 	exp := strings.TrimSpace(strVal(m, "expires_at"))
 	if exp != "" {
 		if len(exp) != 10 {
@@ -240,13 +340,13 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	id := db.next("api_tokens")
 	db.mu.Lock()
 	db.Tokens = append(db.Tokens, APIToken{
-		ID: id, Name: name, Hash: hash, Prefix: prefix, Level: level,
+		ID: id, Name: name, Hash: hash, Prefix: prefix, Level: level, SiteID: siteID,
 		ExpiresAt: exp, Status: 1, CreatedAt: now(),
 	})
 	db.mu.Unlock()
 	db.save()
 	db.logOp(sessionOf(r).Username, "创建API令牌", name+"（"+level+"）")
-	okJSON(w, map[string]any{"id": id, "token": plain, "prefix": prefix, "level": level},
+	okJSON(w, map[string]any{"id": id, "token": plain, "prefix": prefix, "level": level, "site_id": siteID},
 		"令牌已生成。这串只显示这一次，现在就复制走")
 }
 

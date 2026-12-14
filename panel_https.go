@@ -246,12 +246,12 @@ func restartSelfAsync() bool {
 	if _, code, err := runRoot("systemctl", []string{"is-active", "--quiet", "sanyi-panel"}, 5*time.Second); err != nil || code != 0 {
 		return false
 	}
-	go func() {
+	safeGo("面板自重启", func() {
 		time.Sleep(1500 * time.Millisecond)
 		if _, code, err := runRoot("systemctl", []string{"restart", "sanyi-panel"}, 30*time.Second); err != nil || code != 0 {
 			log.Printf("面板自重启失败，新监听设置要手动重启才生效")
 		}
-	}()
+	})
 	return true
 }
 
@@ -322,7 +322,7 @@ func startPanelHTTPSVerify() {
 	if domain == "" {
 		domain = "127.0.0.1"
 	}
-	go func() {
+	safeGo("面板HTTPS自检", func() {
 		time.Sleep(5 * time.Second)
 		if err := panelHTTPSProbe(domain, 3); err != nil {
 			log.Printf("面板 HTTPS 整链路自检没过（%v），自动退回 HTTP 并重启", err)
@@ -334,7 +334,7 @@ func startPanelHTTPSVerify() {
 		}
 		_ = os.Remove(flagPath)
 		log.Printf("面板 HTTPS 已确认可用：https://%s", domain)
-	}()
+	})
 }
 
 // ---------- 接口 ----------

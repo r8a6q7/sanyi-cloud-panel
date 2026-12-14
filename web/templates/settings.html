@@ -174,8 +174,8 @@
         </div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>名字</th><th>令牌</th><th>级别</th><th>过期</th><th>调用次数</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="token-rows"><tr><td colspan="7" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            <thead><tr><th>名字</th><th>令牌</th><th>级别</th><th>绑定</th><th>过期</th><th>调用次数</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
           </table>
         </div>
         <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串令牌</button>
@@ -575,7 +575,7 @@ async function loadTokens() {
   try {
     list = await Sanyi.api("/api/tokens");
   } catch (e) {
-    box.innerHTML = `<tr><td colspan="7" style="color:var(--text-2)">读不到令牌列表：${Sanyi.esc(e.message)}</td></tr>`;
+    box.innerHTML = `<tr><td colspan="8" style="color:var(--text-2)">读不到令牌列表：${Sanyi.esc(e.message)}</td></tr>`;
     return;
   }
   const active = (list || []).filter((t) => t.status === 1 && !t.expired).length;
@@ -595,15 +595,24 @@ async function loadTokens() {
       <td><b>${Sanyi.esc(t.name)}</b></td>
       <td style="font-family:monospace;font-size:12px;color:var(--text-2)">${Sanyi.esc(t.prefix)}…</td>
       <td>${TOKEN_LEVEL_ZH[t.level] || Sanyi.esc(t.level)}</td>
+      <td>${t.site_id ? Sanyi.esc(t.site_name || ("#" + t.site_id)) : '<span style="color:var(--text-2)">全局</span>'}</td>
       <td>${t.expires_at ? Sanyi.esc(t.expires_at) : "不过期"}</td>
       <td>${t.calls}</td>
       <td>${st}</td>
       <td style="white-space:nowrap">${ops}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="7"><div class="empty"><p>还没发过令牌</p><p style="font-size:12px">别人要调你的面板，在这里生成一串给它</p></div></td></tr>`;
+  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过令牌</p><p style="font-size:12px">别人要调你的面板，在这里生成一串给它</p></div></td></tr>`;
 }
 
-function newToken() {
+async function newToken() {
+  // 先拉站点列表，给“绑定站点”下拉用
+  const siteOptions = [{ value: "", label: "不绑定（全局令牌，能看所有站）" }];
+  try {
+    const sites = await Sanyi.api("/api/sites");
+    for (const s of sites || []) {
+      siteOptions.push({ value: String(s.id), label: s.name + (s.domain ? "（" + s.domain + "）" : "") });
+    }
+  } catch (e) { /* 站点拉不到就只给全局选项，不挡着生成令牌 */ }
   Sanyi.formDialog({
     title: "生成一串令牌",
     submitText: "生成",
@@ -615,6 +624,11 @@ function newToken() {
           { value: "read", label: "只读 —— 只能查（推荐先发这个）" },
           { value: "write", label: "可写 —— 查 + 建备份 + 证书那四件小事" },
         ],
+      },
+      {
+        name: "site_id", label: "绑定站点（可不选）", type: "select", value: "",
+        options: siteOptions,
+        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是全局令牌",
       },
       { name: "expires_at", label: "过期日期（可不填）", placeholder: "2026-12-31", hint: "只填日期，那天过完就失效；不填就是永不过期" },
     ],
@@ -630,7 +644,9 @@ function newToken() {
         return false;
       }
       try {
-        const d = await Sanyi.api("/api/tokens", "POST", { name, level: data.level, expires_at: exp });
+        const payload = { name, level: data.level, expires_at: exp };
+        if (data.site_id) payload.site_id = data.site_id;
+        const d = await Sanyi.api("/api/tokens", "POST", payload);
         mask.remove();
         showTokenSecret(d.token);
         loadTokens();

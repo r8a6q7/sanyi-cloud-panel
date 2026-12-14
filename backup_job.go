@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -122,6 +123,14 @@ func runBackupJob(m map[string]any, rel, user string) {
 		return
 	}
 	defer releaseHeavy()
+	// 后台 goroutine 不在 HTTP 的 recoverPanic 保护内，panic 不接住会让整个面板进程崩掉，
+	// 而且任务状态会永远卡在 running。这里把 panic 转成一次失败，进程不挂、状态不卡死。
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("备份任务 panic: %v", r)
+			backupJob.failWith("备份任务出了内部错误，已自动停下，看面板日志排查")
+		}
+	}()
 
 	ts := time.Now().Format("20060102-150405")
 	fname := "backup-" + ts + ".tar.gz"

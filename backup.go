@@ -44,6 +44,24 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "备份目录建不起来，看磁盘是不是满了", 1)
 		return
 	}
+	// 单站点级令牌：只能备份它绑定的那个站，不能全量、不能按任意路径备份
+	if tok := currentAPIToken(r); tok != nil && tok.SiteID > 0 {
+		if rel != "" {
+			failJSON(w, "这串令牌只能备份绑定的那个站，不能按路径备份", 1)
+			return
+		}
+		var siteName string
+		for _, s := range db.Sites {
+			if s.ID == tok.SiteID {
+				siteName = s.Name
+			}
+		}
+		if siteName == "" {
+			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			return
+		}
+		m = map[string]any{"sites": []any{siteName}}
+	}
 	// 能马上查出来的错先查掉，别扔到后台再报
 	if rel != "" {
 		p, err := safePath(rel)
@@ -88,7 +106,25 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 			"size_str": humanSize(b.Size), "created_at": b.CreatedAt, "exists": exists,
 		})
 	}
-	okJSON(w, map[string]any{"items": items, "orphans": orphanBackups()}, "")
+	// 备份列表本来就带 orphans，分页时只对 items 切片，orphans 原样保留
+	pg := parsePagination(r)
+	if !pg.Enabled {
+		okJSON(w, map[string]any{"items": items, "orphans": orphanBackups()}, "")
+		return
+	}
+	total := len(items)
+	start := (pg.Page - 1) * pg.PageSize
+	if start > total {
+		start = total
+	}
+	end := start + pg.PageSize
+	if end > total {
+		end = total
+	}
+	okJSON(w, map[string]any{
+		"items": items[start:end], "orphans": orphanBackups(),
+		"total": total, "page": pg.Page, "page_size": pg.PageSize, "has_more": end < total,
+	}, "")
 }
 
 // orphanBackups 找盘上有、台账里没有的备份包。

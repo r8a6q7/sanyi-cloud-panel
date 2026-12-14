@@ -431,7 +431,7 @@ func apiCronList(w http.ResponseWriter, r *http.Request) {
 			list[i].LastRun = t
 		}
 	}
-	okJSON(w, list, "ok")
+	okJSON(w, paginate(r, list), "ok")
 }
 
 func apiCronAdd(w http.ResponseWriter, r *http.Request) {
@@ -682,7 +682,7 @@ func apiFirewallDelete(w http.ResponseWriter, r *http.Request) {
 
 // ---------- SSL ----------
 func apiSSLList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, visibleCerts(r), "ok")
+	okJSON(w, paginate(r, visibleCerts(r)), "ok")
 }
 
 // certBelongsTo 判断某个域名是不是当前用户能管的（管理员一律能管）。
@@ -890,6 +890,17 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 单站点级令牌：只能给绑定的站点申请证书
+	if bound, scoped := siteTokenBoundDomain(r); scoped {
+		if bound == "" {
+			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			return
+		}
+		if !strings.EqualFold(bound, domain) {
+			failJSON(w, "这串令牌只能给它绑定的站点（"+bound+"）申请证书", 1)
+			return
+		}
+	}
 	if !sslJob.begin(domain) {
 		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
 		return
@@ -915,6 +926,17 @@ func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 	if !certBelongsTo(r, domain) {
 		failJSON(w, "这个证书对应的域名不属于你", 1)
 		return
+	}
+	// 单站点级令牌：只能续绑定站点的证书
+	if bound, scoped := siteTokenBoundDomain(r); scoped {
+		if bound == "" {
+			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			return
+		}
+		if !strings.EqualFold(bound, domain) {
+			failJSON(w, "这串令牌只能给它绑定的站点（"+bound+"）续期", 1)
+			return
+		}
 	}
 	force := r.URL.Query().Get("force") == "1"
 	if !sslJob.begin(domain) {
@@ -1065,16 +1087,23 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 	// 站建好了，接着在后台装 WordPress，跟"我的网站"里点那个按钮是同一套流程
 	wpJobSet(id, func(j *wpJob) { *j = wpJob{Running: true} })
 	user := sessionOf(r).Username
-	go func() {
-		err := doWPDeploy(id, name, domain, user)
-		wpJobSet(id, func(j *wpJob) {
-			j.Running = false
-			j.Done = err == nil
-			if err != nil {
-				j.Err = err.Error()
+	// 用 safeGo 并在内部 defer 复位任务：哪怕部署中途 panic，wpJob 也不会永远卡在 running
+	safeGo("WordPress部署", func() {
+		var err error
+		defer func() {
+			if rec := recover(); rec != nil {
+				err = fmt.Errorf("部署出了内部错误，已自动停下，看面板日志")
 			}
-		})
-	}()
+			wpJobSet(id, func(j *wpJob) {
+				j.Running = false
+				j.Done = err == nil
+				if err != nil {
+					j.Err = err.Error()
+				}
+			})
+		}()
+		err = doWPDeploy(id, name, domain, user)
+	})
 	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true},
 		"网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码")
 }

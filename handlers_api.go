@@ -56,7 +56,7 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 	for i := range out {
 		out[i].WPAdmin, out[i].WPPass = "", ""
 	}
-	okJSON(w, out, "ok")
+	okJSON(w, paginate(r, out), "ok")
 }
 
 func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
@@ -244,8 +244,13 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			db.Sites = append(db.Sites[:i], db.Sites[i+1:]...)
+			// 绑定到这个站的令牌一并吊销：站点都没了，令牌留着只会是一串用不了的死令牌
+			revoked := revokeTokensForSite(id)
 			db.save()
 			db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
+			if revoked > 0 {
+				db.logOp(sessionOf(r).Username, "自动吊销站点令牌", "随站点删除吊销 "+itoa(revoked)+" 串")
+			}
 			if len(trouble) > 0 {
 				okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")
 				return
@@ -362,16 +367,23 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	wpJobSet(id, func(j *wpJob) { *j = wpJob{Running: true} })
 	user := sessionOf(r).Username
-	go func() {
-		err := doWPDeploy(id, name, domain, user)
-		wpJobSet(id, func(j *wpJob) {
-			j.Running = false
-			j.Done = err == nil
-			if err != nil {
-				j.Err = err.Error()
+	// 哪怕部署中途 panic，也保证 wpJob 复位、不卡死
+	safeGo("WordPress部署", func() {
+		var err error
+		defer func() {
+			if rec := recover(); rec != nil {
+				err = fmt.Errorf("部署出了内部错误，已自动停下，看面板日志")
 			}
-		})
-	}()
+			wpJobSet(id, func(j *wpJob) {
+				j.Running = false
+				j.Done = err == nil
+				if err != nil {
+					j.Err = err.Error()
+				}
+			})
+		}()
+		err = doWPDeploy(id, name, domain, user)
+	})
 	okJSON(w, map[string]any{"started": true},
 		"开始装了，别关面板。装完会自己弹出来告诉你后台账号密码")
 }
@@ -726,7 +738,7 @@ func defaultIndex(name, domain string) string {
 
 // ---------- 数据库 ----------
 func apiDatabasesList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, db.Dbs, "ok")
+	okJSON(w, paginate(r, db.Dbs), "ok")
 }
 
 func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {

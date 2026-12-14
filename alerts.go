@@ -224,7 +224,7 @@ func alertSites(sites []Site) []Alert {
 	client := &http.Client{Timeout: 4 * time.Second}
 	for _, s := range sites {
 		wg.Add(1)
-		go func(s Site) {
+		safeGo("站点可用性检查", func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -251,7 +251,7 @@ func alertSites(sites []Site) []Alert {
 			} else {
 				ch <- res{s, ""}
 			}
-		}(s)
+		})
 	}
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
@@ -544,18 +544,26 @@ func deliverAlert(conf alertConf, subject, body string) {
 
 // startAlertLoop 后台常驻。启动后先等一分钟，让服务和数据都稳定下来。
 func startAlertLoop() {
-	go func() {
+	safeGo("告警常驻循环", func() {
 		timer := time.NewTimer(alertBootDelay)
 		defer timer.Stop()
 		for {
 			<-timer.C
-			n := runAlertRound(time.Now())
-			if n > 0 {
-				log.Printf("[alert] 本轮发出 %d 条通知", n)
-			}
+			// 单轮检查出意外只跳过这一轮，不能让整个告警循环停摆
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("本轮告警检查 panic，已跳过等下一轮：%v", r)
+					}
+				}()
+				n := runAlertRound(time.Now())
+				if n > 0 {
+					log.Printf("[alert] 本轮发出 %d 条通知", n)
+				}
+			}()
 			timer.Reset(alertTick)
 		}
-	}()
+	})
 }
 
 // ---------- 配置读取 ----------
