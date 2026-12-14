@@ -25,6 +25,24 @@
     {{if .IsAdmin}}
     <div class="card">
       <div class="card-head">
+        <h3>安全体检</h3>
+        <span class="sub" id="sec-summary">正在查…</span>
+      </div>
+      <div class="card-body">
+        <div id="sec-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+          <button class="btn btn-sm" id="sec-btn" onclick="runSecCheck()">重新检查</button>
+          <span class="sub">查的是这台机器本身的配置，跟面板功能无关</span>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+          <b>要紧</b>的先处理，<b>建议改</b>的看情况。每一条下面都写了怎么改，照着点就行。
+        </p>
+      </div>
+    </div>
+    {{end}}
+    {{if .IsAdmin}}
+    <div class="card">
+      <div class="card-head">
         <h3>版本与升级</h3>
         <span class="sub" id="upd-badge">当前 {{.PanelVersion}}</span>
       </div>
@@ -1082,5 +1100,46 @@ async function scanAlerts(quiet) {
 }
 
 loadSettings();
+
+// ---------- 安全体检 ----------
+// 把"机器安不安全"翻译成三档颜色，别让用户自己去看 sshd 配置和 ss -tln。
+async function runSecCheck() {
+  const box = document.getElementById("sec-list");
+  const sum = document.getElementById("sec-summary");
+  const btn = document.getElementById("sec-btn");
+  if (!box) return;
+  if (btn) { btn.disabled = true; btn.textContent = "正在查…"; }
+  box.innerHTML = '<div class="sub">正在查…</div>';
+  try {
+    const d = await Sanyi.api("/api/security/check");
+    sum.textContent = d.summary || "";
+    const color = { ok: "#2e9e5b", warn: "#d39e00", risk: "#e74c3c" };
+    const label = { ok: "正常", warn: "建议改", risk: "要紧" };
+    const items = d.items || [];
+    if (!items.length) {
+      box.innerHTML = '<div class="sub">什么都没查出来</div>';
+      return;
+    }
+    box.innerHTML = items.map(it => {
+      const c = color[it.status] || "#888";
+      const tag = label[it.status] || "";
+      return '<div style="display:flex;gap:10px;align-items:flex-start;border-left:3px solid ' + c +
+        ';padding:8px 10px;background:var(--panel-2);border-radius:6px">' +
+        '<span style="flex:0 0 auto;font-size:12px;color:' + c + ';font-weight:600;min-width:38px">' + Sanyi.esc(tag) + '</span>' +
+        '<div style="flex:1;min-width:0">' +
+        '<div style="font-weight:600;font-size:13.5px">' + Sanyi.esc(it.title) + '</div>' +
+        '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:2px">' + Sanyi.esc(it.detail) + '</div>' +
+        (it.fix ? '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:4px">→ ' + Sanyi.esc(it.fix) + '</div>' : '') +
+        '</div></div>';
+    }).join("");
+  } catch (e) {
+    sum.textContent = "没查成";
+    box.innerHTML = '<div class="sub">' + Sanyi.esc(e.message || "查不了，刷新再试") + '</div>';
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "重新检查"; }
+  }
+}
+runSecCheck();
+
 </script>
 {{end}}

@@ -620,6 +620,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/tokens/{id}/revoke", apiAuth(adminOnly(apiTokensRevoke)))
 	mux.HandleFunc("DELETE /api/tokens/{id}", apiAuth(adminOnly(apiTokensDelete)))
 	mux.HandleFunc("GET /api/settings/https", apiAuth(adminOnly(apiPanelHTTPSStatus)))
+	mux.HandleFunc("GET /api/security/check", apiAuth(adminOnly(apiSecurityCheck)))
 	mux.HandleFunc("POST /api/settings/https/enable", apiAuth(adminOnly(apiPanelHTTPSEnable)))
 	mux.HandleFunc("POST /api/settings/https/disable", apiAuth(adminOnly(apiPanelHTTPSDisable)))
 
