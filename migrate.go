@@ -913,6 +913,8 @@ type btPackage struct {
 	Size  int64  `json:"size"`
 	Files int    `json:"files"`
 	Note  string `json:"note"`
+	// 整机包才有：每个站的预览，前端拿它做勾选
+	Fleet []fleetPreview `json:"fleet,omitempty"`
 }
 
 // apiMigrateUpload 收一个宝塔备份包，解开，认一认它是什么。
@@ -1012,6 +1014,29 @@ func sniffBtPackage(pkg, lowerName, origName string) (*btPackage, error) {
 	if len(ents) == 1 && ents[0].IsDir() {
 		inner = filepath.Join(xdir, ents[0].Name())
 		p.Name = ents[0].Name()
+	}
+
+	// 先看是不是整机迁移包（bt-export.sh 打的）。是的话后面那套"单站/单库"
+	// 的判断全不适用，直接按整机包返回预览。
+	if mf, mdir, err := readFleetManifest(inner); err == nil && mf != nil {
+		p.Kind = "fleet"
+		p.Name = "整机迁移包"
+		if strings.TrimSpace(mf.From) != "" {
+			p.Name = mf.From + " 的整机迁移包"
+		}
+		for _, st := range mf.Sites {
+			fp := fleetPreview{
+				Name: st.Name, Domains: st.Domains, PHP: st.PHP,
+				DBs: st.DBs, Cert: st.Cert == 1,
+			}
+			if size, e := os.Stat(filepath.Join(mdir, "sites", st.Name+".tar.gz")); e == nil {
+				fp.Size = size.Size()
+			}
+			p.Fleet = append(p.Fleet, fp)
+		}
+		p.Note = fmt.Sprintf("整机包：%d 个网站、%d 个数据库，来自 %s。勾要搬的站，一次导进来",
+			len(mf.Sites), len(mf.DBs), mf.From)
+		return p, nil
 	}
 
 	hasSQL, hasIndex, nfiles := inspectDir(inner)
@@ -1383,6 +1408,16 @@ func apiMigrateImport(w http.ResponseWriter, r *http.Request) {
 // 找"网站根"这件事必须做对：宝塔的包解开是 www.example.com/ 一层目录，
 // 里面才是网站文件。少剥这一层，用户的站会变成 example.com/example.com/index.php。
 func importBtSite(xdir, name string) string {
+	// 单站包没有独立域名，站名当域名用（和以前一致）
+	return importBtSiteAs(xdir, name, name)
+}
+
+// importBtSiteAs 是 importBtSite 的本体，多一个 domain：整机包里站名和域名
+// 是两回事（站名可能是 abc_shop，域名是 shop.example.com），得分开传。
+func importBtSiteAs(xdir, name, domain string) string {
+	if strings.TrimSpace(domain) == "" {
+		domain = name
+	}
 	root := filepath.Join(NginxWebRoot, name)
 	if _, err := os.Stat(root); err == nil {
 		// 已存在就不动。宁可让用户先删掉，也不能把两个站混在一个目录里。
@@ -1430,7 +1465,7 @@ func importBtSite(xdir, name string) string {
 	if docRoot != root {
 		docField = docRoot
 	}
-	conf, cerr := renderNginxConf(name, name, docRoot, 80, b2i(php), phpVer)
+	conf, cerr := renderNginxConf(name, domain, docRoot, 80, b2i(php), phpVer)
 	if cerr != nil {
 		return "文件到位了，但配置生成失败：" + cerr.Error()
 	}
@@ -1445,7 +1480,7 @@ func importBtSite(xdir, name string) string {
 
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
-		ID: id, Name: name, Domain: name, RootPath: root, DocRoot: docField, Port: 80,
+		ID: id, Name: name, Domain: domain, RootPath: root, DocRoot: docField, Port: 80,
 		PHPEnabled: b2i(php), PHPVersion: phpVer, Status: 1,
 		Remark: "从宝塔备份包导入", CreatedAt: now(),
 	})

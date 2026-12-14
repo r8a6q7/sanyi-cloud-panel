@@ -424,7 +424,7 @@ func storeGuard(next http.Handler) http.Handler {
 		//
 		// 接管和导入必须走全局写锁，跟建站、建库一个口径——它们要动 db 和落盘，
 		// db.save 的前提就是调用方持锁，绕过去就是并发写内存。
-		if r.URL.Path == "/api/migrate/scan" || r.URL.Path == "/api/migrate/upload" {
+		if r.URL.Path == "/api/migrate/scan" || r.URL.Path == "/api/migrate/upload" || r.URL.Path == "/api/migrate/import-fleet" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -518,6 +518,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/migrate/adopt", apiAuth(adminOnly(apiMigrateAdopt)))
 	mux.HandleFunc("POST /api/migrate/upload", apiAuth(adminOnly(apiMigrateUpload)))
 	mux.HandleFunc("POST /api/migrate/import", apiAuth(adminOnly(apiMigrateImport)))
+	mux.HandleFunc("POST /api/migrate/import-fleet", apiAuth(adminOnly(apiMigrateImportFleet)))
 	mux.HandleFunc("GET /api/system/overview", apiAuth(anyRole(apiSystemOverview)))
 	mux.HandleFunc("GET /api/system/monitor", apiAuth(anyRole(apiSystemMonitor)))
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))

@@ -27,13 +27,22 @@
 <div class="card" style="margin-top:16px">
   <div class="card-head">
     <div>
-      <h3>二、另一台机器上的站</h3>
-      <p class="sub">从宝塔「备份」里导出网站或数据库的包，传到这儿来，自动认出来是什么</p>
+      <h3>二、从别的机器整台搬过来</h3>
+      <p class="sub">旧机器（宝塔那台）上跑一条命令，网站、数据库、证书打成一个包，传到这儿一次导完</p>
     </div>
-    <button class="btn btn-primary" onclick="pickPkg()">上传备份包</button>
+    <button class="btn btn-primary" onclick="pickPkg()">上传迁移包</button>
   </div>
   <div class="card-body">
-    <div id="pkg-wrap"><p class="sub">还没传包。宝塔的备份一般在 /www/backup/site 和 /www/backup/database 里，后缀是 .tar.gz 或 .sql.gz</p></div>
+    <div class="hint-box" style="margin-bottom:12px">
+      <b>第 1 步 · 在旧机器上执行</b>（root 身份，只读，不删不改旧机器上的任何东西）
+      <code id="btcmd" style="display:block;margin-top:8px;padding:10px;background:var(--panel-2);border-radius:6px;font-size:12px;line-height:1.6;word-break:break-all;user-select:all">curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/bt-export.sh -o /tmp/bt-export.sh && bash /tmp/bt-export.sh</code>
+      <div style="margin-top:8px"><button class="btn" onclick="copyCmd()">复制命令</button></div>
+      <div class="sub" style="margin-top:8px">
+        <b>第 2 步</b>：跑完会得到一个 <span class="mono">sanyi-migrate-日期.tar.gz</span>，下载到电脑（脚本最后会告诉你命令）。<br>
+        <b>第 3 步</b>：点右上角「上传迁移包」把它传进来，勾要搬的站点，一次导完。
+      </div>
+    </div>
+    <div id="pkg-wrap"><p class="sub">还没传包。单个站的包也能传（宝塔「备份」里导出的一般在 /www/backup/site 和 /www/backup/database）</p></div>
   </div>
 </div>
 {{end}}
@@ -194,7 +203,8 @@ function pickPkg() {
 
 function showPkg(p) {
   const esc = Sanyi.esc;
-  const kindText = { site: "网站", db: "数据库", mixed: "网站+数据库", unknown: "认不出来" }[p.kind] || p.kind;
+  const kindText = { site: "网站", db: "数据库", mixed: "网站+数据库", fleet: "整机迁移包", unknown: "认不出来" }[p.kind] || p.kind;
+  if (p.kind === "fleet") { showFleet(p); return; }
   const canDo = p.kind === "site" || p.kind === "db";
   document.getElementById("pkg-wrap").innerHTML = `
     <div class="hint-box" style="border-left:4px solid ${canDo ? "#16a085" : "#e67e22"}">
@@ -224,6 +234,87 @@ async function doImport(token, kind) {
     Sanyi.toast(e.message, "error");
     if (btn) { btn.disabled = false; btn.textContent = "开始导入"; }
   }
+}
+
+// ---------- 整机迁移包 ----------
+function copyCmd() {
+  const el = document.getElementById("btcmd");
+  const txt = (el.textContent || "").trim();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(
+      () => Sanyi.toast("命令复制好了，粘到旧机器的终端里跑", "success"),
+      () => { selectEl(el); }
+    );
+  } else { selectEl(el); }
+}
+function selectEl(el) {
+  const r = document.createRange(); r.selectNodeContents(el);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  Sanyi.toast("已经选中了，按 Ctrl+C 复制");
+}
+
+function showFleet(p) {
+  const esc = Sanyi.esc, ea = Sanyi.escAttr;
+  const list = p.fleet || [];
+  let h = `<div class="hint-box" style="border-left:4px solid #16a085">
+    <b>这是整机迁移包</b><br>${esc(p.note || "")}</div>`;
+  h += `<div class="table-wrap" style="margin-top:12px"><table class="table">
+    <thead><tr><th style="width:36px"><input type="checkbox" checked onchange="toggleAll('fleet', this.checked)"></th>
+    <th>网站</th><th>域名</th><th>库 / 程序</th><th>证书</th><th>大小</th></tr></thead><tbody>`;
+  list.forEach((s) => {
+    const doms = (s.domains || []).filter(Boolean).join(" ");
+    const dbs = (s.dbs || []).filter(Boolean).join(" ");
+    h += `<tr>
+      <td><input type="checkbox" class="ck-fleet" value="${ea(s.name)}" checked></td>
+      <td class="mono"><b>${esc(s.name)}</b></td>
+      <td class="mono">${esc(doms || "（配置里没写域名）")}</td>
+      <td class="mono">${esc(dbs || "-")}${s.php ? '<div class="sub">PHP ' + esc(s.php) + "</div>" : ""}</td>
+      <td>${s.cert ? '<span style="color:#16a085">带上</span>' : '-'}</td>
+      <td class="mono">${s.size ? (s.size / 1048576).toFixed(1) + " MB" : "-"}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  h += `<div style="margin-top:12px">
+    <button class="btn btn-primary" id="fleet-import-btn" onclick="doFleetImport('${ea(p.token)}')">导入勾选的</button>
+    <span class="sub" style="margin-left:8px">勾上的站会建站、灌库、装证书；没勾的包先留着，24 小时内还能再导</span>
+  </div>`;
+  document.getElementById("pkg-wrap").innerHTML = h;
+}
+
+async function doFleetImport(token) {
+  const sites = [...document.querySelectorAll(".ck-fleet:checked")].map((c) => c.value);
+  if (!sites.length) { Sanyi.toast("先勾上要搬的站", "error"); return; }
+  const ok = await Sanyi.confirmDialog({
+    title: "搬 " + sites.length + " 个站过来",
+    message: "会给每个勾上的站：建站、把文件搬进来、把库导进去、把证书装上。<br>" +
+             "<b>本机已有同名站、或域名已被占用的，会自动跳过，不会覆盖任何东西。</b>",
+    danger: false, okText: "开始搬", cancelText: "再想想",
+  });
+  if (!ok) return;
+  const btn = document.getElementById("fleet-import-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "正在搬，别关页面…"; }
+  Sanyi.toast("正在搬，站多或库大时要等一会儿");
+  try {
+    const d = await Sanyi.api("/api/migrate/import-fleet", "POST", { token, sites });
+    renderFleetResult(d);
+    scan();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "导入勾选的"; }
+  }
+}
+
+function renderFleetResult(d) {
+  const esc = Sanyi.esc;
+  const rows = (d.results || []).map((r) => `<tr>
+    <td class="mono">${esc(r.name)}</td>
+    <td class="mono">${esc(r.domain || "-")}</td>
+    <td style="white-space:nowrap">${r.ok ? '<span style="color:#16a085">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
+    <td style="font-size:12px">${esc(r.msg)}</td></tr>`).join("");
+  document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box" style="border-left:4px solid ${d.failed ? "#e67e22" : "#16a085"}">
+    <b>${esc(d.summary || "搬完了")}</b>
+    <table class="table" style="margin-top:10px"><tbody>${rows}</tbody></table>
+    <div class="sub" style="margin-top:8px">域名要能访问，还得把域名的 DNS 指到这台机器的 IP。证书装上了就开 https。</div>
+  </div>`;
 }
 
 scan();
