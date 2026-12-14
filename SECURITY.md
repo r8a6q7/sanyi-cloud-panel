@@ -152,4 +152,4 @@ CI 里排除了 `G104 / G301 / G306 / G302 / G115`，理由：
 | `update.go` 读升级结果、`webuser.go` 读 php-fpm 配置 | G304 | 固定路径 / 写死的 Glob |
 | `webuser.go` 递归改属主 | G122 | 用的是 `Lchown`：改链接自身，不跟进去；`WalkDir` 也不进符号链接目录 |
 
-同一件事的另一半：CI 里 gosec / govulncheck 原来是 `@latest`，上游一发版规则就变，闸门红得莫名其妙。现在版本写死（`gosec@v2.30.0`、`govulncheck@v1.1.4`），升版本单独做、单独看结果。
+同一件事的另一半：CI 里 gosec / govulncheck 原来是 `@latest`，上游一发版规则就变，闸门红得莫名其妙。现在版本写死（`gosec@v2.30.0`、`govulncheck@v1.11.0`），升版本单独做、单独看结果。

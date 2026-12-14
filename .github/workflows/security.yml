@@ -34,7 +34,7 @@ jobs:
         run: |
           # 版本写死：这条闸门要的是"可重现"。之前用 @latest，上游一升级规则，
           # 代码没动闸门也变红，谁也不知道到底是谁的问题。
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
       - name: 静态安全扫描（gosec）
