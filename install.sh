@@ -160,15 +160,23 @@ else
 fi
 cd "$SRC"
 
-# ---------- 3. 检查 / 安装 Go（需 1.21+：go.mod 里有 toolchain 指令，会自动拉 1.27） ----------
-has_go_ok() {
-  if command -v go >/dev/null 2>&1; then
-    GV=$(go version | sed -nE 's/.*go([0-9]+)\.([0-9]+).*/\1\2/p')
-    [ "${GV:-0}" -ge 121 ]
-  else
-    return 1
-  fi
-}
+# ---------- 3. 检查 / 安装 Go（版本要求以 go.mod 为准，不写死） ----------
+# 以前这里写死"1.21 就行"，可 go.mod 要的是 1.27。系统里装着 1.26 时判断照样放行，
+# 一编译就撞 "go.mod requires go >= 1.27.0 (running go 1.26.11; GOTOOLCHAIN=local)"。
+# 现在直接读 go.mod，它要多少就要多少。
+GO_NEED=$(sed -n 's/^go \([0-9][0-9.]*\).*/\1/p' go.mod 2>/dev/null | head -n1)
+[ -n "$GO_NEED" ] || GO_NEED="1.21"
+GO_FORCE="${GO_FORCE:-1.27.5}"
+ver_num() { echo "$1" | awk -F. '{printf "%d%03d%03d", $1, $2, $3+0}'; }
+GO_NEED_N=$(ver_num "$GO_NEED")
+
+# 国内这两个开关是必须的，少一个就卡在编译：
+# 1) GOPROXY：默认 proxy.golang.org 在国内基本连不上，拉依赖会一直等
+# 2) GOTOOLCHAIN：容器/镜像/部分发行版把它设成 local，那样 go.mod 要求的工具链永远不会自动拉，
+#    只会得到一句 "GOTOOLCHAIN=local" 然后失败。设成 auto，go 自己知道该怎么升
+export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
+export GOTOOLCHAIN=auto
+
 # sudo 会重置 PATH，常见安装位置要主动补进来，否则明明装了也看不见
 for d in /usr/local/go/bin /opt/go/bin /usr/lib/go-1.27/bin /usr/lib/go/bin; do
   if [ -x "$d/go" ]; then
@@ -176,8 +184,38 @@ for d in /usr/local/go/bin /opt/go/bin /usr/lib/go-1.27/bin /usr/lib/go/bin; do
   fi
 done
 
-if ! has_go_ok; then
-  warn "没找到满足要求的 Go（需 1.21+），先试系统包管理器…"
+go_ver_ok() {
+  command -v go >/dev/null 2>&1 || return 1
+  local cur
+  cur=$(go version 2>/dev/null | sed -nE 's/.*go([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p')
+  [ -n "$cur" ] || return 1
+  [ "$(ver_num "$cur")" -ge "$GO_NEED_N" ]
+}
+
+# 装官方工具链（系统源里的 Go 普遍太旧，Ubuntu 22.04 只有 1.18）
+install_official_go() {
+  case "$(uname -m)" in
+    x86_64|amd64)  GOARCH_LOCAL=amd64 ;;
+    aarch64|arm64) GOARCH_LOCAL=arm64 ;;
+    *) err "不支持的 CPU 架构：$(uname -m)"; return 1 ;;
+  esac
+  warn "安装 Go ${GO_FORCE}（${GOARCH_LOCAL}）…"
+  local got=""
+  for u in "https://mirrors.aliyun.com/golang/go${GO_FORCE}.linux-${GOARCH_LOCAL}.tar.gz" \
+           "https://golang.google.cn/dl/go${GO_FORCE}.linux-${GOARCH_LOCAL}.tar.gz" \
+           "https://go.dev/dl/go${GO_FORCE}.linux-${GOARCH_LOCAL}.tar.gz"; do
+    ok "地址：$u"
+    if curl -fL --retry 2 --connect-timeout 20 -o /tmp/go-toolchain.tar.gz "$u"; then got=1; break; fi
+  done
+  [ -n "$got" ] || { err "Go 工具链下载失败。手动装 Go ${GO_NEED}+ 后重试：https://go.dev/dl"; return 1; }
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf /tmp/go-toolchain.tar.gz || { err "Go 解压失败"; return 1; }
+  rm -f /tmp/go-toolchain.tar.gz
+  export PATH="/usr/local/go/bin:$PATH"
+}
+
+if ! go_ver_ok; then
+  warn "本机 Go 版本低于 go.mod 要求的 ${GO_NEED}，先试系统包管理器…"
   if command -v apt-get >/dev/null 2>&1; then
     apt-get update -y >/dev/null 2>&1 || true
     apt-get install -y golang-go >/dev/null 2>&1 || true
@@ -193,40 +231,29 @@ if ! has_go_ok; then
   done
 fi
 
-# 系统仓库里的 Go 普遍低于 1.27（Ubuntu 22.04 只有 1.18），直接拿官方二进制包最稳
-if ! has_go_ok; then
-  case "$(uname -m)" in
-    x86_64|amd64)  GOARCH=amd64 ;;
-    aarch64|arm64) GOARCH=arm64 ;;
-    *) err "不支持的 CPU 架构：$(uname -m)"; exit 1 ;;
-  esac
-  GO_VER="1.27.5"
-  warn "下载 Go ${GO_VER}（${GOARCH}）…"
-  GOT=""
-  for u in "https://mirrors.aliyun.com/golang/go${GO_VER}.linux-${GOARCH}.tar.gz" \
-           "https://go.dev/dl/go${GO_VER}.linux-${GOARCH}.tar.gz"; do
-    ok "地址：$u"
-    if curl -fL --retry 2 --connect-timeout 20 -o /tmp/go-toolchain.tar.gz "$u"; then GOT=1; break; fi
-  done
-  [ -n "$GOT" ] || { err "Go 工具链下载失败，请手动安装 Go 1.23+ 后重试：https://go.dev/dl"; exit 1; }
-  rm -rf /usr/local/go
-  tar -C /usr/local -xzf /tmp/go-toolchain.tar.gz || { err "Go 解压失败"; exit 1; }
-  rm -f /tmp/go-toolchain.tar.gz
-  export PATH="/usr/local/go/bin:$PATH"
+# 系统源里也没有够新的，就装官方二进制
+if ! go_ver_ok; then
+  install_official_go || exit 1
 fi
 
-if ! has_go_ok; then
-  err "Go 仍不可用（$(go version 2>/dev/null || echo 未安装)），请手动装 1.23+ 后重试：https://go.dev/dl"
+if ! go_ver_ok; then
+  err "Go 版本仍不够（当前 $(go version 2>/dev/null || echo 未安装)，需要 ${GO_NEED}+）。请手动装好再来，地址：https://go.dev/dl"
   exit 1
 fi
-ok "Go 版本满足要求：$(go version | awk '{print $3}')"
+ok "Go 版本满足要求：$(go version | awk '{print $3}')（go.mod 要求 ${GO_NEED}+）"
 
 # ---------- 4. 先在源码目录编译出临时二进制，用于安装前体检 ----------
 ok "编译面板…"
 TMP_BIN="$SRC/sanyi-panel"
-if ! go build -o "$TMP_BIN" .; then
-  err "编译失败，请确认 Go 版本 ≥ 1.21（会自动拉 1.27 工具链）"
-  exit 1
+if ! go build -o "$TMP_BIN" . ; then
+  # 一般是 GOTOOLCHAIN 自动拉工具链失败（国内链路），那就手动装官方版本再编一次
+  warn "第一次编译没成功，改用手动装 Go ${GO_FORCE} 再试一次…"
+  if install_official_go && go build -o "$TMP_BIN" . ; then
+    :
+  else
+    err "编译失败（当前 $(go version 2>/dev/null || echo 无 Go)）。把上面几行报错发我，别自己猜"
+    exit 1
+  fi
 fi
 ok "编译完成"
 
