@@ -3,6 +3,10 @@ package main
 // 没绑到任何站点的域名（别人随手指过来的、停用站的域名、直接拿 IP 访问），
 // nginx 会交给"第一个 server 块"——那可能是某个客户的站。
 // 结果就是串站：A 的域名打开看到 B 的网站。这里放一个兜底 server 挡住。
+//
+// 但小白用户常常没有域名，只拿得到服务器 IP。这种站必须能直接用 IP 打开，
+// 所以当台账里存在"无域名 + 80 端口"的站时，那个站自己占用 80 的 default_server，
+// 兜底页主动让位（不带 default_server），否则两个 default_server 会让 nginx -t 直接失败。
 
 import (
 	"fmt"
@@ -13,10 +17,36 @@ import (
 
 const defaultConfName = "default"
 
-func renderDefaultConf() string {
+// unboundSite80Name 台账里第一个「无域名、用 80 端口、启用中」的站名。
+// 它负责接管 80 的默认请求，让拿 IP 访问的小白能看到自己的站。
+func unboundSite80Name() string {
+	if db == nil {
+		return ""
+	}
+	for _, s := range db.Sites {
+		if s.Status != 1 || strings.TrimSpace(s.Domain) != "" {
+			continue
+		}
+		p := s.Port
+		if p == 0 {
+			p = 80
+		}
+		if p == 80 {
+			return s.Name
+		}
+	}
+	return ""
+}
+
+// renderDefaultConf withDefault 为 true 时占 80 默认位；为 false 时让位给无域名站。
+func renderDefaultConf(withDefault bool) string {
+	listen := "    listen 80 default_server;\n"
+	if !withDefault {
+		listen = "    listen 80;\n"
+	}
 	return "# 三亿控云 · 未绑定域名的兜底（自动生成，别手改）\n" +
 		"server {\n" +
-		"    listen 80 default_server;\n" +
+		listen +
 		"    server_name sanyi-unbound.invalid;\n" +
 		"    charset utf-8;\n" +
 		"    location /.well-known/acme-challenge/ {\n" +
@@ -24,7 +54,8 @@ func renderDefaultConf() string {
 		"    }\n" +
 		"    location / {\n" +
 		`        return 404 "三亿控云：这台机器上的网站要用自己的域名访问。` +
-		`如果你是这个站的主人，先看看域名解析有没有指到这台机器。\n";` + "\n" +
+		`如果你是这个站的主人，先看看域名解析有没有指到这台机器。` +
+		`没有域名？去面板「网站」里把那个站的端口设成 80，就能直接用 IP 打开。\n";` + "\n" +
 		"    }\n" +
 		"}\n"
 }
@@ -48,22 +79,11 @@ func otherDefaultServerExists() bool {
 	return false
 }
 
-// ensureDefaultServer 兜底配置不在就装上。已经有了就什么都不做。
-func ensureDefaultServer() (bool, error) {
-	if DemoMode {
-		return false, nil
-	}
-	// 早先的写法会生成 sanyi-sanyi-default.conf。先清掉：留着它，
-	// 既会让"别人已经有 default_server"的检查误判，又会和新文件撞成
-	// 两个 default_server，nginx -t 直接失败，全机的站一起挂。
-	_ = os.Remove(systemNginxConf("sanyi-default"))
-	if otherDefaultServerExists() {
-		return false, nil
-	}
-	want := renderDefaultConf()
+// writeDefaultConf 把兜底配置写本地并发布，返回是否真有变化。
+func writeDefaultConf(withDefault bool) (bool, error) {
+	want := renderDefaultConf(withDefault)
 	local := filepath.Join(nginxConfDir(), defaultConfName+".conf")
 	if cur, err := os.ReadFile(local); err == nil && string(cur) == want {
-		// 本地已经是这一份了，确认系统里也在，不在就补发。
 		if _, err := os.Stat(systemNginxConf(defaultConfName)); err == nil {
 			return false, nil
 		}
@@ -78,6 +98,35 @@ func ensureDefaultServer() (bool, error) {
 		return false, fmt.Errorf("%v", err)
 	}
 	return true, nil
+}
+
+// ensureDefaultServer 兜底配置不在就装上；有没有域名站要占 80 时自动让位。
+func ensureDefaultServer() (bool, error) {
+	if DemoMode {
+		return false, nil
+	}
+	// 早先的写法会生成 sanyi-sanyi-default.conf。先清掉：留着它，
+	// 既会让"别人已经有 default_server"的检查误判，又会和新文件撞成
+	// 两个 default_server，nginx -t 直接失败，全机的站一起挂。
+	_ = os.Remove(systemNginxConf("sanyi-default"))
+	// 有无域名站要接 80 的默认位：兜底必须让位，不能抢。
+	if unboundSite80Name() != "" {
+		return writeDefaultConf(false)
+	}
+	if otherDefaultServerExists() {
+		return false, nil
+	}
+	return writeDefaultConf(true)
+}
+
+// yieldDefaultServer 建站前先把兜底改成让位版：新站还没进台账，
+// ensureDefaultServer 判断不出来，必须显式调用，避免两个 default_server 撞车。
+func yieldDefaultServer() error {
+	if DemoMode {
+		return nil
+	}
+	_, err := writeDefaultConf(false)
+	return err
 }
 
 // removeDefaultServer 关掉兜底（目前只在测试/切换时用得到）。

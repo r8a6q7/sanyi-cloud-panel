@@ -372,7 +372,7 @@ func TestConfMissingPHPGuard(t *testing.T) {
 
 // 兜底配置必须挡住未绑定域名，并且不能碰 ACME 验证路径。
 func TestRenderDefaultConf(t *testing.T) {
-	c := renderDefaultConf()
+	c := renderDefaultConf(true)
 	if !strings.Contains(c, "listen 80 default_server;") {
 		t.Fatalf("兜底 server 没声明 default_server：\n%s", c)
 	}
@@ -384,5 +384,10 @@ func TestRenderDefaultConf(t *testing.T) {
 	}
 	if !strings.Contains(c, "return 404") {
 		t.Fatalf("兜底没返回 404：\n%s", c)
+	}
+	// 有无域名站占 80 时必须让位，否则两个 default_server 让 nginx -t 失败
+	y := renderDefaultConf(false)
+	if strings.Contains(y, "default_server") {
+		t.Fatalf("让位版兜底不能带 default_server：\n%s", y)
 	}
 }

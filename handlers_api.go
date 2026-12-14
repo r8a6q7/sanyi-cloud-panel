@@ -5,12 +5,67 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 )
+
+// ---------- 站点访问地址 ----------
+
+// publicHost 取用户访问面板时用的主机名（去掉端口）。
+// 拿它拼站点地址，用户在哪个地址打开的面板，就能用同一个地址打开网站，
+// 不会出现"面板里写 127.0.0.1，用户点开是空白"这种坑。
+func publicHost(r *http.Request) string {
+	h := r.Host
+	if hh, _, err := net.SplitHostPort(h); err == nil {
+		h = hh
+	}
+	return strings.Trim(h, "[]")
+}
+
+// accessURLFor 站点访问地址：有域名走域名，没域名用 IP + 端口。
+func accessURLFor(r *http.Request, domain string, port int) string {
+	if d := strings.TrimSpace(domain); d != "" {
+		return "http://" + d + "/"
+	}
+	h := publicHost(r)
+	if port == 0 {
+		port = 80
+	}
+	if port == 80 {
+		return "http://" + h + "/"
+	}
+	return "http://" + h + ":" + itoa(port) + "/"
+}
+
+// pickFreeSitePort 给"没域名"的站挑端口：从 8081 往上找，台账占用和
+// 别的程序监听着的都跳过，免得抢端口互相打架。
+func pickFreeSitePort() int {
+	for p := 8081; p < 9000; p++ {
+		if p == 8888 { // 面板自己
+			continue
+		}
+		used := false
+		for _, s := range db.Sites {
+			sp := s.Port
+			if sp == 0 {
+				sp = 80
+			}
+			if sp == p {
+				used = true
+				break
+			}
+		}
+		if used || portListening(p) {
+			continue
+		}
+		return p
+	}
+	return 8080
+}
 
 // ---------- 请求 JSON 解析 ----------
 // 限制请求体大小，防止恶意大请求拖垮内存
@@ -55,6 +110,8 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 	copy(out, sites)
 	for i := range out {
 		out[i].WPAdmin, out[i].WPPass = "", ""
+		// 直接在列表里给出能点开的地址：小白不用自己拼 IP 和端口
+		out[i].AccessURL = accessURLFor(r, out[i].Domain, out[i].Port)
 	}
 	okJSON(w, paginate(r, out), "ok")
 }
@@ -89,9 +146,8 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, why, 1)
 		return
 	}
-	if domain == "" {
-		domain = name + ".example.com"
-	}
+	// 域名留空不再编一个假的 example.com：那会让站"看着建好了、拿 IP 却打不开"。
+	// 空域名 = 用 IP 直接访问，由 80 默认位或独立端口接住。
 	// root_path 若由前端传入，也做白名单清洗，防止越界
 	if rp := strings.TrimSpace(strVal(m, "root_path")); rp != "" {
 		if !strings.HasPrefix(rp, "/") || strings.Contains(rp, "..") || !underWebRoot(rp) {
@@ -107,6 +163,11 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	port := intFromAny(m["port"], 80)
 	if port < 1 || port > 65535 {
 		port = 80
+	}
+	// 没填域名的站靠端口区分。80 已经被另一个没域名的站占着，就自动挑个空闲端口，
+	// 别让用户建完发现打不开。有域名的站照旧，多站可以共用 80。
+	if domain == "" && port == 80 && !shouldBeDefault80(name) {
+		port = pickFreeSitePort()
 	}
 	php := intFromAny(m["php_enabled"], 0)
 	if php > 0 {
@@ -144,7 +205,11 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	db.save()
 	db.logOp(sessionOf(r).Username, "新增站点", name)
-	okJSON(w, map[string]any{"id": id}, "站点创建成功")
+	okJSON(w, map[string]any{
+		"id":         id,
+		"port":       port,
+		"access_url": accessURLFor(r, domain, port),
+	}, "站点创建成功")
 }
 
 // provisionSite 落盘建站：建目录、写配置、发布到系统 nginx、记台账。
@@ -161,6 +226,15 @@ func provisionSite(name, domain, root string, port, php int, phpVer, remark stri
 	if cerr != nil {
 		return 0, cerr
 	}
+	// 这个站要占 80 的默认位（没域名、端口 80）：兜底页必须先让位。
+	// 新站还没进台账，ensureDefaultServer 判断不出来，所以这里显式处理，
+	// 否则两份 default_server 会让 nginx -t 当场失败，整机所有站一起起不来。
+	willDefault := strings.TrimSpace(domain) == "" && port == 80
+	if willDefault {
+		if err := yieldDefaultServer(); err != nil {
+			return 0, fmt.Errorf("准备站点默认位失败：%v", err)
+		}
+	}
 	_ = os.MkdirAll(nginxConfDir(), 0o755)
 	localConf := filepath.Join(nginxConfDir(), name+".conf")
 	_ = os.WriteFile(localConf, []byte(conf), 0o644)
@@ -170,6 +244,10 @@ func provisionSite(name, domain, root string, port, php int, phpVer, remark stri
 		chownWeb(idx)
 	}
 	if err := publishNginx(name, localConf); err != nil {
+		// 发布失败：兜底恢复原样，别让机器停在"没人占默认位"的半吊子状态
+		if willDefault {
+			_, _ = ensureDefaultServer()
+		}
 		return 0, err
 	}
 	id := db.next("sites")
@@ -248,6 +326,9 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 			revoked := revokeTokensForSite(id)
 			db.save()
 			db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
+			// 删掉的可能是占 80 默认位的无域名站：兜底页要跟着复位，
+			// 否则 80 上没人接，IP 访问会串到别人的站。
+			_, _ = ensureDefaultServer()
 			if revoked > 0 {
 				db.logOp(sessionOf(r).Username, "自动吊销站点令牌", "随站点删除吊销 "+itoa(revoked)+" 串")
 			}
@@ -274,6 +355,13 @@ func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
 			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
 			if s.Status == 0 {
 				// 当前是停用状态 → 启用：重新发布并平滑重载。
+				// 这个站如果要占 80 默认位，兜底得先让位，否则两个 default_server 打架。
+				if strings.TrimSpace(s.Domain) == "" && sitePortOf(*s) == 80 && shouldBeDefault80(s.Name) {
+					if err := yieldDefaultServer(); err != nil {
+						failJSON(w, err.Error(), 1)
+						return
+					}
+				}
 				if err := publishNginx(s.Name, localConf); err != nil {
 					failJSON(w, err.Error(), 1)
 					return
@@ -288,6 +376,11 @@ func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
 				s.Status = 0
 			}
 			db.save()
+			// 默认位可能换人了（停掉的是原来占 80 的无域名站，或刚启用的要占），对一遍
+			if _, err := ensureDefaultServer(); err != nil {
+				failJSON(w, "站点状态已改，但兜底页更新失败："+err.Error(), 1)
+				return
+			}
 			okJSON(w, map[string]any{"status": s.Status}, "操作成功")
 			return
 		}
@@ -588,6 +681,19 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				s.OwnerID = o
 			}
+			// 没域名的站全靠端口区分。两个都没域名、还用同一个端口，
+			// 后改的那个会把先来的顶掉，页面看着在跑其实打不开——直接拦下说清楚。
+			if strings.TrimSpace(s.Domain) == "" {
+				for _, other := range db.Sites {
+					if other.ID == s.ID || other.Status != 1 || strings.TrimSpace(other.Domain) != "" {
+						continue
+					}
+					if sitePortOf(other) == sitePortOf(*s) {
+						failJSON(w, "端口 "+itoa(sitePortOf(*s))+" 已经给网站「"+other.Name+"」用了（它也没绑域名）。换个端口，或者给其中一个绑上域名", 1)
+						return
+					}
+				}
+			}
 			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion)
 			if cerr != nil {
 				failJSON(w, cerr.Error(), 1)
@@ -597,12 +703,20 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			_ = os.WriteFile(localConf, []byte(conf), 0o644)
 			// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
 			if s.Status == 1 {
+				// 改成"没域名 + 80"就是要占默认位，兜底先让位，不然两个 default_server 打架
+				if strings.TrimSpace(s.Domain) == "" && sitePortOf(*s) == 80 && shouldBeDefault80(s.Name) {
+					if err := yieldDefaultServer(); err != nil {
+						failJSON(w, err.Error(), 1)
+						return
+					}
+				}
 				if err := publishNginx(s.Name, localConf); err != nil {
 					failJSON(w, err.Error(), 1)
 					return
 				}
 			}
 			db.save()
+			_, _ = ensureDefaultServer()
 			db.logOp(sessionOf(r).Username, "更新站点", itoa(id))
 			okJSON(w, nil, "站点已更新")
 			return
@@ -624,6 +738,39 @@ func siteDocRoot(s Site) string {
 		return s.DocRoot
 	}
 	return s.RootPath
+}
+
+// sitePortOf 站点实际监听端口，台账里 0 当 80。
+func sitePortOf(s Site) int {
+	if s.Port <= 0 {
+		return 80
+	}
+	return s.Port
+}
+
+// shouldBeDefault80 这个无域名站能不能占 80 的默认位。
+// 台账里已经有一个无域名 80 站在跑，就不许第二个也抢——两个默认站只会打架，
+// 后来那个必须走独立端口（建站时会自动分配）。
+func shouldBeDefault80(name string) bool {
+	if db == nil {
+		return true
+	}
+	for _, s := range db.Sites {
+		if s.Name == name {
+			continue // 更新自己时忽略自己
+		}
+		if s.Status != 1 || strings.TrimSpace(s.Domain) != "" {
+			continue
+		}
+		p := s.Port
+		if p == 0 {
+			p = 80
+		}
+		if p == 80 {
+			return false
+		}
+	}
+	return true
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string) (string, error) {
@@ -656,6 +803,15 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if strings.HasPrefix(domain, "www.") {
 		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
 	}
+	listen := "    listen " + itoa(port) + ";\n"
+	// 没有域名的小白站：靠 server_name _ 吃掉所有 Host，再用 80 的默认位
+	// 让"直接输 IP"也能打开。台账里第一个无域名 80 站占默认位，后来的站走独立端口。
+	if strings.TrimSpace(domain) == "" {
+		serverName = "_"
+		if port == 80 && shouldBeDefault80(name) {
+			listen = "    listen 80 default_server;\n"
+		}
+	}
 	// 开 PHP 的站让 index.php 先走：建站时生成的占位 index.html
 	// 要是排在前面，用户传了自己的程序首页还是那个"站点已就绪"。
 	idx := "index index.html index.php;"
@@ -664,7 +820,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	}
 	out := "# 三亿控云生成 - 站点 " + name + "\n" +
 		"server {\n" +
-		"    listen " + itoa(port) + ";\n" +
+		listen +
 		"    server_name " + serverName + ";\n" +
 		"    root " + root + ";\n" +
 		"    " + idx + "\n" +

@@ -30,7 +30,7 @@
         {{range .Sites}}
         <tr>
           <td><b>{{.Name}}</b></td>
-          <td class="mono">{{.Domain}}</td>
+          <td>{{if .Domain}}<span class="mono">{{.Domain}}</span>{{else}}<span style="color:var(--text-2)">没绑域名，用 IP 打开</span>{{end}}</td>
           <td class="mono" style="color:var(--text-2)">{{.RootPath}}</td>
           <td class="mono">{{.Port}}</td>
           <td class="mono" style="color:var(--text-2)">{{if .PHPEnabled}}{{if .PHPVersion}}{{.PHPVersion}}{{else}}<span style="color:#c0392b">未设</span>{{end}}{{else}}—{{end}}</td>
@@ -45,6 +45,7 @@
           <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
+              {{if .Status}}<a class="btn btn-sm" href="{{.AccessURL}}" target="_blank" rel="noopener">打开</a>{{end}}
               {{if $.IsAdmin}}
               {{if hasWP $.Databases .Name}}
               <button class="btn btn-sm" onclick="showWP({{.ID}})">已装博客·看账号</button>
@@ -164,8 +165,8 @@ async function openAddSite() {
     submitText: "建好，下一步",
     fields: [
       { name: "name", label: "网站名字（英文或数字，别用中文）", placeholder: "比如 myweb", hint: "必填。只是个代号，面板会用它建好文件夹" },
-      { name: "domain", label: "访问用的域名（没有可以先空着）", placeholder: "比如 www.example.com", hint: "已经在域名商那里指向这台服务器的域名。不填也能先建，之后再补" },
-      { name: "port", label: "访问端口", type: "number", value: "80", advanced: true, hint: "默认 80，不懂别改" },
+      { name: "domain", label: "访问用的域名（没有就空着，直接用 IP 打开）", placeholder: "没有域名不用填", hint: "有域名才填：已经在域名商那里指向这台服务器的那个。没有域名？空着就行，建好后面板直接给你能点开的网址" },
+      { name: "port", label: "访问端口", type: "number", value: "80", advanced: true, hint: "默认 80。80 已经被别的没域名网站占了，会自动换一个，不用你操心" },
       { name: "root_path", label: "网站文件放哪", advanced: true, placeholder: "默认自动生成", hint: "不懂别填，留空就行" },
       { name: "php_enabled", label: "要不要 PHP", type: "select", value: "0", advanced: true, options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（装 WordPress 这类程序才需要）" }] },
       { name: "php_version", label: "用哪个 PHP 版本", type: "select", value: phpDefault(), advanced: true,
@@ -175,9 +176,18 @@ async function openAddSite() {
     onSubmit: async (data) => {
       if (!data.name) { Sanyi.toast("先给网站起个名字，英文或数字都行", "error"); return false; }
       try {
-        await Sanyi.api("/api/sites", "POST", data);
-        Sanyi.toast("网站建好了！下一步：去「网站文件」上传网页，或把域名解析到这台服务器");
-        setTimeout(() => location.reload(), 1200);
+        const d = await Sanyi.api("/api/sites", "POST", data);
+        const url = (d && d.access_url) || "";
+        const portNote = (d && d.port && d.port !== 80)
+          ? `<br><br><b>注意：</b>这台机器 80 端口已经给另一个网站用了，这个站走 <b>${d.port}</b> 端口。<br>如果打不开，去云服务器控制台（腾讯云/阿里云）的<b>安全组</b>里放行 ${d.port} 端口。`
+          : "";
+        await Sanyi.confirmDialog({
+          title: "网站建好了",
+          message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>现在去「网站文件」把网页传上去，刷新这个网址就能看到。${portNote}`,
+          okText: "知道了",
+          hideCancel: true,
+        });
+        location.reload();
       } catch (e) { Sanyi.toast(e.message, "error"); return false; }
     },
   });

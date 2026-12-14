@@ -92,15 +92,15 @@ window.Sanyi = {
     }, 2800);
   },
 
-  // 确认框
-  confirmDialog({ title = "确认操作", message = "确定要执行该操作吗？", danger = true, okText = "确定", cancelText = "先不" } = {}) {
+  // 确认框（hideCancel:true 时只留一个「知道了」按钮，用于纯通知）
+  confirmDialog({ title = "确认操作", message = "确定要执行该操作吗？", danger = true, okText = "确定", cancelText = "先不", hideCancel = false } = {}) {
     return new Promise((resolve) => {
       const mask = Sanyi._createModal(
         `<div class="modal" style="width:420px">
           <div class="modal-head"><h3>${title}</h3><button class="close" data-close>×</button></div>
           <div class="modal-body"><p style="color:var(--text-2);line-height:1.8">${message}</p></div>
           <div class="modal-foot">
-            <button class="btn" data-close>${cancelText}</button>
+            ${hideCancel ? "" : `<button class="btn" data-close>${cancelText}</button>`}
             <button class="btn ${danger ? "btn-danger" : "btn-primary"}" data-ok>${okText}</button>
           </div>
         </div>`

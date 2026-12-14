@@ -195,6 +195,10 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 func handleSites(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "sites")
 	pd.Sites = visibleSites(r)
+	// 每个站都算一个能直接点开的地址：没域名的用 IP + 端口，小白不用自己拼
+	for i := range pd.Sites {
+		pd.Sites[i].AccessURL = accessURLFor(r, pd.Sites[i].Domain, pd.Sites[i].Port)
+	}
 	// 数据库台账里有库账号和密码，站点管理员不需要，一点都别往下发
 	if pd.IsAdmin {
 		pd.Databases = db.Dbs

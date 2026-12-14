@@ -48,6 +48,8 @@ type Site struct {
 	// 所以只读令牌和页面列表都看不到密码，要看得单独请求那一个站。
 	WPAdmin string `json:"wp_admin,omitempty"`
 	WPPass  string `json:"wp_password,omitempty"`
+	// AccessURL 是给前端直接点开的访问地址，按请求现场算，不进台账。
+	AccessURL string `json:"access_url,omitempty"`
 }
 
 type Database struct {
