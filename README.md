@@ -185,7 +185,7 @@ Copyright (c) 2026 泗水县亿晨信息科技工作室
   <tr>
     <td align="center" width="160"><img src="screenshots/微信二维码.png" width="150" alt="三亿财团 微信公众号二维码"><br><sub>微信 · 三亿财团</sub></td>
     <td width="40"></td>
-    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="王强.中国 抖音二维码"><br><sub>抖音 · @王强.中国</sub></td>
+    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="王强.中国 抖音二维码"><br><sub>抖音 · 王强.中国</sub></td>
   </tr>
 </table>
 
