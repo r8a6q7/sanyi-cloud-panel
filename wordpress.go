@@ -35,8 +35,15 @@ func runAs(user, bin string, args []string, timeout time.Duration) (string, int,
 	return runArgs(bin, args, timeout)
 }
 
+// runRootHook 是给单测留的替换口：CI 机器上不一定装了 nginx，也不能真往 /etc 里写，
+// 写测试的人用自己的假执行器替掉即可。生产里它永远是 nil，照常走 sudo。
+var runRootHook func(bin string, args []string, timeout time.Duration) (string, int, error)
+
 // runRoot 需要 root 权限时：非 root 自动加 sudo -n。
 func runRoot(bin string, args []string, timeout time.Duration) (string, int, error) {
+	if runRootHook != nil {
+		return runRootHook(bin, args, timeout)
+	}
 	if os.Geteuid() != 0 {
 		bin, args = "sudo", append([]string{"-n", bin}, args...)
 	}

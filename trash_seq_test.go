@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 恢复备份会把台账换成备份那一刻的，序号跟着退回去，可磁盘上的东西还是新的。
@@ -145,7 +146,24 @@ func TestRestoreResyncsSeqAndKeepsTrashItem(t *testing.T) {
 }
 
 // 删站点时目录挪不动，界面必须说实话，不能报「文件在回收站里」。
+// stubRootCommands 把需要 root 的步骤（往系统 nginx 目录塞配置、nginx -t、重载）换成假的，
+// 一律当成功，并把发过的命令记下来给断言用。
+// 为什么必须这么做：这些测试在 CI 的干净机器上跑，那上面 nginx 未必在运行，
+// 真去调就会拿到"nginx 没在运行"，测试跟着红——那是环境差异，不是代码坏了。
+func stubRootCommands(t *testing.T) *[][]string {
+	t.Helper()
+	var calls [][]string
+	old := runRootHook
+	runRootHook = func(bin string, args []string, timeout time.Duration) (string, int, error) {
+		calls = append(calls, append([]string{bin}, args...))
+		return "", 0, nil
+	}
+	t.Cleanup(func() { runRootHook = old })
+	return &calls
+}
+
 func TestSiteDeleteSaysTruthWhenDirStuck(t *testing.T) {
+	stubRootCommands(t)
 	root := t.TempDir()
 	oldData, oldDB, oldWeb := DataDir, db, NginxWebRoot
 	DataDir = root
@@ -204,6 +222,7 @@ func TestSiteDeleteSaysTruthWhenDirStuck(t *testing.T) {
 // 删站时本地配置直接清掉：回收站只认站点目录内的路径，
 // 配置放进去永远还不回来，留着只会堆一堆点不动的「还原」。
 func TestSiteDeleteDropsConf(t *testing.T) {
+	calls := stubRootCommands(t)
 	root := t.TempDir()
 	oldData, oldDB, oldWeb := DataDir, db, NginxWebRoot
 	DataDir = root
@@ -237,6 +256,17 @@ func TestSiteDeleteDropsConf(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
 	if resp.Code != 0 {
 		t.Fatalf("删站没成功：%s", w.Body.String())
+	}
+	// 系统 nginx 里那份也得摘掉，不然删了站配置还挂在 nginx 上
+	wantRm := filepath.Join(systemNginxConfDir, "sanyi-gone.conf")
+	found := false
+	for _, c := range *calls {
+		if len(c) >= 3 && c[0] == "rm" && c[1] == "-f" && c[2] == wantRm {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("没去系统 nginx 目录摘配置，发过的命令：%v", *calls)
 	}
 	if _, err := os.Stat(conf); err == nil {
 		t.Fatal("配置应该直接删掉，不该留在盘上")
