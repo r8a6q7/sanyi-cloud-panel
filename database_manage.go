@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -48,7 +49,90 @@ func ensureMariaDBOnly() error {
 			return fmt.Errorf("MariaDB 没装上。装不上的包：%s", strings.Join(failed, "、"))
 		}
 	}
+	// 装完先把耳朵收回来：发行版默认让数据库监听 0.0.0.0，
+	// 安全组哪天被放行 3306，这台机器上所有库（每个站的 WordPress 库）就对着公网开门。
+	if changed, err := hardenMariaDBBind(); err == nil && changed {
+		runCmdTimeout("systemctl restart mariadb || systemctl restart mysql", time.Minute)
+	}
 	return ensureMariaDBRunning()
+}
+
+// mariadbBindConfCandidates 各发行版里真正会被读到的配置文件，按可能性排序。
+// 只改到"存在且被加载"的那一个，别到处乱写。
+var mariadbBindConfCandidates = []string{
+	"/etc/my.cnf.d/mariadb-server.cnf",
+	"/etc/my.cnf.d/server.cnf",
+	"/etc/mysql/mariadb.conf.d/50-server.cnf",
+	"/etc/mysql/my.cnf",
+	"/etc/my.cnf",
+}
+
+// hardenMariaDBBind 把 MariaDB 改成只监听本机，返回是否有改动（改了要重启才生效）。
+// 为什么不靠安全组：安全组是用户手里能改的东西，一旦有人为了"远程连一下数据库"
+// 把 3306 放行，整台机器所有库就暴露了。数据库本来只该给本机的 PHP 用。
+func hardenMariaDBBind() (bool, error) {
+	for _, cnf := range mariadbBindConfCandidates {
+		if st, err := os.Stat(cnf); err != nil || st.IsDir() {
+			continue
+		}
+		return hardenMariaDBBindAt(cnf)
+	}
+	return false, fmt.Errorf("没找到 MariaDB 的配置文件")
+}
+
+// hardenMariaDBBindAt 针对某个配置文件收口，单独摘出来是为了能测。
+// 规则：已经有 127.0.0.1 就不动；有 0.0.0.0 就换掉；没有就插到 [mysqld] 后面；
+// 连 [mysqld] 都没有就把整个段追加到文件尾。
+func hardenMariaDBBindAt(path string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	text := string(raw)
+	lines := strings.Split(text, "\n")
+
+	inMysqld := false
+	mysqldAt := -1
+	changed := false
+	out := make([]string, 0, len(lines)+2)
+	for _, ln := range lines {
+		trim := strings.TrimSpace(ln)
+		low := strings.ToLower(trim)
+		if strings.HasPrefix(low, "[") {
+			inMysqld = low == "[mysqld]" || low == "[mariadb]"
+			if inMysqld && mysqldAt < 0 {
+				mysqldAt = len(out)
+			}
+			out = append(out, ln)
+			continue
+		}
+		if inMysqld && strings.HasPrefix(strings.ReplaceAll(low, " ", ""), "bind-address") {
+			if strings.Contains(low, "127.0.0.1") {
+				return false, nil // 已经是本机监听，什么都不用做
+			}
+			out = append(out, "bind-address=127.0.0.1")
+			changed = true
+			continue
+		}
+		out = append(out, ln)
+	}
+	if !changed {
+		if mysqldAt < 0 {
+			out = append(out, "", "[mysqld]", "bind-address=127.0.0.1")
+		} else {
+			out = append(out[:mysqldAt+1], append([]string{"bind-address=127.0.0.1"}, out[mysqldAt+1:]...)...)
+		}
+	}
+	newText := strings.Join(out, "\n")
+	if newText == text {
+		return false, nil
+	}
+	// 留一份原件：改坏了用户能自己退回去，不会"数据库再也起不来、还不知道为什么"
+	_ = os.WriteFile(path+".sanyi.bak", raw, 0o644)
+	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // realDatabaseNames 拉真实库列表，用来核对台账与实际是否一致。

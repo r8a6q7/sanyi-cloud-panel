@@ -262,6 +262,39 @@ fi
 [ -n "$SANYI_VER" ] && printf '%s\n' "$SANYI_VER" > "$WEB_DEST/web/VERSION"
 ok "web 资源已就位 → $WEB_DEST/web${SANYI_VER:+（v$SANYI_VER）}"
 
+# ---------- 6.5 SSH 收口：只限制试错次数，不动端口、不动登录方式 ----------
+# 为什么只做这一件事：公网上的 22 端口天天有人拿字典撞密码，一轮能试几千次。
+# 但改端口、关密码登录这类动作一旦配错，用户就把自己锁在门外了——
+# 面板还没装上、连不进去、只能开工单。所以只加"试错次数和速度"的限制，其余一律不动。
+if [ -d /etc/ssh ] && command -v sshd >/dev/null 2>&1; then
+  SSH_DROPIN=/etc/ssh/sshd_config.d/99-sanyi-hardening.conf
+  mkdir -p /etc/ssh/sshd_config.d 2>/dev/null || true
+  # 老系统（CentOS 7 那种）的 sshd 不读 sshd_config.d，得先把 Include 补上。
+  # 必须放文件开头：sshd 是"先匹配先生效"，放末尾会被前面的同名配置盖掉。
+  if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config 2>/dev/null; then
+    cp -a /etc/ssh/sshd_config /etc/ssh/sshd_config.sanyi.bak 2>/dev/null || true
+    { echo 'Include /etc/ssh/sshd_config.d/*.conf'; cat /etc/ssh/sshd_config; } > /tmp/sshd_config.new && \
+      cat /tmp/sshd_config.new > /etc/ssh/sshd_config && rm -f /tmp/sshd_config.new
+  fi
+  cat > "$SSH_DROPIN" <<'EOFCONF'
+# 三亿控云：SSH 限速（不改端口、不关密码登录，免得把自己锁在外面）
+MaxAuthTries 3
+LoginGraceTime 20
+MaxStartups 3:50:10
+EOFCONF
+  if sshd -t 2>/dev/null; then
+    systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || true
+    ok "SSH 已加限速：每条连接最多试 3 次密码，20 秒没登完就断（端口和登录方式没动）"
+  else
+    rm -f "$SSH_DROPIN"
+    # 连 Include 也退回去：两处改动必须一起撤，否则留下半套配置更说不清
+    if [ -f /etc/ssh/sshd_config.sanyi.bak ]; then
+      cat /etc/ssh/sshd_config.sanyi.bak > /etc/ssh/sshd_config
+    fi
+    warn "SSH 配置校验没通过，已撤销改动，SSH 保持原样"
+  fi
+fi
+
 # ---------- 7. 启动（优先 systemd，无 systemd 时后台常驻） ----------
 SVC_MODE=proc
 if [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]; then
