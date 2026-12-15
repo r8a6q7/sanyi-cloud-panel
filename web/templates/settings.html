@@ -188,23 +188,23 @@
 
     <div class="card">
       <div class="card-head">
-        <h3>对外 API（给别的 AI 或程序用）</h3>
+        <h3>给别的 AI 和程序开的门（对外 API）</h3>
         <span class="sub" id="api-badge">--</span>
       </div>
       <div class="card-body">
         <div class="hint-box">
-          想让别的 AI、脚本、监控来查你的站和数据，给它们一串令牌就行，<b>不用把登录密码告诉它们</b>。<br><br>
-          <b>令牌能做</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
+          想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
+          <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
           <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
-          <b>令牌做不了</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句"已完成"。
+          <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句"已完成"。
         </div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>名字</th><th>令牌</th><th>级别</th><th>绑定</th><th>过期</th><th>调用次数</th><th>状态</th><th>操作</th></tr></thead>
+            <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
             <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
           </table>
         </div>
-        <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串令牌</button>
+        <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
       </div>
     </div>
     {{end}}
@@ -279,45 +279,45 @@
     {{if .IsAdmin}}
     <div class="card">
       <div class="card-head">
-        <h3>面板 HTTPS</h3>
+        <h3>给面板加把锁（HTTPS）</h3>
         <span class="sub" id="https-badge">检查中…</span>
       </div>
       <div class="card-body">
         <div class="hint-box" id="https-why">
-          面板现在走的是明文 HTTP，<b>登录密码和登录状态在网络上全是裸的</b>。开了 HTTPS 才算加密。
-          这一项靠系统 nginx 当入口，所以先把「应用商店」里的 Nginx 装上。
+          现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。加把锁（HTTPS）之后这一路就成密信了。
+          这把锁得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
         </div>
         <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
 
         <!-- 已开启 -->
         <div id="https-on" style="display:none">
           <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
-          <div class="mini-cell"><span>证书方式</span><span id="https-mode-text">--</span></div>
+          <div class="mini-cell"><span>证书咋来的</span><span id="https-mode-text">--</span></div>
           <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
-          <div class="mini-cell"><span>监听地址</span><span id="https-listen">--</span></div>
-          <p class="sub" style="margin:12px 0">关掉之后面板回到明文 HTTP，密码又会在网络上裸跑。真要关再点。</p>
+          <div class="mini-cell"><span>开在哪儿</span><span id="https-listen">--</span></div>
+          <p class="sub" style="margin:12px 0">关掉之后又回到明信片的走法，密码重新裸着跑。真想关再点。</p>
           <button class="btn" onclick="disableHTTPS()">关闭 HTTPS</button>
         </div>
 
         <!-- 未开启 -->
         <div id="https-off">
           <div class="field">
-            <label>面板域名</label>
+            <label>面板用哪个域名</label>
             <input id="https-domain" placeholder="panel.你的域名.com">
-            <div class="sub" style="margin-top:4px">这个域名的解析要提前指到这台服务器，否则证书签不下来。</div>
+            <div class="sub" style="margin-top:4px">这个域名得提前指到这台机器上，不然证书签不下来。</div>
           </div>
           <div class="field">
-            <label>证书方式</label>
+            <label>证书咋来</label>
             <select id="https-mode">
               <option value="acme">自动签（有域名，推荐，免费）</option>
-              <option value="self">自签证书（手里只有 IP 时用）</option>
+              <option value="self">自己签一张（手里只有 IP 时用）</option>
             </select>
           </div>
           <div class="field" id="https-email-wrap">
             <label>邮箱（可不填）</label>
             <input id="https-email" placeholder="证书快过期时用来提醒">
           </div>
-          <p class="sub" style="margin:10px 0">点下去会：配好转发规则 → 申请证书 → 自检 → 面板退到只听本机。中途任何一步失败都会自动退回 HTTP，不会把你关在门外。</p>
+          <p class="sub" style="margin:10px 0">点下去它会自己干完这几步：配好转发 → 申请证书 → 自检 → 面板只留本机能进。哪一步不成，它就自己退回原来的样子，不会把你锁在门外。</p>
           <button class="btn btn-primary" onclick="enableHTTPS()">开启 HTTPS</button>
         </div>
       </div>
@@ -591,7 +591,7 @@ async function saveGuard() {
   }
 }
 
-// ---------- 对外 API 令牌 ----------
+// ---------- 对外 API 钥匙 ----------
 const TOKEN_LEVEL_ZH = { read: "只读", write: "可写（一点点）", deploy: "AI 发布（只给一个站换网页）" };
 
 async function loadTokens() {
@@ -601,7 +601,7 @@ async function loadTokens() {
   try {
     list = await Sanyi.api("/api/tokens");
   } catch (e) {
-    box.innerHTML = `<tr><td colspan="8" style="color:var(--text-2)">读不到令牌列表：${Sanyi.esc(e.message)}</td></tr>`;
+    box.innerHTML = `<tr><td colspan="8" style="color:var(--text-2)">读不到钥匙列表：${Sanyi.esc(e.message)}</td></tr>`;
     return;
   }
   const active = (list || []).filter((t) => t.status === 1 && !t.expired).length;
@@ -610,12 +610,12 @@ async function loadTokens() {
 
   box.innerHTML = (list || []).map((t) => {
     const st = t.status !== 1
-      ? '<span style="color:#b91c1c">已吊销</span>'
+      ? '<span style="color:#b91c1c">已停用</span>'
       : t.expired
         ? '<span style="color:#b45309">已过期</span>'
         : '<span style="color:#16a34a">能用</span>';
     const ops = t.status === 1
-      ? `<button class="btn btn-sm" onclick="revokeToken(${t.id}, '${Sanyi.escAttr(t.name)}')">吊销</button>`
+      ? `<button class="btn btn-sm" onclick="revokeToken(${t.id}, '${Sanyi.escAttr(t.name)}')">停用</button>`
       : `<button class="btn btn-sm btn-danger" onclick="delToken(${t.id}, '${Sanyi.escAttr(t.name)}')">删除</button>`;
     return `<tr>
       <td><b>${Sanyi.esc(t.name)}</b></td>
@@ -627,36 +627,36 @@ async function loadTokens() {
       <td>${st}</td>
       <td style="white-space:nowrap">${ops}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过令牌</p><p style="font-size:12px">别人要调你的面板，在这里生成一串给它</p></div></td></tr>`;
+  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过钥匙</p><p style="font-size:12px">别人要查你的面板，在这儿生成一串给它</p></div></td></tr>`;
 }
 
 async function newToken() {
   // 先拉站点列表，给“绑定站点”下拉用
-  const siteOptions = [{ value: "", label: "不绑定（全局令牌，能看所有站）" }];
+  const siteOptions = [{ value: "", label: "不绑定（万能钥匙，所有站都能看）" }];
   try {
     const sites = await Sanyi.api("/api/sites");
     for (const s of sites || []) {
       siteOptions.push({ value: String(s.id), label: s.name + (s.domain ? "（" + s.domain + "）" : "") });
     }
-  } catch (e) { /* 站点拉不到就只给全局选项，不挡着生成令牌 */ }
+  } catch (e) { /* 站点拉不到就只给全局选项，不挡着生成钥匙 */ }
   Sanyi.formDialog({
-    title: "生成一串令牌",
+    title: "生成一串钥匙",
     submitText: "生成",
     fields: [
       { name: "name", label: "给谁用（起个名）", placeholder: "例如：查询机器人", hint: "以后看日志时能认出是哪个" },
       {
-        name: "level", label: "级别", type: "select", value: "read",
+        name: "level", label: "能干啥", type: "select", value: "read",
         options: [
           { value: "read", label: "只读 —— 只能查（推荐先发这个）" },
           { value: "write", label: "可写 —— 查 + 建备份 + 证书那四件小事" },
           { value: "deploy", label: "AI 发布 —— 只给指定的一个站换网页，别的啥也干不了" },
         ],
-        hint: "选了「AI 发布」，下面必须选一个站点。这串令牌只能问规矩、传包先查、申请发布；备份、证书、文件管理、删站一点边都沾不上",
+        hint: "选了「AI 发布」，下面必须选一个站点。这串钥匙只能问规矩、传文件先查、申请发布；备份、证书、文件管理、删站一点边都沾不上",
       },
       {
-        name: "site_id", label: "绑定站点（可不选）", type: "select", value: "",
+        name: "site_id", label: "管哪个站（可不选）", type: "select", value: "",
         options: siteOptions,
-        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是管所有站。AI 发布这串必须选一个站",
+        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是管所有站。挑「AI 发布」就必须选一个站",
       },
       { name: "expires_at", label: "过期日期（可不填）", placeholder: "2026-12-31", hint: "只填日期，那天过完就失效；不填就是永不过期" },
     ],
@@ -674,7 +674,7 @@ async function newToken() {
       try {
           const payload = { name, level: data.level, expires_at: exp };
         if (data.level === "deploy" && !data.site_id) {
-          Sanyi.toast("AI 发布的令牌得指定一个站；不指定就成了能往哪个站都推的万能钥匙，这个口子不能开", "error");
+          Sanyi.toast("挑「AI 发布」得指定一个站；不指定就等于配了把能开所有站的钥匙，这个口子不能开", "error");
           return false;
         }
         if (data.site_id) payload.site_id = data.site_id;
@@ -695,7 +695,7 @@ async function newToken() {
 function showTokenSecret(plain) {
   const mask = Sanyi._createModal(
     `<div class="modal" style="width:520px">
-      <div class="modal-head"><h3>令牌生成好了</h3><button class="close" data-close>×</button></div>
+      <div class="modal-head"><h3>钥匙生成好了</h3><button class="close" data-close>×</button></div>
       <div class="modal-body">
         <div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14">
           <b>这串只显示这一次</b>，关了窗口就再也看不到，只能重新生成。现在就复制走。
@@ -704,13 +704,13 @@ function showTokenSecret(plain) {
           <input id="tok-plain" readonly value="${Sanyi.escAttr(plain)}" style="font-family:monospace;font-size:13px">
         </div>
         <p style="font-size:13px;color:var(--text-2);line-height:1.8">
-          怎么用：在请求头里加 <code>X-API-Token: 这串令牌</code>，或者 <code>Authorization: Bearer 这串令牌</code>。<br>
-          例：<code>curl -H "X-API-Token: 这串令牌" http://这台机器:8888/api/sites</code>
+          怎么用：在请求头里加 <code>X-API-Token: 这串钥匙</code>，或者 <code>Authorization: Bearer 这串钥匙</code>。<br>（下面两行是给程序看的，照抄就行，看不懂也不影响。）<br>
+          例：<code>curl -H "X-API-Token: 这串钥匙" http://这台机器:8888/api/sites</code>
         </p>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>关了</button>
-        <button class="btn btn-primary" data-copy>复制令牌</button>
+        <button class="btn btn-primary" data-copy>复制钥匙</button>
       </div>
     </div>`
   );
@@ -732,14 +732,14 @@ function showTokenSecret(plain) {
 
 async function revokeToken(id, name) {
   const ok = await Sanyi.confirmDialog({
-    title: "吊销令牌",
-    message: `「${Sanyi.esc(name)}」这串令牌会立刻失效，正在用它的程序会马上连不上。确定？`,
-    okText: "吊销",
+    title: "停用这串钥匙",
+    message: `「${Sanyi.esc(name)}」这串钥匙会立刻作废，正在用它的程序马上就连不上了。确定？`,
+    okText: "停用",
   });
   if (!ok) return;
   try {
     await Sanyi.api(`/api/tokens/${id}/revoke`, "POST");
-    Sanyi.toast("已吊销");
+    Sanyi.toast("已经停用了");
     loadTokens();
   } catch (e) {
     Sanyi.toast(e.message, "error");
@@ -748,7 +748,7 @@ async function revokeToken(id, name) {
 
 async function delToken(id, name) {
   const ok = await Sanyi.confirmDialog({
-    title: "删除令牌",
+    title: "删掉这串钥匙",
     message: `把「${Sanyi.esc(name)}」的记录彻底删掉（它已经失效了）。确定？`,
     okText: "删除",
   });
@@ -911,8 +911,8 @@ async function loadHTTPS() {
     onBox.style.display = "";
     offBox.style.display = "none";
     document.getElementById("https-url").textContent = "https://" + d.domain;
-    document.getElementById("https-mode-text").textContent = d.mode === "self" ? "自签证书" : "自动签发";
-    document.getElementById("https-listen").textContent = d.listen_host || "0.0.0.0";
+    document.getElementById("https-mode-text").textContent = d.mode === "self" ? "自己签的" : "自动申请的";
+    document.getElementById("https-listen").textContent = (d.listen_host || "0.0.0.0") === "0.0.0.0" ? "所有网卡都能进" : d.listen_host;
     const exp = d.cert && d.cert.valid_to ? d.cert.valid_to : "还没读到";
     document.getElementById("https-exp").textContent = exp;
   } else {

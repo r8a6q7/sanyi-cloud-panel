@@ -301,7 +301,7 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	name := strings.TrimSpace(strVal(m, "name"))
 	if name == "" {
-		failJSON(w, "给这个令牌起个名字，以后好认（比如「查询机器人」）", 1)
+		failJSON(w, "给这串钥匙起个名字，以后好认（比如「查询机器人」）", 1)
 		return
 	}
 	level := strings.ToLower(strings.TrimSpace(strVal(m, "level")))
@@ -363,9 +363,9 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	if levelZh == "" {
 		levelZh = level
 	}
-	db.logOp(sessionOf(r).Username, "创建对外令牌", name+"（"+levelZh+"）")
+	db.logOp(sessionOf(r).Username, "创建对外钥匙", name+"（"+levelZh+"）")
 	okJSON(w, map[string]any{"id": id, "token": plain, "prefix": prefix, "level": level, "site_id": siteID},
-		"令牌已生成。这串只显示这一次，现在就复制走")
+		"钥匙生成好了。这串只显示这一次，现在就复制走")
 }
 
 // apiTokensRevoke 吊销但保留记录，方便看历史；真要删用 DELETE。
@@ -382,12 +382,12 @@ func apiTokensRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	db.mu.Unlock()
 	if name == "" {
-		failJSON(w, "这个令牌不存在，刷新看看", 1)
+		failJSON(w, "这串钥匙不存在，刷新看看", 1)
 		return
 	}
 	db.save()
-	db.logOp(sessionOf(r).Username, "吊销API令牌", name)
-	okJSON(w, nil, "已吊销，这串令牌立刻失效")
+	db.logOp(sessionOf(r).Username, "停用对外钥匙", name)
+	okJSON(w, nil, "已经停用，这串钥匙立刻作废")
 }
 
 func apiTokensDelete(w http.ResponseWriter, r *http.Request) {
@@ -405,10 +405,10 @@ func apiTokensDelete(w http.ResponseWriter, r *http.Request) {
 	db.Tokens = kept
 	db.mu.Unlock()
 	if name == "" {
-		failJSON(w, "这个令牌不存在，刷新看看", 1)
+		failJSON(w, "这串钥匙不存在，刷新看看", 1)
 		return
 	}
 	db.save()
-	db.logOp(sessionOf(r).Username, "删除API令牌", name)
+	db.logOp(sessionOf(r).Username, "删除对外钥匙", name)
 	okJSON(w, nil, "已删除")
 }

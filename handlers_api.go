@@ -340,7 +340,7 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 			// 否则 80 上没人接，IP 访问会串到别人的站。
 			_, _ = ensureDefaultServer()
 			if revoked > 0 {
-				db.logOp(sessionOf(r).Username, "自动吊销站点令牌", "随站点删除吊销 "+itoa(revoked)+" 串")
+				db.logOp(sessionOf(r).Username, "自动停用站点钥匙", "随站点删除停用 "+itoa(revoked)+" 串")
 			}
 			if len(trouble) > 0 {
 				okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")

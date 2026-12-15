@@ -345,7 +345,7 @@ async function aiDeployPanel(id, name) {
           <button class="btn btn-sm ${set.enabled ? "" : "btn-primary"}" id="ai-toggle">${set.enabled ? "关掉它" : "打开它"}</button>
         </div>
       </div>
-      ${set.enabled ? "" : `<div style="margin-top:12px;font-size:12px;color:#b45309;background:#f59e0b0d;border:1px solid #f59e0b44;border-radius:8px;padding:7px 10px">现在是关着的，下面选什么都没用——AI 只能传包检查，发布申请会被直接拒掉。</div>`}
+      ${set.enabled ? "" : `<div style="margin-top:12px;font-size:12px;color:#b45309;background:#f59e0b0d;border:1px solid #f59e0b44;border-radius:8px;padding:7px 10px">现在是关着的，下面选什么都没用——AI 只能把文件传上来给它查毛病，申请发布会被直接拒掉。</div>`}
       <div style="margin-top:12px;font-size:13px;color:var(--text-2)">发布方式</div>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
         ${["inspect_only", "confirm", "auto"].map((m) => `<button class="btn btn-sm ${set.mode === m ? "btn-primary" : ""}" data-mode="${m}">${AI_MODE_ZH[m]}</button>`).join("")}
@@ -384,7 +384,7 @@ async function aiDeployPanel(id, name) {
     // 3) 最近几次
     html += `<div style="margin-top:16px"><b>最近发布</b>`;
     if (!deps.length) {
-      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有 AI 发布过。先把令牌给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
+      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有 AI 发布过。先把钥匙给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
     } else {
       html += `<div style="margin-top:8px;font-size:13px">` + deps.slice(0, 8).map((d) => `
         <div style="padding:8px 0;border-bottom:1px solid var(--border-soft)">
@@ -419,7 +419,7 @@ async function aiDeployPanel(id, name) {
     html += `</div>`;
 
     html += `<div style="font-size:12px;color:var(--text-2);margin-top:16px;line-height:1.8">
-      <b>怎么让 AI 用上这个：</b>去 <a href="/settings#api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 对外 API</a> 领一串令牌（就当是一把只开这把锁的钥匙），级别挑「AI 发布」，再绑上这个站。<br>
+      <b>怎么让 AI 用上这个：</b>去 <a href="/settings#api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 给别的 AI 和程序开的门</a> 领一串钥匙（只开这个站这一把锁），「能干啥」挑「AI 发布」，再选上这个站。<br>
       这串钥匙只能打听规矩、把文件传上来先查、申请发布；删站、改配置、发备份、动证书，它一样都干不了。
     </div>`;
 
