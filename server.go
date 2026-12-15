@@ -467,6 +467,14 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// /mcp 明确豁免，锁挪进 handleMCPCall 里按工具拿：
+		//   - AI 发布那几个工具内部自己会拿读写锁（跟上面 /api/sites/{id}/ai/... 一样），
+		//     外层再套一把写锁就是同一把锁重入，直接死锁——踩过，整个面板冻住，只能重启；
+		//   - 其余工具照旧按读写拿锁，跟 REST 一个口径。
+		if r.URL.Path == "/mcp" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
 		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
 		if r.URL.Path == "/logout" {

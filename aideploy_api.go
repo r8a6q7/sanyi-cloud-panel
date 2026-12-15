@@ -27,14 +27,27 @@ func apiAIDeployCreate(w http.ResponseWriter, r *http.Request) {
 	body := jsonBody(r)
 	checkID := strings.TrimSpace(strVal(body, "check_id"))
 	requestID := strings.TrimSpace(strVal(body, "request_id"))
-	if checkID == "" {
-		writeAIFail(w, http.StatusBadRequest, "CHECK_EXPIRED", "没给 check_id", "", "先调预检接口，拿到 check_id 再来")
+
+	data, issue, status := aiCreateDeployment(r, id, checkID, requestID)
+	if issue != nil {
+		writeAIIssue(w, status, *issue)
 		return
 	}
+	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": data})
+}
+
+// aiCreateDeployment 拿一份预检结果去申请发布。
+//
+// HTTP 接口和 MCP 工具都走这一个：校验规则、幂等判断、一次只准一单的锁，
+// 全都得一样。两个入口各写一遍，早晚一边改了另一边没改。
+func aiCreateDeployment(r *http.Request, id int, checkID, requestID string) (map[string]any, *AIDeployIssue, int) {
+	if checkID == "" {
+		return nil, &AIDeployIssue{Error: "CHECK_EXPIRED", Msg: "没给 check_id",
+			Action: "先调预检接口，拿到 check_id 再来"}, http.StatusBadRequest
+	}
 	if requestID == "" || len(requestID) > 128 {
-		writeAIFail(w, http.StatusBadRequest, "REQUEST_ID_REQUIRED", "request_id 不能为空，最多 128 字节", "",
-			"每次发布给一个不重复的编号，网络超时重试时沿用同一个，面板靠它防重复发布")
-		return
+		return nil, &AIDeployIssue{Error: "REQUEST_ID_REQUIRED", Msg: "request_id 不能为空，最多 128 字节",
+			Action: "每次发布给一个不重复的编号，网络超时重试时沿用同一个，面板靠它防重复发布"}, http.StatusBadRequest
 	}
 
 	storeMu.RLock()
@@ -42,53 +55,46 @@ func apiAIDeployCreate(w http.ResponseWriter, r *http.Request) {
 	set := aiSettingFor(id)
 	storeMu.RUnlock()
 	if code != "" {
-		writeAIFail(w, http.StatusForbidden, code, msg, "", "先让管理员在面板里把这个站调整成纯静态站")
-		return
+		return nil, &AIDeployIssue{Error: code, Msg: msg,
+			Action: "先让管理员在面板里把这个站调整成纯静态站"}, http.StatusForbidden
 	}
 	if issue := aiRequireTokenSite(r, id); issue != nil {
-		writeAIIssue(w, http.StatusForbidden, *issue)
-		return
+		return nil, issue, http.StatusForbidden
 	}
 	if !set.Enabled || set.Mode == aiModeInspect {
-		writeAIFail(w, http.StatusForbidden, "MODE_NOT_ALLOWED", "这个站现在是只检查模式，不接受发布", "",
-			"让管理员在站点里打开“允许 AI 发布”")
-		return
+		return nil, &AIDeployIssue{Error: "MODE_NOT_ALLOWED", Msg: "这个站现在是只检查模式，不接受发布",
+			Action: "让管理员在站点里打开“允许 AI 发布”"}, http.StatusForbidden
 	}
 
 	check, ok := aiChecks.get(checkID)
 	if !ok || check.SiteID != id {
-		writeAIFail(w, http.StatusNotFound, "CHECK_EXPIRED", "这个预检编号不存在或不属于这个站", "",
-			"重新预检一次")
-		return
+		return nil, &AIDeployIssue{Error: "CHECK_EXPIRED", Msg: "这个预检编号不存在或不属于这个站",
+			Action: "重新预检一次"}, http.StatusNotFound
 	}
 	if check.Status != "passed" {
-		writeAIFail(w, http.StatusConflict, "CHECK_EXPIRED", "这次预检没有通过或者已经用过", "",
-			"按预检报的问题改完再预检")
-		return
+		return nil, &AIDeployIssue{Error: "CHECK_EXPIRED", Msg: "这次预检没有通过或者已经用过",
+			Action: "按预检报的问题改完再预检"}, http.StatusConflict
 	}
 	if check.RulesVersion != set.RulesVersion {
-		writeAIFail(w, http.StatusConflict, "RULES_CHANGED", "规则版本变了", "", "重新预检")
-		return
+		return nil, &AIDeployIssue{Error: "RULES_CHANGED", Msg: "规则版本变了",
+			Action: "重新预检"}, http.StatusConflict
 	}
 	if check.CheckerVersion != aiCheckerVersion {
-		writeAIFail(w, http.StatusConflict, "CHECKER_CHANGED", "面板检查口径升级了", "", "重新预检")
-		return
+		return nil, &AIDeployIssue{Error: "CHECKER_CHANGED", Msg: "面板检查口径升级了",
+			Action: "重新预检"}, http.StatusConflict
 	}
 	if exp, err := time.ParseInLocation("2006-01-02 15:04:05", check.ExpiresAt, time.Local); err == nil && time.Now().After(exp) {
-		writeAIFail(w, http.StatusConflict, "CHECK_EXPIRED", "预检过期了", check.ExpiresAt, "15 分钟内发布，或者重新预检")
-		return
+		return nil, &AIDeployIssue{Error: "CHECK_EXPIRED", Msg: "预检过期了", Actual: check.ExpiresAt,
+			Action: "15 分钟内发布，或者重新预检"}, http.StatusConflict
 	}
 
 	// 幂等：同一个令牌、同一个 request_id，包和基准没变就直接回原来那条
 	if old, ok := aiDeploys.byRequestKey(id, check.TokenID, requestID); ok {
 		if old.PackageSHA256 == check.PackageSHA256 && old.BaseTreeHash == check.BaseTreeHash {
-			writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiDeployView(old, set)})
-			return
+			return aiDeployView(old, set), nil, 0
 		}
-		writeAIFail(w, http.StatusConflict, "REQUEST_ID_CONFLICT",
-			"这个 request_id 以前用过，但包不一样了", "",
-			"换一个新的 request_id；同一个 request_id 只能配同一个包")
-		return
+		return nil, &AIDeployIssue{Error: "REQUEST_ID_CONFLICT", Msg: "这个 request_id 以前用过，但包不一样了",
+			Action: "换一个新的 request_id；同一个 request_id 只能配同一个包"}, http.StatusConflict
 	}
 
 	// 一次只允许一个没结束的发布（含等待确认）。
@@ -100,16 +106,15 @@ func apiAIDeployCreate(w http.ResponseWriter, r *http.Request) {
 	aiDeployMu.Lock()
 	defer aiDeployMu.Unlock()
 	if act, ok := aiDeploys.activeForSite(id); ok {
-		writeAIFail(w, http.StatusConflict, "DEPLOY_IN_PROGRESS",
-			"这个站还有一次没结束的发布："+act.ID+"（"+act.Status+"）", act.ID,
-			"等它结束，或者先把它取消")
-		return
+		return nil, &AIDeployIssue{Error: "DEPLOY_IN_PROGRESS",
+			Msg:    "这个站还有一次没结束的发布：" + act.ID + "（" + act.Status + "）",
+			Actual: act.ID, Action: "等它结束，或者先把它取消"}, http.StatusConflict
 	}
 
-	status := aiStWaitingConfirm
+	newStatus := aiStWaitingConfirm
 	message := "已受理，等管理员在面板里点确认"
 	if set.Mode == aiModeAuto {
-		status = aiStQueued
+		newStatus = aiStQueued
 		message = "已受理，马上开始发布"
 	}
 
@@ -124,7 +129,7 @@ func apiAIDeployCreate(w http.ResponseWriter, r *http.Request) {
 		ManifestSHA256:   check.ManifestSHA256,
 		BaseTreeHash:     check.BaseTreeHash,
 		RulesVersion:     check.RulesVersion,
-		Status:           status,
+		Status:           newStatus,
 		Stage:            "",
 		Message:          message,
 		BackupDir:        "",
@@ -139,11 +144,11 @@ func apiAIDeployCreate(w http.ResponseWriter, r *http.Request) {
 	// 预检记录立刻占给这条单，防止两个 request_id 抢同一份预检
 	aiChecks.consume(checkID, rec.ID)
 
-	if status == aiStQueued {
+	if newStatus == aiStQueued {
 		go aiRunDeployment(rec.ID)
 		rec, _ = aiDeploys.get(rec.ID)
 	}
-	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiDeployView(rec, set)})
+	return aiDeployView(rec, set), nil, 0
 }
 
 // aiDeployView 给调用方看的字段，内部路径一律不外泄。
@@ -402,7 +407,11 @@ func boolFromAny(v any, def bool) bool {
 
 // apiAIRollbackVersions 这个站还能回滚到哪几版。
 func apiAIRollbackVersions(w http.ResponseWriter, r *http.Request) {
-	siteID := pathID(r, "id")
+	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiVersionsPayload(pathID(r, "id"))})
+}
+
+// aiVersionsPayload 现在跑的是哪一版、能退回哪几版。接口和 MCP 工具共用。
+func aiVersionsPayload(siteID int) map[string]any {
 	list := aiRollbacks.list(siteID)
 	out := make([]map[string]any, 0, len(list))
 	storeMu.RLock()
@@ -421,9 +430,9 @@ func apiAIRollbackVersions(w http.ResponseWriter, r *http.Request) {
 			"bytes":         e.Bytes,
 		})
 	}
-	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": map[string]any{
+	return map[string]any{
 		"items": out, "current_deployment_id": aiDeploys.latestSucceeded(siteID),
-	}})
+	}
 }
 
 // apiAISettingsGet 站点开关和模式。

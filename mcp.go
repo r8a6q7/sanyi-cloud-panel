@@ -11,12 +11,16 @@ package main
 // 安全边界跟 REST 一致：MCP 不给删站、删库、改防火墙这类高危操作开口子。
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 )
@@ -155,16 +159,32 @@ func handleMCPCall(w http.ResponseWriter, r *http.Request, req rpcRequest) {
 		writeJSON(w, rpcErr(req.ID, rpcMethodNotFound, "没有这个工具："+name))
 		return
 	}
-	// 写工具要求 write 级令牌
-	if tool.write {
-		if tok := currentAPIToken(r); tok != nil && tok.Level != apiLevelWrite {
-			mcpToolError(w, req.ID, "这串令牌是只读的，不能执行 "+name+"，换 write 级令牌")
-			return
+	// 写工具要求 write 级令牌；发网页的工具，write 和 deploy 级都认
+	// （deploy 级就是专门发给 AI 用的，只够着这一个站的发布）
+	if tool.write || tool.deployTool {
+		if tok := currentAPIToken(r); tok != nil {
+			allowed := tok.Level == apiLevelWrite ||
+				(tool.deployTool && tok.Level == apiLevelDeploy)
+			if !allowed {
+				mcpToolError(w, req.ID, "这串令牌权限不够，不能执行 "+name+"，换 write 级或发网页用的令牌")
+				return
+			}
 		}
 	}
 	args, _ := req.Params["arguments"].(map[string]any)
 	if args == nil {
 		args = map[string]any{}
+	}
+	// storeGuard 对 /mcp 豁免了全局锁（见 server.go），这里按工具补上：
+	// 自己管锁的工具不套，其余照 REST 的老规矩——要改的拿写锁，只看拿读锁。
+	if !tool.ownLock {
+		if tool.write {
+			storeMu.Lock()
+			defer storeMu.Unlock()
+		} else {
+			storeMu.RLock()
+			defer storeMu.RUnlock()
+		}
 	}
 	result, err := tool.run(r, args)
 	if err != nil {
@@ -198,6 +218,12 @@ type mcpTool struct {
 	name        string
 	description string
 	write       bool
+	// ownLock 工具自己拿台账锁，外层别套。AI 发布那几个是这种：
+	// 它们复用 /api/sites/{id}/ai/... 的实现，里面本来就 RLock/Lock，
+	// 外面再来一把写锁就是同一把锁重入，请求卡死、整个面板跟着冻。
+	// 这条路不允许“外面帮它锁”：宁可多一个字段，也别再让面板卡一次。
+	ownLock     bool
+	deployTool  bool // 给 AI 发网页用的工具：write 或 deploy 级令牌都行
 	inputSchema map[string]any
 	run         func(r *http.Request, args map[string]any) (any, error)
 }
@@ -373,4 +399,270 @@ var mcpTools = []mcpTool{
 			return sslJob.snapshot(), nil
 		},
 	},
+
+	// ---------- 让 AI 直接把网页发上来 ----------
+	// 跟网页上的「AI 发布」是同一套规矩、同一份记录：AI 传包只能传，查完了等人点确认。
+	{
+		name:        "ai_site_rules",
+		ownLock:     true,
+		description: "查一个站收什么样的网页包：多大、几个文件、哪些东西不收、现在是开着还是关着。写网页之前先调这个，省得白做。",
+		inputSchema: objSchema(map[string]any{
+			"site": map[string]any{"type": "string", "description": "网站名字；只挂一个站的令牌可以不填"},
+		}),
+		run: func(r *http.Request, args map[string]any) (any, error) {
+			site, err := mcpSite(r, args)
+			if err != nil {
+				return nil, err
+			}
+			if issue := aiRequireTokenSite(r, site.ID); issue != nil {
+				return nil, errors.New(issue.Msg)
+			}
+			storeMu.RLock()
+			s, code, msg := aiDeploySite(site.ID)
+			set := aiSettingFor(site.ID)
+			storeMu.RUnlock()
+			if code != "" {
+				return nil, fmt.Errorf("%s（这个站现在不收网页包，只能收发程序那种）", msg)
+			}
+			return aiRulesPayload(s, set), nil
+		},
+	},
+	{
+		name:        "ai_check_package",
+		ownLock:     true,
+		deployTool:  true,
+		description: "把一个 zip 包（Base64）传上来先检查，不发布。告诉你哪儿不对、跟线上差哪些文件。查完 15 分钟内能拿去发布。",
+		write:       true,
+		inputSchema: objSchema(map[string]any{
+			"site":           map[string]any{"type": "string", "description": "网站名字；只挂一个站的令牌可以不填"},
+			"package_base64": map[string]any{"type": "string", "description": "zip 包的 Base64，别带 data:...;base64, 那段前缀"},
+		}, "package_base64"),
+		run: func(r *http.Request, args map[string]any) (any, error) {
+			site, err := mcpSite(r, args)
+			if err != nil {
+				return nil, err
+			}
+			if issue := aiRequireTokenSite(r, site.ID); issue != nil {
+				return nil, errors.New(issue.Msg)
+			}
+			storeMu.RLock()
+			s, code, msg := aiDeploySite(site.ID)
+			set := aiSettingFor(site.ID)
+			storeMu.RUnlock()
+			if code != "" {
+				return nil, fmt.Errorf("%s（这个站现在不收网页包）", msg)
+			}
+			if !set.Enabled {
+				return nil, errors.New("这个站没开 AI 发布，让管理员在面板里把它打开")
+			}
+			if issue := aiBeginCheckTemp(site.ID); issue != nil {
+				return nil, fmt.Errorf("%s；%s", issue.Msg, issue.Action)
+			}
+			rec, err := mcpCheckPackage(r, s, set, strVal(args, "package_base64"))
+			if err != nil {
+				return nil, err
+			}
+			return aiCheckView(rec, set), nil
+		},
+	},
+	{
+		name:        "ai_publish",
+		ownLock:     true,
+		deployTool:  true,
+		description: "把做好的网页发到这个站。给 zip 的 Base64 和这次用的 request_id，会先自动检查再提交；提交完等人在面板里点确认才真上线（除非管理员开了自动发）。刚查过的也可以只给 check_id，不必再传一遍包。",
+		write:       true,
+		inputSchema: objSchema(map[string]any{
+			"site":           map[string]any{"type": "string", "description": "网站名字；只挂一个站的令牌可以不填"},
+			"request_id":     map[string]any{"type": "string", "description": "这次发布的编号，自己起个不重复的；超时重试就沿用同一个，面板靠它防重复"},
+			"package_base64": map[string]any{"type": "string", "description": "zip 包的 Base64；如果填了 check_id 就不用给"},
+			"check_id":       map[string]any{"type": "string", "description": "可选：刚 ai_check_package 拿到的编号"},
+		}, "request_id"),
+		run: func(r *http.Request, args map[string]any) (any, error) {
+			site, err := mcpSite(r, args)
+			if err != nil {
+				return nil, err
+			}
+			if issue := aiRequireTokenSite(r, site.ID); issue != nil {
+				return nil, errors.New(issue.Msg)
+			}
+			storeMu.RLock()
+			s, code, msg := aiDeploySite(site.ID)
+			set := aiSettingFor(site.ID)
+			storeMu.RUnlock()
+			if code != "" {
+				return nil, fmt.Errorf("%s（这个站现在不收网页包）", msg)
+			}
+
+			out := map[string]any{"site": s.Name}
+			checkID := strings.TrimSpace(strVal(args, "check_id"))
+			if checkID == "" {
+				if strings.TrimSpace(strVal(args, "package_base64")) == "" {
+					return nil, errors.New("要么给 package_base64，要么给 check_id，两个都给也行")
+				}
+				if !set.Enabled {
+					return nil, errors.New("这个站没开 AI 发布，让管理员在面板里把它打开")
+				}
+				if issue := aiBeginCheckTemp(site.ID); issue != nil {
+					return nil, fmt.Errorf("%s；%s", issue.Msg, issue.Action)
+				}
+				rec, err := mcpCheckPackage(r, s, set, strVal(args, "package_base64"))
+				if err != nil {
+					return nil, err
+				}
+				out["check"] = aiCheckView(rec, set)
+				if !rec.Passed {
+					// 检查没过不算工具出错：报告原样给出去，AI 照着改
+					out["published"] = false
+					out["next"] = "包没通过检查，按上面 violations 改完重新打包再来"
+					return out, nil
+				}
+				checkID = rec.ID
+			}
+
+			data, issue, _ := aiCreateDeployment(r, site.ID, checkID, strVal(args, "request_id"))
+			if issue != nil {
+				out["published"] = false
+				out["error"] = issue.Error
+				out["message"] = issue.Msg
+				out["action"] = issue.Action
+				return out, nil
+			}
+			out["published"] = true
+			out["deployment"] = data
+			if st, _ := data["status"].(string); st == aiStWaitingConfirm {
+				out["next"] = "已经把包放上来等确认了。让管理员打开面板，在这个站的「AI 发布」里点确认，点完才真换上线"
+			} else {
+				out["next"] = "正在发布，用 ai_deploy_status 看进度"
+			}
+			return out, nil
+		},
+	},
+	{
+		name:        "ai_deploy_status",
+		ownLock:     true,
+		description: "查这个站发布到哪一步了：排队、备份、换文件、验证、成没成、为啥没成。不填 deployment_id 就返回最近几条。",
+		inputSchema: objSchema(map[string]any{
+			"site":          map[string]any{"type": "string", "description": "网站名字；只挂一个站的令牌可以不填"},
+			"deployment_id": map[string]any{"type": "string", "description": "可选：要查哪一条；不填就看最近几条"},
+		}),
+		run: func(r *http.Request, args map[string]any) (any, error) {
+			site, err := mcpSite(r, args)
+			if err != nil {
+				return nil, err
+			}
+			if issue := aiRequireTokenSite(r, site.ID); issue != nil {
+				return nil, errors.New(issue.Msg)
+			}
+			storeMu.RLock()
+			set := aiSettingFor(site.ID)
+			storeMu.RUnlock()
+			if id := strings.TrimSpace(strVal(args, "deployment_id")); id != "" {
+				rec, ok := aiDeploys.get(id)
+				if !ok || rec.SiteID != site.ID {
+					return nil, fmt.Errorf("没有 %s 这条发布记录（或者不是这个站的）", id)
+				}
+				if tok := currentAPIToken(r); tok != nil && rec.TokenID != tok.ID && tok.SiteID == 0 {
+					// 令牌只能查自己提的那条，跟网页接口一个规矩
+					return nil, errors.New("这条不是你提交的，换自己的 deployment_id 查")
+				}
+				return aiDeployView(rec, set), nil
+			}
+			list := aiDeploys.listForSite(site.ID, 10)
+			items := make([]map[string]any, 0, len(list))
+			for _, it := range list {
+				items = append(items, aiDeployView(it, set))
+			}
+			return map[string]any{"site": site.Name, "items": items, "count": len(items)}, nil
+		},
+	},
+	{
+		name:        "ai_versions",
+		ownLock:     true,
+		description: "看这个站现在跑的是哪一版、能退回哪几版（AI 发过一次就有一版旧的能退）。",
+		inputSchema: objSchema(map[string]any{
+			"site": map[string]any{"type": "string", "description": "网站名字；只挂一个站的令牌可以不填"},
+		}),
+		run: func(r *http.Request, args map[string]any) (any, error) {
+			site, err := mcpSite(r, args)
+			if err != nil {
+				return nil, err
+			}
+			if issue := aiRequireTokenSite(r, site.ID); issue != nil {
+				return nil, errors.New(issue.Msg)
+			}
+			return aiVersionsPayload(site.ID), nil
+		},
+	},
+}
+
+// mcpSite 从工具参数里定下要操作哪个站。单站点令牌只管它绑的那一个，
+// 传了别的名字直接拒，跟 REST 的口径一样。
+func mcpSite(r *http.Request, args map[string]any) (Site, error) {
+	// 只有 AI 那几个工具用它，它们走的是 ownLock（外层没套锁），所以这里自己拿读锁。
+	// 哪天有别的工具要用，记得别在已经持锁的地方再调一次——同一把锁重入就是死锁。
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+
+	name := strings.TrimSpace(strVal(args, "site"))
+	if bound, scoped := boundSiteName(r); scoped {
+		if bound == "" {
+			return Site{}, errors.New("绑定的站点已经不在了，这串令牌没法用")
+		}
+		if name != "" && name != bound {
+			return Site{}, fmt.Errorf("这串令牌只能操作 %s，碰不了别的站", bound)
+		}
+		name = bound
+	}
+	if name == "" {
+		return Site{}, errors.New("要填 site（网站名字），说清楚发到哪个站")
+	}
+	for _, s := range visibleSites(r) {
+		if s.Name == name {
+			return s, nil
+		}
+	}
+	return Site{}, fmt.Errorf("找不到站点 %s，或者这串令牌无权访问它", name)
+}
+
+// mcpCheckPackage 把 Base64 的 zip 落到临时区，跑同一套检查，返回预检记录。
+func mcpCheckPackage(r *http.Request, site Site, set AIDeploySetting, b64 string) (AIDeployCheck, error) {
+	b64 = strings.TrimSpace(b64)
+	if i := strings.Index(b64, "base64,"); i >= 0 && strings.HasPrefix(b64, "data:") {
+		b64 = b64[i+len("base64,"):]
+	}
+	if b64 == "" {
+		return AIDeployCheck{}, errors.New("没给 package_base64")
+	}
+	// 先按 Base64 长度估一下，超了就别解了，省内存也省时间
+	if est := int64(len(b64)) / 4 * 3; est > aiMaxPackageBytes+1024 {
+		return AIDeployCheck{}, fmt.Errorf("包太大了：解开约 %s，上限 %s。图片视频压一压再传",
+			humanSize(est), humanSize(aiMaxPackageBytes))
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return AIDeployCheck{}, errors.New("package_base64 不是合法的 Base64（注意别带换行和 data: 前缀）")
+	}
+	if int64(len(raw)) > aiMaxPackageBytes {
+		return AIDeployCheck{}, fmt.Errorf("包太大了：%s，上限 %s", humanSize(int64(len(raw))), humanSize(aiMaxPackageBytes))
+	}
+	dir, err := aiNewCheckDir()
+	if err != nil {
+		return AIDeployCheck{}, fmt.Errorf("建不了临时目录：%v", err)
+	}
+	pkgPath := filepath.Join(dir, "package.zip")
+	if err := os.WriteFile(pkgPath, raw, 0o600); err != nil {
+		_ = os.RemoveAll(dir)
+		return AIDeployCheck{}, fmt.Errorf("包写不进临时区：%v", err)
+	}
+	sum := sha256.Sum256(raw)
+	tokenID := 0
+	if tok := currentAPIToken(r); tok != nil {
+		tokenID = tok.ID
+	}
+	rec, err := aiRunCheckOnFile(site, set, tokenID, pkgPath, dir, int64(len(raw)), hex.EncodeToString(sum[:]))
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return AIDeployCheck{}, fmt.Errorf("包读不了：%v（确认是标准 zip，没加密码）", err)
+	}
+	return rec, nil
 }

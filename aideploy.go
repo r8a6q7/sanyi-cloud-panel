@@ -483,60 +483,85 @@ func apiAIRules(w http.ResponseWriter, r *http.Request) {
 		writeAIIssue(w, http.StatusForbidden, *issue)
 		return
 	}
-	baseHash, mode, _ := aiTreeHash(site.RootPath)
+	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiRulesPayload(site, set)})
+}
 
+// aiRulesPayload 规则接口和三亿控云的 MCP 工具共用这一份，
+// 免得两边给的规矩不一样，AI 照着一边写、被另一边打回来。
+func aiRulesPayload(site Site, set AIDeploySetting) map[string]any {
+	baseHash, mode, _ := aiTreeHash(site.RootPath)
 	canPublish := set.Enabled && set.Mode != aiModeInspect
-	writeJSON(w, map[string]any{
-		"code": 0,
-		"msg":  "",
-		"data": map[string]any{
-			"contract_version": aiContractVersion,
-			"rules_version":    set.RulesVersion,
-			"checker_version":  aiCheckerVersion,
-			"site": map[string]any{
-				"id": site.ID, "name": site.Name, "domain": site.Domain,
-			},
-			"mode":               set.Mode,
-			"enabled":            set.Enabled,
-			"base_tree_hash":     baseHash,
-			"base_hash_mode":     mode,
-			"allowed_extensions": aiAllowedExtList(),
-			"package": map[string]any{
-				"format":             "zip",
-				"max_bytes":          aiMaxPackageBytes,
-				"max_unpacked_bytes": aiMaxUnpackedBytes,
-				"max_files":          aiMaxFiles,
-				"max_file_bytes":     aiMaxFileBytes,
-				"max_depth":          aiMaxDepth,
-				"max_path_bytes":     aiMaxPathBytes,
-				"check_ttl_seconds":  int(aiCheckTTL.Seconds()),
-			},
-			"required": []string{"index.html（必须在包根，不能套一层外层目录）"},
-			"denied": []string{
-				"PHP/PHAR/CGI/程序/脚本；文本里出现 <?php 或 <?= 一律拒绝",
-				"软链接、硬链接、设备文件、socket",
-				"点开头的文件和目录（.git、.env、.htaccess、.user.ini 等）",
-				"node_modules、.svn、__MACOSX",
-			},
-			"endpoints": map[string]any{
-				"rules":  fmt.Sprintf("/api/sites/%d/ai/rules", id),
-				"checks": fmt.Sprintf("/api/sites/%d/ai/checks", id),
-				// 申请发布、查进度、看能退回哪几版，都在这儿写清楚。
-				// 只列 AI 令牌真能调的；confirm 和 settings 得人在面板里点，
-				// 写上来会让人以为 AI 自己就能确认，白折腾。
-				"deployments": fmt.Sprintf("/api/sites/%d/ai/deployments", id),
-				"deployment":  fmt.Sprintf("/api/sites/%d/ai/deployments/{deployment_id}", id),
-				"rollbacks":   fmt.Sprintf("/api/sites/%d/ai/rollbacks", id),
-				"human_only":  "确认发布、取消等着的单、改开关，都只有人能点，令牌调一律 403",
-			},
-			"current_deployment": aiDeploys.latestSucceeded(id),
-			"can_publish":        canPublish,
-			"note":               "规则接口只省返工，不代表包一定能过；发布前服务端会重新强制检查",
+	return map[string]any{
+		"contract_version": aiContractVersion,
+		"rules_version":    set.RulesVersion,
+		"checker_version":  aiCheckerVersion,
+		"site": map[string]any{
+			"id": site.ID, "name": site.Name, "domain": site.Domain,
 		},
-	})
+		"mode":               set.Mode,
+		"enabled":            set.Enabled,
+		"base_tree_hash":     baseHash,
+		"base_hash_mode":     mode,
+		"allowed_extensions": aiAllowedExtList(),
+		"package": map[string]any{
+			"format":             "zip",
+			"max_bytes":          aiMaxPackageBytes,
+			"max_unpacked_bytes": aiMaxUnpackedBytes,
+			"max_files":          aiMaxFiles,
+			"max_file_bytes":     aiMaxFileBytes,
+			"max_depth":          aiMaxDepth,
+			"max_path_bytes":     aiMaxPathBytes,
+			"check_ttl_seconds":  int(aiCheckTTL.Seconds()),
+		},
+		"required": []string{"index.html（必须在包根，不能套一层外层目录）"},
+		"denied": []string{
+			"PHP/PHAR/CGI/程序/脚本；文本里出现 <?php 或 <?= 一律拒绝",
+			"软链接、硬链接、设备文件、socket",
+			"点开头的文件和目录（.git、.env、.htaccess、.user.ini 等）",
+			"node_modules、.svn、__MACOSX",
+		},
+		"endpoints": map[string]any{
+			"rules":  fmt.Sprintf("/api/sites/%d/ai/rules", site.ID),
+			"checks": fmt.Sprintf("/api/sites/%d/ai/checks", site.ID),
+			// 申请发布、查进度、看能退回哪几版，都在这儿写清楚。
+			// 只列 AI 令牌真能调的；confirm 和 settings 得人在面板里点，
+			// 写上来会让人以为 AI 自己就能确认，白折腾。
+			"deployments": fmt.Sprintf("/api/sites/%d/ai/deployments", site.ID),
+			"deployment":  fmt.Sprintf("/api/sites/%d/ai/deployments/{deployment_id}", site.ID),
+			"rollbacks":   fmt.Sprintf("/api/sites/%d/ai/rollbacks", site.ID),
+			"human_only":  "确认发布、取消等着的单、改开关，都只有人能点，令牌调一律 403",
+		},
+		"mcp_tools":          []string{"ai_site_rules", "ai_check_package", "ai_publish", "ai_deploy_status", "ai_versions"},
+		"current_deployment": aiDeploys.latestSucceeded(site.ID),
+		"can_publish":        canPublish,
+		"note":               "规则接口只省返工，不代表包一定能过；发布前服务端会重新强制检查",
+	}
 }
 
 // ---------- 预检接口 ----------
+
+// aiBeginCheckTemp 收包之前先把临时区算一遍账：清掉过期的、看看还剩多少地方。
+// 收完包再说“放不下”是最气人的，所以两边入口（网页上传、MCP 传包）都先过这里。
+func aiBeginCheckTemp(siteID int) *AIDeployIssue {
+	aiAbortStaleDirs()
+	for _, c := range aiChecks.expireStale(time.Now()) {
+		if c.TempDir != "" {
+			_ = os.RemoveAll(c.TempDir)
+		}
+	}
+	if used := aiTempUsage(); used > aiGlobalTempQuota {
+		return &AIDeployIssue{Error: "TEMP_STORAGE_FULL",
+			Msg: "预检临时区已经用满（" + humanSize(used) + "）", Limit: humanSize(aiGlobalTempQuota),
+			Action: "等旧的预检过期，或者让管理员清理一下"}
+	}
+	// 单站也要有上限：一个站不能把整个临时区吃光，把别的站饿死
+	if used := aiSiteTempUsage(siteID); used > aiSiteTempQuota {
+		return &AIDeployIssue{Error: "TEMP_STORAGE_FULL",
+			Msg: "这个站的预检临时区已经用满（" + humanSize(used) + "）", Limit: humanSize(aiSiteTempQuota),
+			Action: "等这个站旧的预检过期，或者让管理员清理一下"}
+	}
+	return nil
+}
 
 func apiAICheck(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
@@ -566,23 +591,8 @@ func apiAICheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 临时区配额：先算账，再收包，别收了才说满
-	aiAbortStaleDirs()
-	for _, c := range aiChecks.expireStale(time.Now()) {
-		if c.TempDir != "" {
-			_ = os.RemoveAll(c.TempDir)
-		}
-	}
-	if used := aiTempUsage(); used > aiGlobalTempQuota {
-		writeAIFail(w, http.StatusInsufficientStorage, "TEMP_STORAGE_FULL",
-			"预检临时区已经用满（"+humanSize(used)+"）", humanSize(aiGlobalTempQuota),
-			"等旧的预检过期，或者让管理员清理一下")
-		return
-	}
-	// 单站也要有上限：一个站不能把整个临时区吃光，把别的站饿死
-	if used := aiSiteTempUsage(id); used > aiSiteTempQuota {
-		writeAIFail(w, http.StatusInsufficientStorage, "TEMP_STORAGE_FULL",
-			"这个站的预检临时区已经用满（"+humanSize(used)+"）", humanSize(aiSiteTempQuota),
-			"等这个站旧的预检过期，或者让管理员清理一下")
+	if issue := aiBeginCheckTemp(id); issue != nil {
+		writeAIIssue(w, http.StatusInsufficientStorage, *issue)
 		return
 	}
 
@@ -634,19 +644,33 @@ func apiAICheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	baseHash, baseMode, _ := aiTreeHash(site.RootPath)
-	res, err := aiScanPackage(pkgPath, dir, site.RootPath)
+	rec, err := aiRunCheckOnFile(site, set, tokenID, pkgPath, dir, pkgBytes, pkgSHA)
 	if err != nil {
 		writeAIFail(w, http.StatusBadRequest, "PACKAGE_INVALID",
 			"包读不了："+err.Error(), "", "确认是标准 zip，重新打包再传")
 		return
 	}
+	ok = true
 
-	checkID := aiRandID()
+	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiCheckView(rec, set)})
+}
+
+// aiRunCheckOnFile 对着一个已经落盘的 zip 做预检，记录落盘后返回。
+//
+// 抽出来是为了让 HTTP 上传和 MCP 传 base64 走同一套检查：包怎么进来的不一样，
+// 查的规矩、留的证据、给出去的字段必须一模一样，否则两边口径迟早打架。
+// 调用方负责把 pkgPath 所在目录收拾干净（失败时删掉）。
+func aiRunCheckOnFile(site Site, set AIDeploySetting, tokenID int, pkgPath, dir string, pkgBytes int64, pkgSHA string) (AIDeployCheck, error) {
+	baseHash, baseMode, _ := aiTreeHash(site.RootPath)
+	res, err := aiScanPackage(pkgPath, dir, site.RootPath)
+	if err != nil {
+		return AIDeployCheck{}, err
+	}
+
 	nowT := time.Now()
 	rec := AIDeployCheck{
-		ID:             checkID,
-		SiteID:         id,
+		ID:             aiRandID(),
+		SiteID:         site.ID,
 		TokenID:        tokenID,
 		Status:         "failed",
 		PackageSHA256:  pkgSHA,
@@ -677,36 +701,36 @@ func apiAICheck(w http.ResponseWriter, r *http.Request) {
 			_ = os.RemoveAll(old.TempDir)
 		}
 	}
-	ok = true
+	return rec, nil
+}
 
-	writeJSON(w, map[string]any{
-		"code": 0,
-		"msg":  "",
-		"data": map[string]any{
-			"check_id":             checkID,
-			"passed":               rec.Passed,
-			"package_sha256":       rec.PackageSHA256,
-			"rules_version":        rec.RulesVersion,
-			"checker_version":      rec.CheckerVersion,
-			"base_tree_hash":       rec.BaseTreeHash,
-			"base_hash_mode":       rec.BaseHashMode,
-			"file_manifest_sha256": rec.ManifestSHA256,
-			"summary": map[string]any{
-				"files":          rec.Files,
-				"unpacked_bytes": rec.UnpackedBytes,
-				"package_bytes":  rec.PackageBytes,
-				"entrypoint":     rec.Entrypoint,
-			},
-			"violations":           rec.Violations,
-			"violation_total":      rec.ViolationTotal,
-			"violations_truncated": rec.ViolationTotal > len(rec.Violations),
-			"warnings":             rec.Warnings,
-			"changes":              rec.Changes,
-			"expires_at":           rec.ExpiresAt,
-			// 预检通过不等于能发布：只检查模式下永远是 false
-			"deployable": rec.Passed && set.Enabled && set.Mode != aiModeInspect,
+// aiCheckView 预检报告给外面看的样子。HTTP 接口和 MCP 工具共用这一份，
+// 别一边多一个字段、一边少一个，让调用方猜。
+func aiCheckView(rec AIDeployCheck, set AIDeploySetting) map[string]any {
+	return map[string]any{
+		"check_id":             rec.ID,
+		"passed":               rec.Passed,
+		"package_sha256":       rec.PackageSHA256,
+		"rules_version":        rec.RulesVersion,
+		"checker_version":      rec.CheckerVersion,
+		"base_tree_hash":       rec.BaseTreeHash,
+		"base_hash_mode":       rec.BaseHashMode,
+		"file_manifest_sha256": rec.ManifestSHA256,
+		"summary": map[string]any{
+			"files":          rec.Files,
+			"unpacked_bytes": rec.UnpackedBytes,
+			"package_bytes":  rec.PackageBytes,
+			"entrypoint":     rec.Entrypoint,
 		},
-	})
+		"violations":           rec.Violations,
+		"violation_total":      rec.ViolationTotal,
+		"violations_truncated": rec.ViolationTotal > len(rec.Violations),
+		"warnings":             rec.Warnings,
+		"changes":              rec.Changes,
+		"expires_at":           rec.ExpiresAt,
+		// 预检通过不等于能发布：只检查模式下永远是 false
+		"deployable": rec.Passed && set.Enabled && set.Mode != aiModeInspect,
+	}
 }
 
 var (

@@ -149,6 +149,7 @@ v1.1 修订要点（相对初稿）：
 | `required` | 例如根目录 `index.html` |
 | `denied` | 禁止目录、文件、链接和服务器配置 |
 | `endpoints` | 各步的准确地址：`rules`、`checks`、`deployments`（申请发布）、`deployment`（查这一单）、`rollbacks`（能退回哪几版）；`human_only` 一句话说明哪些只能人点 |
+| `mcp_tools` | 走 MCP 时对应的五个工具名，见 4.7 |
 | `current_deployment` | 当前线上部署编号；没有则为空 |
 | `can_publish` | 当前令牌和模式是否允许申请发布 |
 
@@ -315,6 +316,29 @@ waiting_confirm / queued → cancelled（令牌撤销、站点删除、模式改
 6. 临时区达到上限：拒绝新上传并提示，不静默删掉正在用的包。
 
 所有临时目录必须在受控根目录下，不在任何站点 DocRoot 里。
+
+### 4.7 MCP 工具（跟 HTTP 同一套规矩）
+
+面板自带 MCP 端点 `POST /mcp`（Streamable HTTP，JSON-RPC 2.0），认证与对外 API 完全一样：
+请求头 `Authorization: Bearer <令牌>`。Claude Desktop、Cursor 这类工具配一个地址就能直接挂。
+
+跟发布有关的有五个工具，全部复用 4.2 / 4.3 / 4.4 的实现，不是另写一套：
+
+| 工具 | 令牌级别 | 作用 |
+|---|---|---|
+| `ai_site_rules` | 只读即可 | 同 4.1，返回这个站收什么样的包、开关和模式、当前线上指纹 |
+| `ai_check_package` | write | 同 4.2，zip 以 Base64 放进 `package_base64`，返回预检报告 |
+| `ai_publish` | write | 先检查再申请发布；给 `package_base64` + `request_id`，或只给已检查过的 `check_id` |
+| `ai_deploy_status` | 只读即可 | 同 4.4，查一条或最近几条的进度 |
+| `ai_versions` | 只读即可 | 现在跑的是哪一版、能退回哪几版 |
+
+三条边界，MCP 里同样成立：
+
+1. **没有确认、取消、改开关的工具**，也不打算加——这三件事只能人在面板上点。
+2. 单站令牌传了别的站名直接拒；不填就默认绑定的那个站。
+3. MCP 传包走的是同一个检查器、同一份配额，`PACKAGE_TOO_LARGE`、`TEMP_STORAGE_FULL` 等错误号与 HTTP 完全一致。
+
+Base64 会让体积涨三分之一左右，MCP 传包建议控制在 8MB 以内；再大改走 HTTP 上传，别拿上下文窗口硬扛。
 
 ---
 
