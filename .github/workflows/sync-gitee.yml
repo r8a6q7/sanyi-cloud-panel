@@ -33,7 +33,9 @@ jobs:
           # 不加 force，git 会判「would clobber existing tag」直接退出，整个同步任务红叉，
           # 看着像发版失败，其实代码早推过去了。远端为准，本地这个让路。
           git fetch origin "+refs/heads/*:refs/remotes/origin/*" --tags --prune --force
-          git push gitee refs/remotes/origin/main:refs/heads/main
+          # main 也要 --force：Gitee 那边偶尔有人网页上改过、或者上次是用接口一个一个文件补的，
+          # 历史对不上就成了非快进。这边永远以 GitHub 为准，覆盖过去。
+          git push gitee refs/remotes/origin/main:refs/heads/main --force
           # tag 要是已经手动推过一遍了，这里就是 up-to-date；内容真不一样才覆盖。
           git push gitee --tags || git push gitee --tags --force
 
