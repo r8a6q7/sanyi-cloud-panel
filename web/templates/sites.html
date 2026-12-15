@@ -328,8 +328,8 @@ async function aiDeployPanel(id, name) {
 
     if (!set.static_eligible) {
       html += `<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14">
-        <b>这个站现在不能接 AI 发布。</b>原因：${Sanyi.esc(set.static_reason || "不是纯静态站")}<br>
-        AI 发布只接纯静态站（HTML/CSS/JS/图片），PHP、WordPress、动态程序一概不碰——整站替换会把数据库连接、上传目录全换没了。
+        <b>这个站现在不能接 AI 发布。</b>原因：${Sanyi.esc(set.static_reason || "这个站不是纯网页站")}<br>
+        AI 发布只接纯网页站——就是只有网页、图片、样式文件的那种（HTML/CSS/JS/图片），不跑程序。PHP、WordPress 这种带后台的一概不碰：整站换下去会把连数据库的配置、用户上传的文件全换没了，站就废了。
       </div>`;
     }
 

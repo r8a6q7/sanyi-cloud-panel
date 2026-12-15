@@ -337,7 +337,7 @@ func aiDeploySite(id int) (Site, string, string) {
 		return site, "SITE_NOT_STATIC", "这个站开了 PHP（要跑后台程序），AI 发布第一版只收不用后台的纯网页"
 	}
 	if site.DocRoot != "" && filepath.Clean(site.DocRoot) != filepath.Clean(site.RootPath) {
-		return site, "SITE_NOT_STATIC", "这个站的根目录在子目录里（框架站），第一版不支持"
+		return site, "SITE_NOT_STATIC", "这站的首页文件藏在下一层文件夹里（ThinkPHP 这类框架都这么放），第一版接不了"
 	}
 	if strings.TrimSpace(site.RootPath) == "" || !underWebRoot(site.RootPath) {
 		return site, "SITE_CHANGED", "站点目录不在面板网站根目录内，拒绝操作"

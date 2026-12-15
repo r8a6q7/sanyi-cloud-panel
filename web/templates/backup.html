@@ -311,7 +311,7 @@ async function openBackupDialog() {
 
   const dbRows = opt.databases.map((d) => `<label class="bkp-row"><input type="checkbox" data-grp="dbs" value="${escA(d.name)}"/>
       <span><b>${esc(d.name)}</b><span class="bkp-sub">${d.site_name ? "绑在 " + esc(d.site_name) : "没绑网站"}</span></span></label>`
-  ).join("") || `<div class="bkp-empty">还没有纳管的库</div>`;
+  ).join("") || `<div class="bkp-empty">还没有接管的数据库</div>`;
 
   const cronRows = opt.crons.map((j) => `<label class="bkp-row"><input type="checkbox" data-grp="crons" value="${escA(String(j.id))}"/>
       <span><b>${esc(j.name)}</b><span class="bkp-sub">${esc(j.timing)}</span></span></label>`

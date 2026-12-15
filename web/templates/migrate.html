@@ -213,7 +213,7 @@ function showPkg(p) {
       ${esc(p.note || "")}
     </div>
     ${canDo ? `<div style="margin-top:12px">
-      <p class="sub">${p.name ? "确认一下名字对不对，不对就改：" : "<b style="color:#e67e22">名字没认出来，自己填一个：</b>"}</p>
+      <p class="sub">${p.name ? "确认一下名字对不对，不对就改：" : '<b style="color:#e67e22">名字没认出来，自己填一个：</b>'}</p>
       <input class="input" id="pkg-name" value="${Sanyi.escAttr(p.name || "")}" placeholder="${p.kind === "db" ? "库名，小写字母开头" : "网站名，一般就是域名"}" style="max-width:320px">
       <div style="margin-top:12px"><button class="btn btn-primary" id="import-btn" onclick="doImport('${Sanyi.escAttr(p.token)}','${Sanyi.escAttr(p.kind)}')">开始导入</button></div>
     </div>` : `<p class="sub" style="margin-top:12px">${p.kind === "mixed" ? "这个包里网站和数据库都有。数据库请单独导出成 .sql 再传一次" : "这个包没法直接导，看上面的说明"}</p>`}`;

@@ -309,7 +309,7 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 		level = apiLevelRead // 默认发出去的一定是最小权限
 	}
 	if level != apiLevelRead && level != apiLevelWrite && level != apiLevelDeploy {
-		failJSON(w, "级别只有三种：只读（read）、可写一点点（write）、只能部署静态站（deploy）", 1)
+		failJSON(w, "级别只有三种：只读（read）、能改一点点（write）、只给一个站发网页（deploy）", 1)
 		return
 	}
 	// 可选：绑定到某个站点，绑完就只能看/操作这一个站。
