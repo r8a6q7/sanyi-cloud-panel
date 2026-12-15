@@ -297,6 +297,10 @@ func nginxConfDir() string {
 
 func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
+	// 正在发布时删站：站点目录正被换名，删下去等于把新旧两版都拆了
+	if aiRejectIfBusy(w, id) {
+		return
+	}
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			site := db.Sites[i]
@@ -429,6 +433,10 @@ func wpJobSet(id int, f func(*wpJob)) {
 // 用户却看到"失败"，连后台密码都拿不到（密码只在那次响应里给一次）。
 func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
+	// WP 部署会往站点目录里灌几千个文件，跟 AI 整站替换撞上就是一团乱
+	if aiRejectIfBusy(w, id) {
+		return
+	}
 	var name, domain string
 	installed := false
 	found := false
@@ -617,6 +625,10 @@ func apiWordPressStatus(w http.ResponseWriter, r *http.Request) {
 
 func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
+	// 改域名/目录会重写 nginx 配置，跟发布同时进行会指到半天吊的目录
+	if aiRejectIfBusy(w, id) {
+		return
+	}
 	m := jsonBody(r)
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {

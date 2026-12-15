@@ -287,6 +287,11 @@ func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// 还原整个站点目录会跟正在进行的发布撞车：先把目录盖回去，
+	// 部署那边再换名，两下就成一堆没人认的文件夹。
+	if orig != "" && aiRejectIfPathBusy(w, orig) {
+		return
+	}
 	if err := restoreTrash(id); err != nil {
 		failJSON(w, err.Error(), 1)
 		return

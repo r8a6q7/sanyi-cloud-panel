@@ -131,19 +131,21 @@ type OperationLog struct {
 
 // ---------- 存储 ----------
 type Store struct {
-	mu       sync.Mutex
-	Users    []User            `json:"users"`
-	Sites    []Site            `json:"sites"`
-	Dbs      []Database        `json:"databases"`
-	Crons    []CronJob         `json:"cron_jobs"`
-	Rules    []FirewallRule    `json:"firewall_rules"`
-	Certs    []SSLCert         `json:"ssl_certs"`
-	Logins   []LoginLog        `json:"login_logs"`
-	Ops      []OperationLog    `json:"operation_logs"`
-	Trash    []TrashItem       `json:"trash_items"`
-	Backups  []BackupItem      `json:"backup_items"`
-	Diags    []DiagItem        `json:"diagnostic_items"`
-	Tokens   []APIToken        `json:"api_tokens,omitempty"`
+	mu      sync.Mutex
+	Users   []User         `json:"users"`
+	Sites   []Site         `json:"sites"`
+	Dbs     []Database     `json:"databases"`
+	Crons   []CronJob      `json:"cron_jobs"`
+	Rules   []FirewallRule `json:"firewall_rules"`
+	Certs   []SSLCert      `json:"ssl_certs"`
+	Logins  []LoginLog     `json:"login_logs"`
+	Ops     []OperationLog `json:"operation_logs"`
+	Trash   []TrashItem    `json:"trash_items"`
+	Backups []BackupItem   `json:"backup_items"`
+	Diags   []DiagItem     `json:"diagnostic_items"`
+	Tokens  []APIToken     `json:"api_tokens,omitempty"`
+	// AIDeploy 是每个站的 AI 部署开关和模式。默认没有记录 = 关闭 + 只检查。
+	AIDeploy []AIDeploySetting `json:"ai_deploy,omitempty"`
 	Settings map[string]string `json:"settings"`
 	Seq      map[string]int    `json:"seq"`
 }

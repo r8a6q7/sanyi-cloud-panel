@@ -227,6 +227,9 @@ func apiFilesWrite(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "无权访问", 1)
 		return
 	}
+	if aiRejectIfPathBusy(w, p) {
+		return
+	}
 	if err := siteWriteFileAtomic(p, []byte(content), 0o644); err != nil {
 		failJSON(w, "保存失败", 1)
 		return
@@ -240,6 +243,9 @@ func apiFilesMkdir(w http.ResponseWriter, r *http.Request) {
 	base, err := safePath(strVal(m, "path"))
 	if err != nil {
 		failJSON(w, "无权访问", 1)
+		return
+	}
+	if aiRejectIfPathBusy(w, base) {
 		return
 	}
 	name := strVal(m, "name")
@@ -264,6 +270,9 @@ func apiFilesMkfile(w http.ResponseWriter, r *http.Request) {
 	base, err := safePath(strVal(m, "path"))
 	if err != nil {
 		failJSON(w, "无权访问", 1)
+		return
+	}
+	if aiRejectIfPathBusy(w, base) {
 		return
 	}
 	name := strVal(m, "name")
@@ -296,6 +305,9 @@ func apiFilesDelete(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "不能删除整个站点根目录，请进入具体目录再删", 1)
 		return
 	}
+	if aiRejectIfPathBusy(w, p) {
+		return
+	}
 	if _, err := moveToTrash(p); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -319,6 +331,9 @@ func apiFilesRename(w http.ResponseWriter, r *http.Request) {
 	dest := filepath.Join(filepath.Dir(p), name)
 	if !withinBase(dest) {
 		failJSON(w, "无权访问", 1)
+		return
+	}
+	if aiRejectIfPathBusy(w, p) {
 		return
 	}
 	if dest == p {
@@ -397,6 +412,9 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 	// 最终目标再确认一次没越界（防软链/边界写法）
 	if !withinBase(dst) {
 		failJSON(w, "无权访问", 1)
+		return
+	}
+	if aiRejectIfPathBusy(w, dst) {
 		return
 	}
 	// 目录不存在时，底层会报一个含糊的错，页面只会说"多半是磁盘满了"——纯误导。

@@ -22,7 +22,7 @@ var (
 
 	// 面板信息
 	PanelName        = "三亿控云"
-	PanelVersion     = "1.9.2"
+	PanelVersion     = "1.10.0"
 	DefaultAdminUser = "admin"
 
 	// 服务
@@ -37,6 +37,9 @@ var (
 	LoginLockSeconds = 300
 
 	// 外部服务
+	// 网站文件默认都放在这儿。老宝塔的机器习惯也是这个路径。
+	// 有些人的 nginx 本来就在 /var/www 或 /home/wwwroot，可以用
+	// SANYI_WEB_ROOT 指过去；不设就是 /www/wwwroot，跟以前一样。
 	NginxWebRoot = "/www/wwwroot"
 
 	// 数据

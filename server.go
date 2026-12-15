@@ -309,12 +309,19 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 				// 写操作的边界：必须 write 级，且必须落在白名单里。
 				// 白名单之外的一律拒绝——API 不给高危操作开口子。
+				//
+				// 部署令牌单独一条路：只认 AI 部署那几个接口，读也只认规则和状态。
+				// 它永远拿不到备份、证书、文件管理这些权限。
+				if apiTok.Level == apiLevelDeploy && !aiDeployPathAllowed(r.Method, r.URL.Path) {
+					errJSON(w, http.StatusForbidden, codeForbidden, "这串令牌只能用来给网站换网页，别的接口一律不开放")
+					return
+				}
 				if !isReadMethod(r.Method) {
-					if apiTok.Level != apiLevelWrite {
+					if apiTok.Level != apiLevelWrite && apiTok.Level != apiLevelDeploy {
 						errJSON(w, http.StatusForbidden, codeForbidden, "这个令牌是只读的，只能查，不能改")
 						return
 					}
-					if !apiTokenWriteAllowed(r.Method, r.URL.Path) {
+					if apiTok.Level == apiLevelWrite && !apiTokenWriteAllowed(r.Method, r.URL.Path) {
 						errJSON(w, http.StatusForbidden, codeForbidden, "这个接口不让 API 动：它属于高危操作，必须人到面板上亲手点")
 						return
 					}
@@ -439,6 +446,27 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// AI 预检：要收 20MB 的包、解 100MB，全程只在隔离区里动，不碰台账。
+		// 预检记录单独落 ai-deploy/checks.json（见 aideploy.go），不走全局写锁；
+		// 否则 AI 传一次包，整个面板陪着转圈。
+		if r.Method == http.MethodPost && aiDeployCheckPath.MatchString(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 读规则要顺手算一遍线上文件树指纹，大站可能几百毫秒到几秒。
+		// 台账只在一小段里读，指纹在锁外算，不占着全局锁。
+		//
+		// AI 部署整段（/api/sites/{id}/ai/...）都豁免全局锁，理由有三个，
+		// 少一个都不行：
+		//   1) 确认发布要当场换目录、连本机 nginx 验证，十几秒起步，
+		//      占着全局写锁等于把整个面板冻住；
+		//   2) 这些 handler 内部自己会拿读写锁（读台账、写设置），
+		//      外层再套一把写锁就是同一把锁重入，直接死锁；
+		//   3) 部署记录单独落 ai-deploy/*.json，不碰 store.json。
+		if aiDeployAnyPath.MatchString(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 登出虽然挂在 GET 上，但它要作废服务端会话令牌（写台账），
 		// 所以必须走写锁。当成只读请求处理会让它在读锁改 Users，跟别的请求抢内存。
 		if r.URL.Path == "/logout" {
@@ -545,6 +573,26 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
 	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))
+
+	// API - AI 整站部署（第一段：读规则 + 上传预检）
+	// 不走 adminOnly：部署令牌被包装成管理员会话，真正的边界在 apiAuth 的
+	// 部署令牌分支和 handler 里的站点归属核对。
+	mux.HandleFunc("GET /api/sites/{id}/ai/rules", apiAuth(apiAIRules))
+	mux.HandleFunc("POST /api/sites/{id}/ai/checks", apiAuth(apiAICheck))
+	// 第二段：申请发布、查进度、确认、取消、回滚、版本列表、站点开关。
+	// 确认和回滚只能管理员本人点，handler 里用 currentAPIToken(r)==nil 判定——
+	// 部署令牌会被包装成管理员会话，光靠 adminOnly 拦不住。
+	mux.HandleFunc("POST /api/sites/{id}/ai/deployments", apiAuth(apiAIDeployCreate))
+	mux.HandleFunc("GET /api/sites/{id}/ai/deployments", apiAuth(apiAIDeployList))
+	mux.HandleFunc("GET /api/sites/{id}/ai/deployments/{deployment_id}", apiAuth(apiAIDeployGet))
+	mux.HandleFunc("POST /api/sites/{id}/ai/deployments/{deployment_id}/confirm", apiAuth(apiAIDeployConfirm))
+	mux.HandleFunc("POST /api/sites/{id}/ai/deployments/{deployment_id}/cancel", apiAuth(apiAIDeployCancel))
+	mux.HandleFunc("POST /api/sites/{id}/ai/deployments/{deployment_id}/rollback", apiAuth(apiAIDeployRollback))
+	// 回滚是按“备份版本”来的，跟具体哪条部署单没关系，所以另给一条干净的路。
+	mux.HandleFunc("POST /api/sites/{id}/ai/rollback", apiAuth(apiAIDeployRollback))
+	mux.HandleFunc("GET /api/sites/{id}/ai/rollbacks", apiAuth(apiAIRollbackVersions))
+	mux.HandleFunc("GET /api/sites/{id}/ai/settings", apiAuth(adminOnly(apiAISettingsGet)))
+	mux.HandleFunc("POST /api/sites/{id}/ai/settings", apiAuth(adminOnly(apiAISettingsSet)))
 
 	// API - 数据库
 	mux.HandleFunc("GET /api/databases", apiAuth(adminOnly(apiDatabasesList)))

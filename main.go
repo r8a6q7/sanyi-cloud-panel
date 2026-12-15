@@ -57,6 +57,12 @@ func main() {
 	// 清掉回收站里过期的东西
 	purgeExpiredTrash()
 
+	// 上次 AI 部署要是赶上重启、断电，目录可能停在“旧的挪走了、新的没就位”
+	// 这种半天吊状态。趁还没接请求，先按恢复记录收尾。
+	aiRecoverInterrupted()
+	// 等人确认的发布单放太久就作废，别让一个陈年按钮还能点。
+	aiExpireWaitingDeployments()
+
 	// 忘了密码的救命开关：只能在服务器上以 root 执行，
 	// 重置成出厂密码并把“默认密码”提醒重新打开。
 	if *resetPw {

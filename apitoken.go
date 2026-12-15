@@ -25,6 +25,9 @@ const (
 	apiTokenPrefix = "sanyi_"
 	apiLevelRead   = "read"
 	apiLevelWrite  = "write"
+	// apiLevelDeploy 是「只能往一个站上传静态包」的专用令牌。
+	// 它不等于 write：备份、证书、文件管理、诊断包一个都不给。
+	apiLevelDeploy = "deploy"
 	apiRatePerMin  = 120 // 每个令牌每分钟上限，防 AI 死循环把机器拖垮
 )
 
@@ -205,6 +208,10 @@ func apiSiteScopedPathAllowed(method, path string) bool {
 	if apiCertRenewRe.MatchString(path) {
 		return method == http.MethodPost
 	}
+	// AI 部署：只放行专用的几条路径，handler 内部还要核对站点归属
+	if aiDeployPathAllowed(method, path) {
+		return true
+	}
 	return false
 }
 
@@ -301,8 +308,8 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	if level == "" {
 		level = apiLevelRead // 默认发出去的一定是最小权限
 	}
-	if level != apiLevelRead && level != apiLevelWrite {
-		failJSON(w, "级别只有两种：只读（read）、可写一点点（write）", 1)
+	if level != apiLevelRead && level != apiLevelWrite && level != apiLevelDeploy {
+		failJSON(w, "级别只有三种：只读（read）、可写一点点（write）、只能部署静态站（deploy）", 1)
 		return
 	}
 	// 可选：绑定到某个站点，绑完就只能看/操作这一个站。
@@ -325,6 +332,12 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 部署令牌必须绑定站点：不绑就成了"能往任意站推文件"的万能钥匙。
+	// 全局部署令牌这个口子不开，宁可不发。
+	if level == apiLevelDeploy && siteID == 0 {
+		failJSON(w, "部署令牌必须绑定一个站点：先选站点，再造令牌", 1)
+		return
+	}
 	exp := strings.TrimSpace(strVal(m, "expires_at"))
 	if exp != "" {
 		if len(exp) != 10 {
@@ -345,7 +358,12 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	})
 	db.mu.Unlock()
 	db.save()
-	db.logOp(sessionOf(r).Username, "创建API令牌", name+"（"+level+"）")
+	// 日志里别直接甩 "deploy"、"write" 这种代号，小白看不懂。
+	levelZh := map[string]string{"read": "只读", "write": "可写", "deploy": "AI 发布"}[level]
+	if levelZh == "" {
+		levelZh = level
+	}
+	db.logOp(sessionOf(r).Username, "创建对外令牌", name+"（"+levelZh+"）")
 	okJSON(w, map[string]any{"id": id, "token": plain, "prefix": prefix, "level": level, "site_id": siteID},
 		"令牌已生成。这串只显示这一次，现在就复制走")
 }

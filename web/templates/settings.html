@@ -195,6 +195,7 @@
         <div class="hint-box">
           想让别的 AI、脚本、监控来查你的站和数据，给它们一串令牌就行，<b>不用把登录密码告诉它们</b>。<br><br>
           <b>令牌能做</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
+          <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
           <b>令牌做不了</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句"已完成"。
         </div>
         <div class="table-wrap">
@@ -591,7 +592,7 @@ async function saveGuard() {
 }
 
 // ---------- 对外 API 令牌 ----------
-const TOKEN_LEVEL_ZH = { read: "只读", write: "可写（一点点）" };
+const TOKEN_LEVEL_ZH = { read: "只读", write: "可写（一点点）", deploy: "AI 发布（只给一个站换网页）" };
 
 async function loadTokens() {
   const box = document.getElementById("token-rows");
@@ -648,12 +649,14 @@ async function newToken() {
         options: [
           { value: "read", label: "只读 —— 只能查（推荐先发这个）" },
           { value: "write", label: "可写 —— 查 + 建备份 + 证书那四件小事" },
+          { value: "deploy", label: "AI 发布 —— 只给指定的一个站换网页，别的啥也干不了" },
         ],
+        hint: "选了「AI 发布」，下面必须选一个站点。这串令牌只能问规矩、传包先查、申请发布；备份、证书、文件管理、删站一点边都沾不上",
       },
       {
         name: "site_id", label: "绑定站点（可不选）", type: "select", value: "",
         options: siteOptions,
-        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是全局令牌",
+        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是管所有站。AI 发布这串必须选一个站",
       },
       { name: "expires_at", label: "过期日期（可不填）", placeholder: "2026-12-31", hint: "只填日期，那天过完就失效；不填就是永不过期" },
     ],
@@ -669,7 +672,11 @@ async function newToken() {
         return false;
       }
       try {
-        const payload = { name, level: data.level, expires_at: exp };
+          const payload = { name, level: data.level, expires_at: exp };
+        if (data.level === "deploy" && !data.site_id) {
+          Sanyi.toast("AI 发布的令牌得指定一个站；不指定就成了能往哪个站都推的万能钥匙，这个口子不能开", "error");
+          return false;
+        }
         if (data.site_id) payload.site_id = data.site_id;
         const d = await Sanyi.api("/api/tokens", "POST", payload);
         mask.remove();

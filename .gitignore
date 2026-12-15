@@ -23,3 +23,6 @@ sanyi-panel-linux-arm64
 
 # go build ./... 产生的同名二进制
 sanyi-cloud-panel
+
+# 本机联调用的临时二进制
+sanyi-live

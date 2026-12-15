@@ -52,6 +52,7 @@
               {{else}}
               <button class="btn btn-sm btn-primary" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}">装 WordPress</button>
               {{end}}
+              <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
               <button class="btn btn-sm" onclick="editSite({{.ID}})">修改</button>
               {{end}}
               <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
@@ -254,6 +255,257 @@ async function showWP(id) {
       message: `后台地址：<b>/wp-admin</b><br>账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>改了密码的话这里不会有变化，以你改的为准。`,
     });
   } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+
+// ---------- AI 发布 ----------
+// 这一块是给 AI 用的：AI 把整站打包传上来，面板先查一遍，再由人点头才换上去。
+// 页面上要能看清三件事：现在开没开、有没有单等着我点、想退回去能退到哪一版。
+const AI_MODE_ZH = {
+  inspect_only: "只检查（默认，最保险）",
+  confirm: "确认后发布（推荐）",
+  auto: "自动发布（得先开网站加密锁）",
+};
+const AI_ST_ZH = {
+  waiting_confirm: "等你确认",
+  queued: "排队中",
+  backing_up: "准备文件",
+  switching: "正在替换",
+  verifying: "正在打开试试",
+  succeeded: "发布成功",
+  failed: "发布失败",
+  rejected: "被拒绝",
+  expired: "已过期",
+  cancelled: "已取消",
+};
+const AI_ST_COLOR = {
+  waiting_confirm: "#b45309", queued: "#2563eb", backing_up: "#2563eb",
+  switching: "#2563eb", verifying: "#2563eb",
+  succeeded: "#16a34a", failed: "#b91c1c", rejected: "#b91c1c",
+  expired: "#6b7280", cancelled: "#6b7280",
+};
+let AI_TIMER = null;
+
+function aiBadge(st) {
+  const zh = AI_ST_ZH[st] || st;
+  const c = AI_ST_COLOR[st] || "#6b7280";
+  return `<span style="color:${c};font-weight:600">${Sanyi.esc(zh)}</span>`;
+}
+
+async function aiDeployPanel(id, name) {
+  if (AI_TIMER) { clearInterval(AI_TIMER); AI_TIMER = null; }
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>AI 发布 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" id="ai-body" style="overflow:auto"><p style="color:var(--text-2)">正在读状态…</p></div>
+      <div class="modal-foot"><button class="btn" data-close>关闭</button></div>
+    </div>`
+  );
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => { if (AI_TIMER) clearInterval(AI_TIMER); mask.remove(); }; });
+  mask.onclick = (e) => { if (e.target === mask) { if (AI_TIMER) clearInterval(AI_TIMER); mask.remove(); } };
+
+  const body = mask.querySelector("#ai-body");
+  async function refresh() {
+    let set, deps, backs;
+    try {
+      [set, deps, backs] = await Promise.all([
+        Sanyi.api(`/api/sites/${id}/ai/settings`),
+        Sanyi.api(`/api/sites/${id}/ai/deployments`).then((d) => (d && d.items) || []).catch(() => []),
+        Sanyi.api(`/api/sites/${id}/ai/rollbacks`).catch(() => ({ items: [] })),
+      ]);
+    } catch (e) {
+      body.innerHTML = `<p style="color:#b91c1c">读不到状态：${Sanyi.esc(e.message)}</p>`;
+      return;
+    }
+    render(set, deps, backs || { items: [] });
+  }
+
+  function render(set, deps, backs) {
+    const pending = deps.find((d) => d.status === "waiting_confirm");
+    const running = deps.find((d) => ["queued", "backing_up", "switching", "verifying"].includes(d.status));
+
+    let html = "";
+
+    if (!set.static_eligible) {
+      html += `<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14">
+        <b>这个站现在不能接 AI 发布。</b>原因：${Sanyi.esc(set.static_reason || "不是纯静态站")}<br>
+        AI 发布只接纯静态站（HTML/CSS/JS/图片），PHP、WordPress、动态程序一概不碰——整站替换会把数据库连接、上传目录全换没了。
+      </div>`;
+    }
+
+    // 1) 开关和模式
+    html += `<div class="card" style="padding:14px 16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <b>允许 AI 给这个站发布</b>
+          <div style="font-size:12px;color:var(--text-2);margin-top:2px">关着的时候，AI 只能把文件传上来给它查毛病，换不了线上的东西</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;${set.enabled ? "color:#047857;background:#10b9811a;border:1px solid #10b98144" : "color:var(--text-2);background:var(--panel-2);border:1px solid var(--border)"}">${set.enabled ? "现在是开着的" : "现在是关着的"}</span>
+          <button class="btn btn-sm ${set.enabled ? "" : "btn-primary"}" id="ai-toggle">${set.enabled ? "关掉它" : "打开它"}</button>
+        </div>
+      </div>
+      ${set.enabled ? "" : `<div style="margin-top:12px;font-size:12px;color:#b45309;background:#f59e0b0d;border:1px solid #f59e0b44;border-radius:8px;padding:7px 10px">现在是关着的，下面选什么都没用——AI 只能传包检查，发布申请会被直接拒掉。</div>`}
+      <div style="margin-top:12px;font-size:13px;color:var(--text-2)">发布方式</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+        ${["inspect_only", "confirm", "auto"].map((m) => `<button class="btn btn-sm ${set.mode === m ? "btn-primary" : ""}" data-mode="${m}">${AI_MODE_ZH[m]}</button>`).join("")}
+      </div>
+      <div style="font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.7">
+        只检查：AI 传啥都能给它挑毛病，但线上一个文件都动不了，最保险。<br>
+        确认后发布：AI 先把活儿干好、把东西传上来，你在这儿点头才换。<br>
+        自动发布：AI 传上来直接就换，换坏了自动退回上一版。没开「网站加密锁」不给选——文件在道上走是明着的，半道容易叫人换了。
+      </div>
+    </div>`;
+
+    // 2) 等着确认的单
+    if (pending) {
+      const c = pending.changes || {};
+      html += `<div class="card" style="padding:14px 16px;margin-top:12px;border-color:#f59e0b66;background:#f59e0b0d">
+        <b style="color:#b45309">有一份网站文件在等你点头</b>
+        <div style="font-size:13px;color:var(--text-2);margin-top:6px;line-height:1.8">
+          文件 ${pending.files} 个，共 ${Sanyi.fmtSize(pending.bytes || 0)}<br>
+          相对现在线上：新增 ${c.added || 0}、改 ${c.modified || 0}、删 ${c.deleted || 0}<br>
+          提交时间：${Sanyi.esc(pending.created_at)}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn btn-primary" id="ai-confirm">确认发布</button>
+          <button class="btn" id="ai-cancel">不要了</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-2);margin-top:8px">点确认才会动文件。替换前会把上一版整个留一份，出问题能退回去。</div>
+      </div>`;
+    }
+
+    if (running) {
+      html += `<div class="hint-box" style="margin-top:12px">
+        <b>正在发布：</b>${aiBadge(running.status)} ${Sanyi.esc(running.stage || "")}，这个页面会自动刷新。
+      </div>`;
+    }
+
+    // 3) 最近几次
+    html += `<div style="margin-top:16px"><b>最近发布</b>`;
+    if (!deps.length) {
+      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有 AI 发布过。先把令牌给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
+    } else {
+      html += `<div style="margin-top:8px;font-size:13px">` + deps.slice(0, 8).map((d) => `
+        <div style="padding:8px 0;border-bottom:1px solid var(--border-soft)">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span>${aiBadge(d.status)} ${d.rolled_back ? '<span style="color:var(--text-2)">（已退回）</span>' : ""}</span>
+            <span style="color:var(--text-2)">${Sanyi.esc(d.created_at)}</span>
+          </div>
+          <div style="color:var(--text-2);margin-top:3px;font-size:12px;line-height:1.7">
+            ${d.kind === "rollback" ? "人工换回旧版" : "AI 发布"} · 文件 ${d.files || 0} 个
+            ${d.error ? ` <span style="opacity:.55;font-size:11px">(${Sanyi.esc(d.error)})</span>` : ""}
+            ${d.message ? `<br>${Sanyi.esc(d.message)}` : ""}
+          </div>
+        </div>`).join("") + `</div>`;
+    }
+    html += `</div>`;
+
+    // 4) 回滚版本
+    html += `<div style="margin-top:16px"><b>想退回去</b>`;
+    if (!backs.items || !backs.items.length) {
+      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有可退的版本。每次发布成功都会自动留一份上一版，只留最近 3 份。</div>`;
+    } else {
+      html += `<div style="margin-top:8px;font-size:13px">` + backs.items.map((b, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-soft)">
+          <div>
+            <b>${i === 0 ? "上一版" : "更早一版"}</b>
+            <div style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.created_at)} · 文件 ${b.files || 0} 个</div>
+          </div>
+          <button class="btn btn-sm" data-back="${Sanyi.escAttr(b.backup_id)}">换回这一版</button>
+        </div>`).join("") + `</div>`;
+      html += `<div style="font-size:12px;color:var(--text-2);margin-top:8px">换回去也会把现在的版本留一份，点错了还能再点回来。</div>`;
+    }
+    html += `</div>`;
+
+    html += `<div style="font-size:12px;color:var(--text-2);margin-top:16px;line-height:1.8">
+      <b>怎么让 AI 用上这个：</b>去 <a href="/settings#api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 对外 API</a> 领一串令牌（就当是一把只开这把锁的钥匙），级别挑「AI 发布」，再绑上这个站。<br>
+      这串钥匙只能打听规矩、把文件传上来先查、申请发布；删站、改配置、发备份、动证书，它一样都干不了。
+    </div>`;
+
+    body.innerHTML = html;
+
+    // 4) 绑事件
+    const toggle = body.querySelector("#ai-toggle");
+    if (toggle) toggle.onclick = () => saveAI({ enabled: !set.enabled, mode: set.enabled ? "inspect_only" : (set.mode === "inspect_only" ? "confirm" : set.mode) });
+    body.querySelectorAll("[data-mode]").forEach((b) => {
+      b.onclick = () => saveAI({ enabled: true, mode: b.dataset.mode });
+    });
+    const conf = body.querySelector("#ai-confirm");
+    if (conf) conf.onclick = () => confirmAI(pending);
+    const canc = body.querySelector("#ai-cancel");
+    if (canc) canc.onclick = () => cancelAI(pending);
+    body.querySelectorAll("[data-back]").forEach((b) => {
+      b.onclick = () => rollbackAI(b.dataset.back, backs.current_deployment_id || "");
+    });
+
+    // 有活干就自动刷新，别让人手点
+    if (running || pending) {
+      if (!AI_TIMER) {
+        let ticks = 0;
+        AI_TIMER = setInterval(async () => {
+          ticks++;
+          if (ticks > 150 || !document.body.contains(mask)) { clearInterval(AI_TIMER); AI_TIMER = null; return; }
+          await refresh();
+        }, 2000);
+      }
+    } else if (AI_TIMER) {
+      clearInterval(AI_TIMER); AI_TIMER = null;
+    }
+  }
+
+  async function saveAI(payload) {
+    try {
+      await Sanyi.api(`/api/sites/${id}/ai/settings`, "POST", payload);
+      Sanyi.toast("设置已保存");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function confirmAI(dep) {
+    const c = dep.changes || {};
+    const ok = await Sanyi.confirmDialog({
+      title: "确认把这版换上去？",
+      message: `会把这个站现在的整个目录换成这份包：改 ${c.modified || 0} 个、新增 ${c.added || 0} 个、删掉 ${c.deleted || 0} 个。<br><br>
+        换完面板会自己连本机验一遍，打得开才算成功；打不开会自动退回上一版。<br>
+        上一版会留一份，随时能退回来。`,
+      okText: "换上去",
+    });
+    if (!ok) return;
+    Sanyi.toast("开始发布，最多十几秒");
+    try {
+      const d = await Sanyi.api(`/api/sites/${id}/ai/deployments/${dep.deployment_id}/confirm`, "POST");
+      if (d.status === "succeeded") Sanyi.toast("发布成功，本站已验证能打开");
+      else Sanyi.toast((d.message || "没发成功") + (d.error ? "（" + d.error + "）" : ""), "error");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function cancelAI(dep) {
+    try {
+      await Sanyi.api(`/api/sites/${id}/ai/deployments/${dep.deployment_id}/cancel`, "POST");
+      Sanyi.toast("已取消，这份包还能接着用");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function rollbackAI(backupId, current) {
+    const ok = await Sanyi.confirmDialog({
+      title: "换回这一版？",
+      message: `会把网站整个换回这一版的内容。<br><br>现在这一版也会留一份，点错了还能再换回来。`,
+      okText: "换回去",
+    });
+    if (!ok) return;
+    try {
+      const d = await Sanyi.api(`/api/sites/${id}/ai/rollback`, "POST",
+        { backup_id: backupId, expected_current_deployment_id: current });
+      if (d.status === "succeeded") Sanyi.toast("已经换回去了");
+      else Sanyi.toast((d.message || "没换成") + (d.error ? "（" + d.error + "）" : ""), "error");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  await refresh();
 }
 
 async function delSite(id, name) {
