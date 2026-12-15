@@ -325,6 +325,12 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			// AI 发布留下的旧版备份（.sanyi-rb-*）也要跟着收走：站点都没了，
+			// 这些目录既没入口可见，也没入口可删，留着就是白占磁盘。
+			aiBackups := aiPurgeSiteArtifacts(site)
+			if aiBackups > 0 {
+				db.logOp(sessionOf(r).Username, "清理AI发布旧版备份", "随站点删除清掉 "+itoa(aiBackups)+" 份")
+			}
 			db.Sites = append(db.Sites[:i], db.Sites[i+1:]...)
 			// 绑定到这个站的令牌一并吊销：站点都没了，令牌留着只会是一串用不了的死令牌
 			revoked := revokeTokensForSite(id)
@@ -340,7 +346,11 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 				okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")
 				return
 			}
-			okJSON(w, nil, "站点已删除，文件在回收站里")
+			msg := "站点已删除，文件在回收站里"
+			if aiBackups > 0 {
+				msg += "（AI 发布留的 " + itoa(aiBackups) + " 份旧版备份也一并清了）"
+			}
+			okJSON(w, nil, msg)
 			return
 		}
 	}

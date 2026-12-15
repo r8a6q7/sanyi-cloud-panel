@@ -109,6 +109,23 @@ func TestAIDeploySucceedsAndKeepsBackup(t *testing.T) {
 	if !out.Verified {
 		t.Fatal("成功后应标记已验证")
 	}
+	// 换上去的目录必须是谁都进得去的 0755：文件从 0700 的解包区复制来，
+	// 一路带着 0700，真机上 nginx 是另一个用户，进不去就是线上 404。
+	if fi, err := os.Stat(site.RootPath); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("站点根目录权限应归一成 0755，实际 %o", fi.Mode().Perm())
+	}
+	if fi, err := os.Stat(filepath.Join(site.RootPath, "index.html")); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm()&0o044 == 0 {
+		t.Fatalf("首页别人读不了（%o），nginx 会 403/404", fi.Mode().Perm())
+	}
+	if fi, err := os.Stat(filepath.Join(site.RootPath, "a")); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("子目录权限应归一成 0755，实际 %o", fi.Mode().Perm())
+	}
 
 	// 旧版要留一份，而且内容还是老首页
 	backs := aiRollbacks.list(site.ID)
@@ -628,5 +645,116 @@ func TestAIDeployFullFlowConfirmMode(t *testing.T) {
 	}
 	if cd["confirmed_by"] != "admin" {
 		t.Fatalf("没记下是谁确认的：%v", cd["confirmed_by"])
+	}
+}
+
+// 解包区是 0700，复制出来的树也是 0700——归一之后必须是 nginx 能读的样子。
+func TestAINormalizeTreeFixesInheritedMode(t *testing.T) {
+	base := t.TempDir()
+	src := filepath.Join(base, "unpacked")
+	if err := os.MkdirAll(filepath.Join(src, "css"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "css", "a.css"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(base, "staging")
+	if err := aiCopyTree(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	// 复制之后确实还带着 0700，这就是真机上出事的那个状态
+	if fi, _ := os.Stat(dst); fi.Mode().Perm() != 0o700 {
+		t.Fatalf("前提不成立：复制后应是 0700，实际 %o", fi.Mode().Perm())
+	}
+	if err := aiNormalizeTree(dst, filepath.Join(base, "missing-old-site")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dst, filepath.Join(dst, "css")} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o755 {
+			t.Fatalf("%s 应是 0755，实际 %o", p, fi.Mode().Perm())
+		}
+	}
+	for _, p := range []string{filepath.Join(dst, "index.html"), filepath.Join(dst, "css", "a.css")} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o644 {
+			t.Fatalf("%s 应是 0644，实际 %o", p, fi.Mode().Perm())
+		}
+	}
+}
+
+// 带回滚的老站：退回去的那版同样得能读。
+func TestAIRollbackNormalizesRestoredMode(t *testing.T) {
+	site := aiDeployEnv(t)
+	aiVerifyHook = func(Site, string) error { return nil }
+	pkg := aiMakeZip(t, []aiZipItem{
+		{name: "index.html", body: "<h1>v2</h1>"},
+		{name: "sub/x.txt", body: "y"},
+	})
+	c := aiFakeCheck(t, site, pkg)
+	rec := aiNewDeployRec(c, "req-rb")
+	if out := aiRunDeployment(rec.ID); out.Status != aiStSucceeded {
+		t.Fatalf("第一次发布应成功，实际 %s / %s", out.Status, out.Message)
+	}
+	backs := aiRollbacks.list(site.ID)
+	if len(backs) != 1 {
+		t.Fatalf("应留一个回滚版本，实际 %d", len(backs))
+	}
+	srcDir := filepath.Join(aiSiteParent(site), backs[0].Dir)
+	rb := AIDeployRecord{
+		ID: aiRandID(), SiteID: site.ID, Kind: "rollback",
+		Status: aiStQueued, Message: "开始换回旧版",
+		BackupID: backs[0].ID, RestoreFrom: backs[0].Dir,
+		PrevDeploymentID: aiDeploys.latestSucceeded(site.ID),
+		CreatedAt:        now(), Files: backs[0].Files, Bytes: backs[0].Bytes,
+	}
+	aiDeploys.put(rb)
+	if out := aiRunRollback(rb, site, srcDir); out.Status != aiStSucceeded {
+		t.Fatalf("回滚应成功，实际 %s / %s / %s", out.Status, out.Error, out.Message)
+	}
+	if fi, err := os.Stat(site.RootPath); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("退回来的站点根目录应是 0755，实际 %o", fi.Mode().Perm())
+	}
+	if aiReadIndex(t, site.RootPath) != "<h1>old</h1>" {
+		t.Fatal("退回来的不是老首页")
+	}
+}
+
+// 删站要连 AI 发布留下的旧版备份一起清，不然父目录里永远堆着看不见的目录。
+func TestAIPurgeSiteArtifactsOnDelete(t *testing.T) {
+	site := aiDeployEnv(t)
+	aiVerifyHook = func(Site, string) error { return nil }
+	pkg := aiMakeZip(t, []aiZipItem{{name: "index.html", body: "<h1>v2</h1>"}})
+	c := aiFakeCheck(t, site, pkg)
+	if out := aiRunDeployment(aiNewDeployRec(c, "req-p1").ID); out.Status != aiStSucceeded {
+		t.Fatalf("发布应成功：%s / %s", out.Status, out.Message)
+	}
+	backs := aiRollbacks.list(site.ID)
+	if len(backs) != 1 {
+		t.Fatalf("应有 1 份备份，实际 %d", len(backs))
+	}
+	dir := filepath.Join(aiSiteParent(site), backs[0].Dir)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("备份目录应该先存在")
+	}
+	if n := aiPurgeSiteArtifacts(site); n != 1 {
+		t.Fatalf("应清掉 1 份，实际 %d", n)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("备份目录没删掉")
+	}
+	if left := aiRollbacks.list(site.ID); len(left) != 0 {
+		t.Fatalf("回滚记录没清干净，还剩 %d 条", len(left))
 	}
 }

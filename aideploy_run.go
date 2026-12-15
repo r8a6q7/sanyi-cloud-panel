@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -340,6 +341,29 @@ func (s *aiRollbackStore) get(id string) (aiRollbackEntry, bool) {
 	return aiRollbackEntry{}, false
 }
 
+// dropSite 删掉某个站的全部回滚记录，返回被删的条目（目录由调用方删）。
+// 删站时用：站点都没了，这些旧版备份再也没有入口可以点。
+func (s *aiRollbackStore) dropSite(siteID int) []aiRollbackEntry {
+	s.load()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var drop []aiRollbackEntry
+	keep := make([]aiRollbackEntry, 0, len(s.items))
+	for _, e := range s.items {
+		if e.SiteID == siteID {
+			drop = append(drop, e)
+			continue
+		}
+		keep = append(keep, e)
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	s.items = keep
+	s.saveLocked()
+	return drop
+}
+
 // prune 只留最近 N 份，返回要删的目录。
 func (s *aiRollbackStore) prune(siteID, keep int) []aiRollbackEntry {
 	s.load()
@@ -458,6 +482,77 @@ func aiCopyTree(src, dst string) error {
 		inheritOwner(target)
 		return nil
 	})
+}
+
+// aiPurgeSiteArtifacts 站点被删掉时，把 AI 发布留下的东西一起收走：
+// 回滚备份目录（.sanyi-rb-*）和它们的记录。
+// 不清的后果很实在：站点父目录里堆着一串看不见的备份目录，磁盘只涨不降，
+// 用户在面板上也找不到任何入口去删它们。
+func aiPurgeSiteArtifacts(site Site) int {
+	if site.RootPath == "" {
+		return 0
+	}
+	parent := aiSiteParent(site)
+	dropped := aiRollbacks.dropSite(site.ID)
+	for _, e := range dropped {
+		if strings.TrimSpace(e.Dir) == "" {
+			continue
+		}
+		_ = os.RemoveAll(parent2(parent, e.Dir))
+	}
+	return len(dropped)
+}
+
+// aiNormalizeTree 把整棵树的权限和属主改成「网站目录该有的样子」：
+// 目录 0755、文件 0644（原来带执行位的保留 0755），属主跟着参照目录走。
+//
+// 为什么非要有这一步：新树是从解包目录复制过来的，而解包目录是 0700
+// （临时区必须隔离，否则别的站、别的用户能顺着它翻文件）。复制时把 0700
+// 带到了站点根目录上，root 看着能读，可 nginx 是另一个用户，进目录就被
+// 拦住了 —— 真机上线那一刻的表现就是「换上去打不开」，本机验证报 404。
+//
+// 本机测不出来：本机 nginx 面板是同一个用户，0700 照样进得去。
+// 所以这里不靠模式推断，直接把权限归一，谁都别猜。
+func aiNormalizeTree(root, ref string) error {
+	// 属主参照：优先照老站点目录来，老站不在（第一次发布、空站）就照父目录。
+	uid, gid := -1, -1
+	for _, cand := range []string{ref, filepath.Dir(ref)} {
+		fi, err := os.Stat(cand)
+		if err != nil {
+			continue
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(st.Uid), int(st.Gid)
+			break
+		}
+	}
+	// 非 root 跑面板时改不了属主，也不该改：此时面板和 nginx 通常是同一个用户。
+	canChown := uid >= 0 && os.Geteuid() == 0
+
+	var firstErr error
+	keep := func(e error) {
+		if e != nil && firstErr == nil {
+			firstErr = e
+		}
+	}
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			keep(err)
+			return nil
+		}
+		if canChown {
+			keep(os.Lchown(p, uid, gid))
+		}
+		mode := os.FileMode(0o644)
+		if d.IsDir() {
+			mode = 0o755
+		} else if fi, ierr := d.Info(); ierr == nil && fi.Mode().Perm()&0o111 != 0 {
+			mode = 0o755
+		}
+		keep(os.Chmod(p, mode))
+		return nil
+	})
+	return firstErr
 }
 
 func aiDirStats(root string) (int, int64) {
@@ -690,6 +785,12 @@ func aiRunDeployment(id string) AIDeployRecord {
 	if err := aiCopyTree(unpacked, staging); err != nil {
 		return fail("INSUFFICIENT_DISK", "复制到切换区失败："+err.Error())
 	}
+	// 解包区是 0700，复制过来也带着 0700：不归一的话切上去 nginx 进不去，
+	// 线上直接 404。必须在换目录之前改好，不带病上线。
+	if err := aiNormalizeTree(staging, site.RootPath); err != nil {
+		_ = os.RemoveAll(staging)
+		return fail("PERMISSION_FAILED", "整理新目录的权限失败，这次不发了："+err.Error())
+	}
 	files, bytes := aiDirStats(staging)
 
 	// —— 写恢复记录，再动目录 ——
@@ -728,7 +829,8 @@ func aiRunDeployment(id string) AIDeployRecord {
 	}
 	recPath.Phase = "new_moved"
 	_ = aiWriteRecovery(recPath)
-	inheritOwner(site.RootPath)
+	// 属主已经在换目录之前整棵树对齐过了（见 aiNormalizeTree），这里不再
+	// 单独改根目录——否则根是 root、子目录是 nginx，前后不一致。
 
 	// —— 本机验证 ——
 	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "本机验证" })
@@ -945,6 +1047,12 @@ func aiRunRollback(rec AIDeployRecord, site Site, srcDir string) AIDeployRecord 
 	if err := aiCopyTree(srcDir, staging); err != nil {
 		return fail("INSUFFICIENT_DISK", "复制备份失败："+err.Error())
 	}
+	// 备份目录可能是当年从 0700 的解包区换上去的，退回去同样要先归一权限，
+	// 否则“退回旧版”退成了打不开。
+	if err := aiNormalizeTree(staging, site.RootPath); err != nil {
+		_ = os.RemoveAll(staging)
+		return fail("PERMISSION_FAILED", "整理备份目录的权限失败，这次不退："+err.Error())
+	}
 	// 这次换上去的那一版有多少文件，记在本次部署记录上
 	restoredFiles, restoredBytes := aiDirStats(staging)
 
@@ -976,7 +1084,7 @@ func aiRunRollback(rec AIDeployRecord, site Site, srcDir string) AIDeployRecord 
 	}
 	rp.Phase = "new_moved"
 	_ = aiWriteRecovery(rp)
-	inheritOwner(site.RootPath)
+	// 属主同样在换目录之前已整树对齐，这里不再单改根目录。
 
 	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "本机验证" })
 	if err := aiVerifyHook(site, filepath.Join(site.RootPath, "index.html")); err != nil {

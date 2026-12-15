@@ -463,6 +463,7 @@ SVG、JavaScript、PDF 都可能带主动内容。第一版允许它们在白名
 - `INSUFFICIENT_DISK`
 - `TEMP_STORAGE_FULL`
 - `VERIFY_FAILED`
+- `PERMISSION_FAILED`
 - `STALE_ROLLBACK`
 - `ROLLBACK_FAILED`
 
@@ -471,6 +472,8 @@ SVG、JavaScript、PDF 都可能带主动内容。第一版允许它们在白名
 > `FILE_TYPE_NOT_ALLOWED`，路径 `admin.php`：这个站只收纯静态网页。删除 PHP 文件，把动态功能改掉后重新预检。
 
 > `PACKAGE_CHANGED`：发布包的指纹和预检时不一致。请对最终要发布的包重新预检，不能直接替换临时包。
+
+> `PERMISSION_FAILED`：新文件整理权限时出错（目录改成 0755、文件改成 0644 失败）。这次不会换目录，站上还是原来那一版；先查一下站点父目录是不是只读或者被别的程序锁住。
 
 > `SITE_CHANGED`：预检之后网站文件被改过（可能是人工改的）。请重新预检，否则会把别人的改动盖掉。
 

@@ -335,7 +335,7 @@ func apiTokensCreate(w http.ResponseWriter, r *http.Request) {
 	// 部署令牌必须绑定站点：不绑就成了"能往任意站推文件"的万能钥匙。
 	// 全局部署令牌这个口子不开，宁可不发。
 	if level == apiLevelDeploy && siteID == 0 {
-		failJSON(w, "部署令牌必须绑定一个站点：先选站点，再造令牌", 1)
+		failJSON(w, "给 AI 发网页用的钥匙得绑一个站：先选站点，再造钥匙", 1)
 		return
 	}
 	exp := strings.TrimSpace(strVal(m, "expires_at"))
