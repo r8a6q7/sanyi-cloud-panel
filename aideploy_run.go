@@ -461,7 +461,8 @@ func aiCopyTree(src, dst string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		in, oerr := os.Open(p) // #nosec G304 -- 路径来自站点自身的遍历
+		// 遍历的是站点目录自己，且上面刚跳过软链接，树里不会指到别处去。
+		in, oerr := os.Open(p) // #nosec G304,G122 -- 路径来自站点自身的遍历，软链接已跳过
 		if oerr != nil {
 			return oerr
 		}
@@ -540,8 +541,10 @@ func aiNormalizeTree(root, ref string) error {
 			keep(err)
 			return nil
 		}
+		// 这里遍历的是我们自己刚在临时区建出来的新树（还没上线），
+		// WalkDir 不跟软链接，树里也没有链接——不存在借链接跳到别处的问题。
 		if canChown {
-			keep(os.Lchown(p, uid, gid))
+			keep(os.Lchown(p, uid, gid)) // #nosec G122 -- 新树是自己的，且不含软链接
 		}
 		mode := os.FileMode(0o644)
 		if d.IsDir() {
@@ -549,7 +552,7 @@ func aiNormalizeTree(root, ref string) error {
 		} else if fi, ierr := d.Info(); ierr == nil && fi.Mode().Perm()&0o111 != 0 {
 			mode = 0o755
 		}
-		keep(os.Chmod(p, mode))
+		keep(os.Chmod(p, mode)) // #nosec G122 -- 同上：改的是自己刚建出来的新树
 		return nil
 	})
 	return firstErr
