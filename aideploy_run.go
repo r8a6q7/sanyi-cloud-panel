@@ -634,21 +634,21 @@ func aiVerifySiteLocal(site Site, indexPath string) error {
 
 	resp, body, err := get("/index.html")
 	if err != nil {
-		return fmt.Errorf("连不上本机 nginx（%s）：%v", addr, err)
+		return fmt.Errorf("换上去之后这个站打不开（%s 连不上）：%v", addr, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("本机访问 /index.html 返回 %d，不是 2xx", resp.StatusCode)
+		return fmt.Errorf("打开这个站的首页返回 %d，不是正常页面", resp.StatusCode)
 	}
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != want {
-		return fmt.Errorf("本机拿到的首页和刚发布的文件对不上（可能被缓存或落到了默认站）")
+		return fmt.Errorf("打开首页看到的不是刚传上去那份（可能被缓存了，或者落到别的站去了）")
 	}
 	resp2, _, err := get("/")
 	if err != nil {
-		return fmt.Errorf("连不上站点根路径：%v", err)
+		return fmt.Errorf("这个站的根地址打不开：%v", err)
 	}
 	if resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
-		return fmt.Errorf("本机访问 / 返回 %d，不是 2xx", resp2.StatusCode)
+		return fmt.Errorf("从根地址打开这个站返回 %d，不是正常页面", resp2.StatusCode)
 	}
 	return nil
 }
@@ -836,7 +836,7 @@ func aiRunDeployment(id string) AIDeployRecord {
 	// 单独改根目录——否则根是 root、子目录是 nginx，前后不一致。
 
 	// —— 本机验证 ——
-	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "本机验证" })
+	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "打开看看能不能进" })
 	verifyErr := aiVerifyHook(site, filepath.Join(site.RootPath, "index.html"))
 	if verifyErr != nil {
 		// 自动回滚：把新目录挪开，旧目录换回来，再验证一次
@@ -1089,7 +1089,7 @@ func aiRunRollback(rec AIDeployRecord, site Site, srcDir string) AIDeployRecord 
 	_ = aiWriteRecovery(rp)
 	// 属主同样在换目录之前已整树对齐，这里不再单改根目录。
 
-	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "本机验证" })
+	aiDeploys.patch(id, func(r *AIDeployRecord) { r.Status = aiStVerifying; r.Stage = "打开看看能不能进" })
 	if err := aiVerifyHook(site, filepath.Join(site.RootPath, "index.html")); err != nil {
 		bad := filepath.Join(parent, aiRandDirName(".sanyi-bad-"))
 		if rerr := os.Rename(site.RootPath, bad); rerr == nil {
@@ -1099,7 +1099,7 @@ func aiRunRollback(rec AIDeployRecord, site Site, srcDir string) AIDeployRecord 
 				out, _ := aiDeploys.patch(id, func(r *AIDeployRecord) {
 					r.Status = aiStFailed
 					r.Error = "VERIFY_FAILED"
-					r.Message = "换回来的版本本机打不开，已经退回刚才那一版：" + err.Error()
+					r.Message = "换回来的版本打不开，已经退回刚才那一版：" + err.Error()
 					r.RollbackStatus = "done"
 					r.Stage = ""
 					r.FinishedAt = now()
