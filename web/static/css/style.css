@@ -285,7 +285,9 @@ table.table { width: 100%; border-collapse: collapse; }
 .modal-foot { padding: 14px 20px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 10px; }
 
 /* 提示 toast */
-#toast-box { position: fixed; top: 20px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 10px; }
+/* 往下让一让：原来贴着顶边，正好压住右上的「传压缩包」那几个按钮，
+   提示弹出来的两秒里想再点一下都点不到 */
+#toast-box { position: fixed; top: 78px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 10px; }
 .toast {
   background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent);
   padding: 11px 16px; border-radius: var(--radius-s); font-size: 13px; color: var(--text);
@@ -724,6 +726,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .fz-mask {
   position: absolute; inset: 0; z-index: 20; display: none;
   border-radius: var(--radius); border: 2px dashed var(--accent);
+  background: var(--panel); /* 老浏览器不认下面这行时的兜底，不然遮罩是透明的 */
   background: color-mix(in srgb, var(--accent) 12%, var(--panel));
   align-items: center; justify-content: center;
 }
@@ -754,6 +757,8 @@ table.table { width: 100%; border-collapse: collapse; }
   margin-bottom: 8px; cursor: pointer; font-size: 13.5px; line-height: 1.6;
 }
 .fz-radio:hover { border-color: var(--accent); }
+/* 选中的那个选项要看得出来：只靠小圆点，一眼扫过去分不清选的是哪个 */
+.fz-radio:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .fz-radio input { margin-top: 4px; }
 .fz-radio code { font-family: var(--mono); font-size: 12.5px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
 .fz-note { font-size: 12.5px; color: var(--text-3); line-height: 1.7; }
