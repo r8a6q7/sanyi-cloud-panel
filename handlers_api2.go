@@ -548,6 +548,9 @@ func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string) (string
 		_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
 		return "", name + "（单个文件不能超过 256MB）"
 	}
+	// 站点目录是 root:root 的机器上，传上来就是 root:root，PHP 改不了自己这个文件
+	// （改个首页、存个缓存都失败）。跟解压那边一个口径：对齐到该有人的属主。
+	alignOwner(dst)
 	return rel, ""
 }
 

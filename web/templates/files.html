@@ -381,6 +381,7 @@ function openUnzip(rel, name) {
     try {
       let d = await Sanyi.api("/api/files/unzip", "POST", { path: rel, mode, to: curPath, overwrite: false });
       if (d && d.need_confirm) {
+        msg.textContent = `这个目录里已经有 ${d.count} 个同名的，等你点头才动手。`;
         const list = fmtTop(d.sample);
         const ok = await Sanyi.confirmDialog({
           title: "这些会被覆盖",

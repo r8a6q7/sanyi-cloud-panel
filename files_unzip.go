@@ -15,11 +15,13 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // archiveKind 认后缀。认不出来就返回空，不猜。
@@ -183,6 +185,44 @@ func mergeRel(root *os.Root, srcRel, dstRel string) (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// alignOwner 把解出来/传上来的东西的属主对齐到"这个目录该归谁"。
+//
+// 为什么必须做：面板是 root 跑的，落下来的文件全是 root:root。
+// 站点是 PHP 以 web 用户（php-fpm 的用户）跑的，写缓存、传图片全得失败——
+// 而且当场看不出来，等用户发图变成白图、装插件提示"没有写入权限"才发现，
+// 那时候他根本想不到是属主问题。
+//
+// 规则：目标目录已经有明确的主人（不是 root），就跟着它；
+// 目标目录本身就是 root:root（云镜像里很常见），就交给 web 用户。
+// 两者都拿不到（纯静态站、没装 PHP）就什么都不动，保持原样。
+func alignOwner(root string) {
+	fi, err := os.Stat(root)
+	if err != nil {
+		return
+	}
+	var uid, gid int
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		uid, gid = int(st.Uid), int(st.Gid)
+	}
+	if uid == 0 {
+		// 目标是 root 的：交给跑 PHP 的那个用户
+		if a := webUserInfo(); a != nil {
+			uid, gid = a.UID, a.GID
+		}
+	}
+	if uid == 0 && gid == 0 {
+		return
+	}
+	// #nosec G122 -- 用 Lchown：只改链接/文件自己的属主，不跟进去改目标
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		_ = os.Lchown(p, uid, gid)
+		return nil
+	})
 }
 
 // siteHomeHint 解完之后看一眼：解到的目录里是不是真有首页。
@@ -364,7 +404,7 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "解开了，但往目标文件夹里搬的时候出错了（"+err.Error()+"）。临时文件已清掉，已搬进去的部分可能不完整，建议重新传包再解一次", 1)
 		return
 	}
-	inheritOwner(dstAbs)
+	alignOwner(dstAbs)
 
 	db.logOp(sessionOf(r).Username, "解压", pkgRel+" → "+dstRelShown)
 	res := map[string]any{
