@@ -131,22 +131,22 @@ type OperationLog struct {
 
 // ---------- 存储 ----------
 type Store struct {
-	mu      sync.Mutex
-	Users   []User         `json:"users"`
-	Sites   []Site         `json:"sites"`
-	Dbs     []Database     `json:"databases"`
-	Crons   []CronJob      `json:"cron_jobs"`
-	Rules   []FirewallRule `json:"firewall_rules"`
-	Certs   []SSLCert      `json:"ssl_certs"`
-	Logins  []LoginLog     `json:"login_logs"`
-	Ops     []OperationLog `json:"operation_logs"`
-	Trash   []TrashItem    `json:"trash_items"`
+	mu     sync.Mutex
+	Users  []User         `json:"users"`
+	Sites  []Site         `json:"sites"`
+	Dbs    []Database     `json:"databases"`
+	Crons  []CronJob      `json:"cron_jobs"`
+	Rules  []FirewallRule `json:"firewall_rules"`
+	Certs  []SSLCert      `json:"ssl_certs"`
+	Logins []LoginLog     `json:"login_logs"`
+	Ops    []OperationLog `json:"operation_logs"`
+	Trash  []TrashItem    `json:"trash_items"`
 	// DbTrash 是「删掉的库」：删库前导出的备份台账。跟站点回收站是两回事——
 	// 那个存的是文件目录，这个存的是数据库导出文件。
-	DbTrash []DbTrashItem  `json:"db_trash_items,omitempty"`
-	Backups []BackupItem   `json:"backup_items"`
-	Diags   []DiagItem     `json:"diagnostic_items"`
-	Tokens  []APIToken     `json:"api_tokens,omitempty"`
+	DbTrash []DbTrashItem `json:"db_trash_items,omitempty"`
+	Backups []BackupItem  `json:"backup_items"`
+	Diags   []DiagItem    `json:"diagnostic_items"`
+	Tokens  []APIToken    `json:"api_tokens,omitempty"`
 	// AIDeploy 是每个站的 AI 部署开关和模式。默认没有记录 = 关闭 + 只检查。
 	AIDeploy []AIDeploySetting `json:"ai_deploy,omitempty"`
 	Settings map[string]string `json:"settings"`

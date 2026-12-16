@@ -205,13 +205,13 @@ func apiDbTrashList(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	okJSON(w, map[string]any{
-		"items":        list,
-		"total":        len(list),
-		"used":         dbTrashUsed(),
-		"used_text":    humanSize(dbTrashUsed()),
-		"quota":        int64(dbTrashQuota),
-		"quota_text":   humanSize(dbTrashQuota),
-		"keep_days":    dbTrashKeepDays,
+		"items":      list,
+		"total":      len(list),
+		"used":       dbTrashUsed(),
+		"used_text":  humanSize(dbTrashUsed()),
+		"quota":      int64(dbTrashQuota),
+		"quota_text": humanSize(dbTrashQuota),
+		"keep_days":  dbTrashKeepDays,
 	}, "ok")
 }
 

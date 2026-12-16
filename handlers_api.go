@@ -864,6 +864,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		listen +
 		"    server_name " + serverName + ";\n" +
 		"    root " + root + ";\n" +
+		logDirective(name) +
 		"    " + idx + "\n" +
 		"    client_max_body_size 100m;\n" +
 		"    location / {\n" +
@@ -881,6 +882,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			"    listen 443 ssl;\n" +
 			"    server_name " + serverName + ";\n" +
 			"    root " + root + ";\n" +
+			logDirective(name) +
 			"    ssl_certificate     " + cp + ";\n" +
 			"    ssl_certificate_key " + kp + ";\n" +
 			"    ssl_protocols TLSv1.2 TLSv1.3;\n" +

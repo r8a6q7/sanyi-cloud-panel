@@ -535,6 +535,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /sites", pageAuth(handleSites))
 	mux.HandleFunc("GET /databases", pageAuthAdmin(handleDatabases))
 	mux.HandleFunc("GET /files", pageAuthAdmin(handleFiles))
+	mux.HandleFunc("GET /logs", pageAuthAdmin(handleLogs))
 	mux.HandleFunc("GET /trash", pageAuthAdmin(handleTrash))
 	mux.HandleFunc("GET /backup", pageAuthAdmin(handleBackup))
 	mux.HandleFunc("GET /migrate", pageAuthAdmin(handleMigrate))
@@ -707,6 +708,10 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("PUT /api/users/{id}", apiAuth(adminOnly(apiUsersUpdate)))
 	mux.HandleFunc("DELETE /api/users/{id}", apiAuth(adminOnly(apiUsersDelete)))
 	mux.HandleFunc("POST /api/settings/multi_user", apiAuth(adminOnly(apiMultiUserToggle)))
+
+	// 网站日志：只读。日志里带访客 IP 和请求地址，先只给管理员
+	mux.HandleFunc("GET /api/logs", apiAuth(adminOnly(apiLogFiles)))
+	mux.HandleFunc("GET /api/logs/read", apiAuth(adminOnly(apiLogRead)))
 
 	// 静态资源
 	// 升级面板时 css/js 的文件名不变，浏览器要是死抱着旧缓存不放，界面就会花。

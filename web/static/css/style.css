@@ -660,6 +660,43 @@ table.table { width: 100%; border-collapse: collapse; }
   .sidebar-maker { padding: 0 16px 8px; font-size: 10.5px; }
 }
 
+/* ============ 网站日志 ============ */
+/* 一排工具：选站、访问/错误切换、关键字、行数 */
+.log-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.log-bar select, .log-bar input {
+  padding: 8px 10px; border-radius: var(--radius-s);
+  border: 1px solid var(--border); background: var(--panel-2);
+  color: var(--text); font-size: 13px; font-family: inherit;
+}
+.log-bar select:focus, .log-bar input:focus { outline: none; border-color: var(--accent); }
+.log-bar #log-site { min-width: 170px; max-width: 320px; }
+.log-bar #log-q { flex: 1; min-width: 180px; }
+.log-tabs { display: inline-flex; background: var(--panel-3); border-radius: var(--radius-s); padding: 3px; gap: 2px; }
+.log-tab {
+  border: 0; background: transparent; color: var(--text-2);
+  padding: 6px 14px; border-radius: 6px; font-size: 13px;
+  cursor: pointer; font-family: inherit; transition: all .15s;
+}
+.log-tab.active {
+  background: var(--panel); color: var(--text); font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+.log-meta { font-size: 12px; color: var(--text-3); margin-bottom: 8px; min-height: 18px; }
+.log-meta:empty { margin-bottom: 0; }
+.log-box {
+  margin: 0; padding: 14px 16px; border-radius: var(--radius-s);
+  background: var(--code-bg); border: 1px solid var(--border-soft);
+  font-family: var(--mono); font-size: 12px; line-height: 1.75;
+  color: var(--text-2); max-height: 60vh; overflow: auto;
+  /* 日志一行就是一条，折行会看串行，宁可横向滚 */
+  white-space: pre; word-break: normal;
+}
+@media (max-width: 640px) {
+  .log-bar #log-site, .log-bar #log-q { min-width: 0; width: 100%; max-width: none; }
+  /* 手机上横向滚动很难用，还是让它折行 */
+  .log-box { font-size: 11px; max-height: 55vh; white-space: pre-wrap; word-break: break-all; }
+}
+
 /* ============ 备份范围选择 ============ */
 /* 三组勾选：一行一条，点整行都能勾上，手机上不至于点不中那个小方框 */
 .bkp-grp { margin-bottom: 14px; }
