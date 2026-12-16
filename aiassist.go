@@ -241,3 +241,64 @@ func apiAssistantTest(w http.ResponseWriter, r *http.Request) {
 	}
 	okJSON(w, map[string]any{"reply": rep.Text, "ms": rep.Ms}, "通了")
 }
+
+// apiDiagnoseExplain 把排障已经查出来的结果交给 AI，让它用更白的话讲一遍。
+//
+// 这里最怕的是 AI 自由发挥：材料里明明只写了"没首页文件"，它可能给你编一套
+// "数据库连不上"。所以提示词把范围锁死——只解释给的材料，看不出来就说看不出来。
+func apiDiagnoseExplain(w http.ResponseWriter, r *http.Request) {
+	c := aiConfNow()
+	if !c.ready() {
+		failJSON(w, "还没配 AI 助手。到「设置」里填地址和模型名（不填也能用，下面那些明细就是结论）", 1)
+		return
+	}
+	id := pathID(r, "id")
+	var site *Site
+	for i := range db.Sites {
+		if db.Sites[i].ID == id {
+			s := db.Sites[i]
+			site = &s
+			break
+		}
+	}
+	if site == nil {
+		failJSON(w, "站点不存在，刷新页面看看", 1)
+		return
+	}
+
+	res := diagnoseSite(*site)
+	var b strings.Builder
+	b.WriteString("网站名字：" + site.Name + "\n")
+	if d := domainDisplay(site.Domain); d != "" {
+		b.WriteString("域名：" + d + "\n")
+	} else if site.Domain != "" {
+		b.WriteString("域名：" + site.Domain + "\n")
+	} else {
+		b.WriteString("域名：没绑，靠 IP 加端口打开\n")
+	}
+	b.WriteString("面板自动检查的结论：" + res.Verdict + "\n")
+	b.WriteString("面板已经给的处理步骤：\n")
+	for _, st := range res.Steps {
+		b.WriteString("- " + st + "\n")
+	}
+	b.WriteString("各项实际看到的情况：\n")
+	for _, it := range res.Signals {
+		mark := "正常"
+		if !it.OK {
+			mark = "有问题"
+		}
+		b.WriteString("- " + it.Label + "：" + it.Value + "（" + mark + "）\n")
+	}
+
+	sys := "你是服务器管理面板的助手。下面是一次自动检查的结果。请用大白话向完全不懂电脑的人解释：" +
+		"现在是什么情况、最可能是哪儿不对、他该点哪儿。只根据给的材料说，" +
+		"材料里没提到的问题一个字都不要编；实在判断不出来，就直接说看不出来、要去看日志。" +
+		"不超过三句话，不要罗列命令，不要用 nginx、502 这类词替代具体意思。"
+
+	rep, err := aiChat(c, sys, b.String(), 30*time.Second)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	okJSON(w, map[string]any{"text": rep.Text, "ms": rep.Ms}, "ok")
+}

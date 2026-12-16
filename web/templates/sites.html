@@ -342,10 +342,33 @@ async function openDiagnose() {
         <div style="font-weight:600;margin-bottom:4px">接下来这么做</div>
         <ol style="margin:0;padding-left:20px">${steps}</ol>
       </div>
+      <div style="margin-top:12px">
+        <button class="btn btn-sm" id="dg-ai">让 AI 用大白话再讲一遍</button>
+        <div id="dg-ai-out" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:var(--panel-2);line-height:1.75"></div>
+      </div>
       <details style="margin-top:12px">
         <summary style="cursor:pointer;color:var(--text-2)">看看面板具体查到了什么（${(r.signals || []).length} 项，用时 ${r.elapsed_ms} 毫秒）</summary>
         <div style="margin-top:8px">${rows}</div>
       </details>`;
+
+    const aiBtn = out.querySelector("#dg-ai");
+    if (aiBtn) aiBtn.onclick = async () => {
+      const box = out.querySelector("#dg-ai-out");
+      const label = aiBtn.textContent;
+      aiBtn.disabled = true;
+      aiBtn.textContent = "正在问…";
+      try {
+        const a = await Sanyi.api(`/api/sites/${r.site_id}/diagnose/explain`, "POST", {});
+        box.style.display = "block";
+        box.innerHTML = "<b>AI 这么说：</b><br>" + Sanyi.esc(a.text) +
+          '<div style="margin-top:6px;color:var(--text-2);font-size:12px">它只是把上面查到的东西换个说法，不是又查了一遍；真结论以上面那段为准。</div>';
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+      } finally {
+        aiBtn.disabled = false;
+        aiBtn.textContent = label;
+      }
+    };
   };
 
   const run = async () => {

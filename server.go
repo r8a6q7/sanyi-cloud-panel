@@ -594,6 +594,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/sites/{id}/health", apiAuth(adminOnly(apiSiteHealth)))
 	// 排障问诊：站打不开时，把该看的看一遍，用人话给结论（不联网、不调模型）
 	mux.HandleFunc("GET /api/sites/{id}/diagnose", apiAuth(adminOnly(apiSiteDiagnose)))
+	// 把问诊结果交给配好的 AI 再讲一遍大白话（没配 AI 时这个接口只回提示）
+	mux.HandleFunc("POST /api/sites/{id}/diagnose/explain", apiAuth(adminOnly(apiDiagnoseExplain)))
 	mux.HandleFunc("POST /api/sites/{id}/health/fix", apiAuth(adminOnly(apiSiteHealthFix)))
 
 	// API - AI 整站部署（第一段：读规则 + 上传预检）
