@@ -18,7 +18,7 @@ func TestRenderNginxConfAdds443WhenCertExists(t *testing.T) {
 			_ = os.WriteFile(certP, []byte("x"), 0o600)
 			_ = os.WriteFile(keyP, []byte("x"), 0o600)
 
-			conf, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "")
+			conf, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -27,7 +27,7 @@ func TestRenderNginxConfAdds443WhenCertExists(t *testing.T) {
 			}
 
 			db.Certs = []SSLCert{{ID: 1, Domain: "demo.test", CertPath: certP, KeyPath: keyP}}
-			conf2, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "")
+			conf2, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +52,7 @@ func TestRenderNginxConfSkipsMissingCertFiles(t *testing.T) {
 		withTestDB(t, func() {
 			db.Certs = []SSLCert{{ID: 1, Domain: "demo.test",
 				CertPath: "/nonexistent/fullchain.pem", KeyPath: "/nonexistent/key.pem"}}
-			conf, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "")
+			conf, err := renderNginxConf("demo", "demo.test", "/www/wwwroot/demo", 80, 0, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}

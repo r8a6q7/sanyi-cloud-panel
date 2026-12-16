@@ -201,7 +201,7 @@ func TestRenderNginxConfIncludesSiteLog(t *testing.T) {
 	resetSiteLogState()
 	defer resetSiteLogState()
 
-	out, err := renderNginxConf("t1", "t1.com", "/www/wwwroot/t1", 8080, 0, "")
+	out, err := renderNginxConf("t1", "t1.com", "/www/wwwroot/t1", 8080, 0, "", false)
 	if err != nil {
 		t.Fatalf("生成配置失败: %v", err)
 	}

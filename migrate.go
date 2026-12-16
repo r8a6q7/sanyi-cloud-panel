@@ -1477,7 +1477,7 @@ func importBtSiteAs(xdir, name, domain string) string {
 	if docRoot != root {
 		docField = docRoot
 	}
-	conf, cerr := renderNginxConf(name, domain, docRoot, 80, b2i(php), phpVer)
+	conf, cerr := renderNginxConf(name, domain, docRoot, 80, b2i(php), phpVer, false)
 	if cerr != nil {
 		return "文件到位了，但配置生成失败：" + cerr.Error()
 	}

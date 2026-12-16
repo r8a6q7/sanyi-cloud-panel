@@ -66,7 +66,7 @@ func TestCheckPHPVersionMissingRejected(t *testing.T) {
 
 // 不要 PHP 的站：配置里不能有 fastcgi，也不能有 index.php 兜底
 func TestRenderNginxConfWithoutPHP(t *testing.T) {
-	conf, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 0, "")
+	conf, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 0, "", false)
 	if err != nil {
 		t.Fatalf("普通静态站不该报错：%v", err)
 	}
@@ -83,10 +83,10 @@ func TestRenderNginxConfWithoutPHP(t *testing.T) {
 
 // 要 PHP 但版本不存在：必须报错，绝不能返回一份「语法正确但一定 502」的配置
 func TestRenderNginxConfRejectsMissingPHP(t *testing.T) {
-	if _, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, "5.2"); err == nil {
+	if _, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, "5.2", false); err == nil {
 		t.Fatal("本机没有 PHP 5.2，却生成出了配置")
 	}
-	if _, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, ""); err == nil {
+	if _, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, "", false); err == nil {
 		t.Fatal("要 PHP 却没给版本，却生成出了配置")
 	}
 }
@@ -97,7 +97,7 @@ func TestRenderNginxConfUsesRequestedSocket(t *testing.T) {
 	if ver == "" {
 		t.Skip("这台机器没有在跑的 PHP-FPM，跳过")
 	}
-	conf, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, ver)
+	conf, err := renderNginxConf("demo", "demo.example.com", "/www/wwwroot/demo", 80, 1, ver, false)
 	if err != nil {
 		t.Fatalf("本机有 PHP %s 却报错：%v", ver, err)
 	}

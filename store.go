@@ -37,6 +37,9 @@ type Site struct {
 	// 空值一律当配置错误处理，不再回退到「随便找一个」。
 	PHPVersion string `json:"php_version"`
 	Status     int    `json:"status"`
+	// ForceHTTPS 只让 https 访问：80 上的请求 301 过去。
+	// 没证书的站这个开关不生效——硬跳过去只会给用户一串安全警告。
+	ForceHTTPS int    `json:"force_https,omitempty"`
 	Remark     string `json:"remark"`
 	// OwnerID 站点归谁管。0 表示没分配，只有管理员能碰。
 	// 站点管理员只能看见、只能操作 OwnerID 等于自己的站。

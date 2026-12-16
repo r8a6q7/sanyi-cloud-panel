@@ -104,7 +104,7 @@ func refreshSiteConfsForDomain(domain string) error {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
+		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -153,7 +153,7 @@ func syncSiteConfsWithCerts() (fixed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, rerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion)
+		conf, rerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
 		if rerr != nil {
 			continue
 		}

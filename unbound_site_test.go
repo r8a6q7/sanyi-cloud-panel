@@ -29,7 +29,7 @@ func withEmptyStore(t *testing.T) {
 // 这样用户直接输 IP 就能打开它。
 func TestUnboundSiteTakesDefault80(t *testing.T) {
 	withEmptyStore(t)
-	c, err := renderNginxConf("demo", "", "/www/wwwroot/demo", 80, 0, "")
+	c, err := renderNginxConf("demo", "", "/www/wwwroot/demo", 80, 0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestUnboundSiteTakesDefault80(t *testing.T) {
 func TestSecondUnboundSiteNotDefault(t *testing.T) {
 	withEmptyStore(t)
 	db.Sites = []Site{{ID: 1, Name: "first", Port: 80, Status: 1}}
-	c, err := renderNginxConf("second", "", "/www/wwwroot/second", 80, 0, "")
+	c, err := renderNginxConf("second", "", "/www/wwwroot/second", 80, 0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSecondUnboundSiteNotDefault(t *testing.T) {
 // 有域名的站永远按域名匹配，不能被当成 IP 默认站。
 func TestDomainSiteNeverDefault(t *testing.T) {
 	withEmptyStore(t)
-	c, err := renderNginxConf("a", "a.com", "/www/wwwroot/a", 80, 0, "")
+	c, err := renderNginxConf("a", "a.com", "/www/wwwroot/a", 80, 0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestDomainSiteNeverDefault(t *testing.T) {
 func TestStoppedUnboundSiteDoesNotBlock(t *testing.T) {
 	withEmptyStore(t)
 	db.Sites = []Site{{ID: 1, Name: "stopped", Port: 80, Status: 0}}
-	c, err := renderNginxConf("live", "", "/www/wwwroot/live", 80, 0, "")
+	c, err := renderNginxConf("live", "", "/www/wwwroot/live", 80, 0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

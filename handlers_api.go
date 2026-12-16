@@ -230,7 +230,7 @@ func provisionSite(name, domain, root string, port, php int, phpVer, remark stri
 	}
 	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
 	chownWeb(root)
-	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer)
+	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false)
 	if cerr != nil {
 		return 0, cerr
 	}
@@ -564,7 +564,7 @@ func doWPDeploy(id int, name, domain, user string) error {
 		}
 	}
 	storeMu.RUnlock()
-	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer)
+	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name))
 	if cerr != nil {
 		return cerr
 	}
@@ -729,6 +729,25 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				failJSON(w, "这个站点开着 PHP 但没定版本，先挑一个 PHP 版本", 1)
 				return
 			}
+			if v, ok := m["force_https"]; ok {
+				want := intFromAny(v, s.ForceHTTPS)
+				if want > 1 {
+					want = 1
+				}
+				// 没证书就开「只让 https 访问」等于把站关掉一大半：80 一跳过去，
+				// 浏览器先甩一串安全警告。宁可现在拦住，也别让用户点完自己猜。
+				if want == 1 {
+					if strings.TrimSpace(s.Domain) == "" {
+						failJSON(w, "这个站还没绑域名，https 只能按域名签证书。先去绑个域名，再回来打开这个开关", 1)
+						return
+					}
+					if cp, kp := siteCertFor(s.Domain); cp == "" || kp == "" {
+						failJSON(w, "这个站还没有能用的 https 证书。先去「安全证书」给它申请一张，再回来打开这个开关", 1)
+						return
+					}
+				}
+				s.ForceHTTPS = want
+			}
 			// 改归属：把站点分给某个站点管理员，或者收回自己名下（传 0）。
 			// 只管台账里的归属关系，不碰网站本身，改完对方刷新就能看见。
 			if v, ok := m["owner_id"]; ok {
@@ -767,7 +786,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion)
+			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
 			if cerr != nil {
 				failJSON(w, cerr.Error(), 1)
 				return
@@ -859,7 +878,24 @@ func shouldBeDefault80(name string) bool {
 	return true
 }
 
-func renderNginxConf(name, domain, root string, port int, php int, phpVer string) (string, error) {
+// forceHTTPSForSite 按站点名查"是不是只让 https 访问"。拿不到就当没开。
+// WordPress 装完要重发配置，那条路上只有站点名，没有台账里的整条记录。
+func forceHTTPSForSite(name string) bool {
+	if db == nil {
+		return false
+	}
+	for _, s := range db.Sites {
+		if s.Name == name {
+			return s.ForceHTTPS == 1
+		}
+	}
+	return false
+}
+
+// renderNginxConf 生成一个站点的 nginx 配置。
+// forceHTTPS 只在"这个域名真有证书"时才生效：没证书硬跳 https，用户点开就是
+// 一串安全警告，比不跳还糟。
+func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool) (string, error) {
 	// 域名写成中文 nginx 认不出来（server_name 里放中文，等于谁都不匹配）。
 	// 台账里存的本来就是 ASCII，这里再兜一次：从备份导入的旧数据可能带中文。
 	domain = strings.TrimSpace(domain)
@@ -912,24 +948,58 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if php == 1 {
 		idx = "index index.php index.html;"
 	}
-	out := "# 三亿控云生成 - 站点 " + name + "\n" +
-		"server {\n" +
-		listen +
-		"    server_name " + serverName + ";\n" +
-		"    root " + root + ";\n" +
-		logDirective(name) +
-		"    " + idx + "\n" +
-		"    client_max_body_size 100m;\n" +
-		"    location / {\n" +
-		"        try_files $uri $uri/ " + fallback + ";\n" +
-		"    }\n" +
-		phpBlock +
-		"}\n"
+	cp, kp := siteCertFor(domain)
+	useHTTPS := cp != "" && kp != ""
+
+	// 站点根下自己放了 404.html 的，就用它当找不到页面时给的那个页。
+	// 只对不跑 PHP 的站生效：WordPress 的 404 是它自己算出来渲染的，
+	// 这里再塞一个 html 会把人家那只顶掉。
+	notFound := ""
+	if php == 0 && strings.TrimSpace(root) != "" {
+		if fi, statErr := os.Stat(filepath.Join(root, "404.html")); statErr == nil && !fi.IsDir() {
+			notFound = "    error_page 404 /404.html;\n"
+		}
+	}
+
+	var out string
+	if forceHTTPS && useHTTPS {
+		// 只让 https 访问：80 上只干两件事——把续期验证放过去，其余全推到 https。
+		// 验证那一节必须留着：acme 续期是往站点根写文件、再从 80 取回来，
+		// 80 全改成 301 以后，续期要么跟丢、要么撞上一张快过期的证书。
+		out = "# 三亿控云生成 - 站点 " + name + "（80 只负责推去 https）\n" +
+			"server {\n" +
+			"    listen " + itoa(port) + ";\n" +
+			"    server_name " + serverName + ";\n" +
+			"    location ^~ /.well-known/acme-challenge/ {\n" +
+			"        root " + root + ";\n" +
+			"        default_type text/plain;\n" +
+			"        try_files $uri =404;\n" +
+			"    }\n" +
+			"    location / {\n" +
+			"        return 301 https://$host$request_uri;\n" +
+			"    }\n" +
+			"}\n"
+	} else {
+		out = "# 三亿控云生成 - 站点 " + name + "\n" +
+			"server {\n" +
+			listen +
+			"    server_name " + serverName + ";\n" +
+			"    root " + root + ";\n" +
+			logDirective(name) +
+			"    " + idx + "\n" +
+			"    client_max_body_size 100m;\n" +
+			notFound +
+			"    location / {\n" +
+			"        try_files $uri $uri/ " + fallback + ";\n" +
+			"    }\n" +
+			phpBlock +
+			"}\n"
+	}
 
 	// 这个域名有证书、证书文件也都在，就再起一个 443 的 server。
 	// 只把证书登记进台账而不改站点配置的话，用户点完「申请证书」再打开
 	// https:// 是连不上的——证书躺在那儿，谁也没用它。
-	if cp, kp := siteCertFor(domain); cp != "" {
+	if useHTTPS {
 		out += "# 三亿控云生成 - 站点 " + name + "（HTTPS）\n" +
 			"server {\n" +
 			"    listen 443 ssl;\n" +
@@ -942,6 +1012,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			"    ssl_session_cache shared:SSL:10m;\n" +
 			"    " + idx + "\n" +
 			"    client_max_body_size 100m;\n" +
+			notFound +
 			"    location / {\n" +
 			"        try_files $uri $uri/ " + fallback + ";\n" +
 			"    }\n" +

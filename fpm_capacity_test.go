@@ -172,8 +172,12 @@ func TestMeasureCapacityIdleFloor(t *testing.T) {
 	if c.PerWorkerMB < 32 {
 		t.Fatalf("每进程内存不能低于 32M，实际 %d（会算出荒唐的建议值）", c.PerWorkerMB)
 	}
-	if c.SuggestMax > 60 {
-		t.Fatalf("2G 机器的建议上限不该超过 60，实际 %d", c.SuggestMax)
+	// 上限不能写死成「60」：这条断言以前是照着一台 2G 机器写的，
+	// 换到别的机器（比如 8G 的开发机）就跟着误报。真正要守的是——
+	// 建议开这么多个，加起来不能超过这台机器能用的内存。
+	if need := int64(c.SuggestMax) * c.PerWorkerMB; need > c.AvailableMB {
+		t.Fatalf("建议开 %d 个 × 每个 %dM = %dM，超过可用内存 %dM，一开就把内存打爆",
+			c.SuggestMax, c.PerWorkerMB, need, c.AvailableMB)
 	}
 }
 

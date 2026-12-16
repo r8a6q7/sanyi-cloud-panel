@@ -338,7 +338,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	if docRoot != "" {
 		nginxRoot = docRoot
 	}
-	conf, cerr := renderNginxConf(name, domain, nginxRoot, port, s.PHP, phpVer)
+	conf, cerr := renderNginxConf(name, domain, nginxRoot, port, s.PHP, phpVer, false)
 	if cerr != nil {
 		return nil, cerr.Error()
 	}

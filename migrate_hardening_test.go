@@ -320,7 +320,7 @@ func TestPickImportDocRoot(t *testing.T) {
 
 // 纯静态站的配置必须把 .php 挡掉，否则 config.php 会被当文件下载。
 func TestStaticConfBlocksPHP(t *testing.T) {
-	conf, err := renderNginxConf("a.com", "a.com", "/www/wwwroot/a.com", 80, 0, "")
+	conf, err := renderNginxConf("a.com", "a.com", "/www/wwwroot/a.com", 80, 0, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
