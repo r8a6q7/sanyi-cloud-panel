@@ -1185,7 +1185,8 @@ func defaultIndex(name, domain string) string {
 
 // ---------- 数据库 ----------
 func apiDatabasesList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, paginate(r, db.Dbs), "ok")
+	// 抹掉密码再发：这个接口只读钥匙就能调，密码不能跟着出去
+	okJSON(w, paginate(r, redactDatabases(db.Dbs)), "ok")
 }
 
 func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {

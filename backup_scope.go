@@ -20,6 +20,10 @@ type backupPlan struct {
 	Dbs   []Database
 	Crons []CronJob
 	Certs []SSLCert
+	// ExtSkipped 记下这个包故意没收的外部库。
+	// 外部库在别人的机器上，本机 dump 不出来——真塞进清单，
+	// mariadb-dump 会因为「本机没这个库」直接失败，整份备份跟着作废。
+	ExtSkipped []string
 }
 
 // backupManifest 备份包里的清单。导入前先读它，缺什么当场说清楚，
@@ -110,7 +114,14 @@ func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 	if strVal(m, "all") == "1" || (len(siteNames) == 0 && len(dbNames) == 0 && len(cronIDs) == 0) {
 		p.All = true
 		p.Sites = append([]Site(nil), db.Sites...)
-		p.Dbs = append([]Database(nil), db.Dbs...)
+		for _, d := range db.Dbs {
+			if d.External {
+				// 本机没有这个库，dump 不出来；记一笔，包说明里要讲清楚
+				p.ExtSkipped = append(p.ExtSkipped, d.Name)
+				continue
+			}
+			p.Dbs = append(p.Dbs, d)
+		}
 		p.Crons = append([]CronJob(nil), db.Crons...)
 		p.Certs = append([]SSLCert(nil), db.Certs...)
 		return p, ""
@@ -212,6 +223,10 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 	if p.All {
 		man.Kind = "full"
 		man.Notes = append(man.Notes, "全量备份：含面板台账、全部网站、全部库、全部站点配置和证书")
+		if len(p.ExtSkipped) > 0 {
+			man.Notes = append(man.Notes, "外部数据库 "+strings.Join(p.ExtSkipped, "、")+
+				" 没进这个包——它们在你连的那台机器上，备份要去那边做")
+		}
 	} else {
 		man.Kind = "selective"
 		man.Notes = append(man.Notes, "自选备份：只含你勾选的内容，不含面板台账（导入时按清单补建）")
@@ -320,7 +335,11 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 // scopeDesc 一句话说清这个包带了什么，写进备份列表
 func (p *backupPlan) scopeDesc() string {
 	if p.All {
-		return "全量：" + itoa(len(p.Sites)) + " 个网站、" + itoa(len(p.Dbs)) + " 个库"
+		s := "全量：" + itoa(len(p.Sites)) + " 个网站、" + itoa(len(p.Dbs)) + " 个库"
+		if len(p.ExtSkipped) > 0 {
+			s += "（" + itoa(len(p.ExtSkipped)) + " 个外部库不在包里）"
+		}
+		return s
 	}
 	parts := []string{}
 	if len(p.Sites) > 0 {

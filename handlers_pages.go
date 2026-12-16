@@ -203,14 +203,15 @@ func handleSites(w http.ResponseWriter, r *http.Request) {
 	}
 	// 数据库台账里有库账号和密码，站点管理员不需要，一点都别往下发
 	if pd.IsAdmin {
-		pd.Databases = db.Dbs
+		// 模板只用名字/账号/地址，不用密码；抹掉再给，免得以后谁加一行就漏
+		pd.Databases = redactDatabases(db.Dbs)
 	}
 	renderPage(w, "sites", pd)
 }
 
 func handleDatabases(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "databases")
-	pd.Databases = db.Dbs
+	pd.Databases = redactDatabases(db.Dbs)
 	// MariaDB 可用就拉真实状态，没装/没起就给空 map，页面照常显示
 	pd.RealDbs = map[string]bool{}
 	pd.DbSizes = map[string]string{}

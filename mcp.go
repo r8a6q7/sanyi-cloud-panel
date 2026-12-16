@@ -272,7 +272,8 @@ var mcpTools = []mcpTool{
 			if tok := currentAPIToken(r); tok != nil && tok.SiteID > 0 {
 				return []Database{}, nil
 			}
-			return db.Dbs, nil
+			// 库密码不能跟着清单一起交给外部 AI
+			return redactDatabases(db.Dbs), nil
 		},
 	},
 	{

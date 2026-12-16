@@ -225,7 +225,7 @@ Cursor → Settings → MCP → Add new server，类型选 HTTP/URL，填：
 | --- | --- | --- |
 | `list_sites` | 读 | 列出能看到的网站 |
 | `get_site` | 读 | 按名字查一个网站详情 |
-| `list_databases` | 读 | 列出数据库（站点令牌不返回全局清单） |
+| `list_databases` | 读 | 列出数据库（名字、账号、地址、大小；**不带密码**，站点令牌不返回全局清单） |
 | `list_cron` | 读 | 列出定时任务（站点令牌不返回全局清单） |
 | `list_ssl` | 读 | 列出证书 |
 | `create_backup` | 写 | 给指定网站建备份，后台跑 |

@@ -281,3 +281,48 @@ func TestAlertExternalDBsEmpty(t *testing.T) {
 		t.Fatalf("没有外部库却报了 %d 条", len(got))
 	}
 }
+
+// 库密码不能跟着清单往外走：列表接口和 MCP 都是只读钥匙就能调的，
+// 密码一漏，等于把整台机器的库交出去。
+func TestRedactDatabasesDropsPassword(t *testing.T) {
+	in := []Database{
+		{ID: 1, Name: "a", Account: "ua", Password: "secret1"},
+		{ID: 2, Name: "b", Account: "ub", Password: "secret2", External: true, Host: "1.2.3.4"},
+	}
+	out := redactDatabases(in)
+	for _, d := range out {
+		if d.Password != "" {
+			t.Fatalf("密码没抹掉：%s", d.Name)
+		}
+	}
+	// 别把别的字段一起抹了，界面还要用
+	if out[0].Name != "a" || out[0].Account != "ua" || out[1].Host != "1.2.3.4" {
+		t.Fatalf("除了密码别的字段不该动：%+v", out)
+	}
+	// 原台账不能被改（这个函数给的是副本）
+	if in[0].Password != "secret1" {
+		t.Fatal("改到原台账了，服务端还得用它连库")
+	}
+}
+
+// 走一遍真实接口，确认吐出去的 JSON 里没有 password 字段的明文
+func TestDatabasesListHidesPassword(t *testing.T) {
+	withTestDB(t, func() {
+		db.Dbs = []Database{{ID: 1, Name: "blog", Account: "u1", Password: "VerySecret123"}}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/databases", apiDatabasesList)
+		rec := httptest.NewRecorder()
+		storeGuard(mux).ServeHTTP(rec, testReq("GET", "/api/databases", ""))
+
+		if rec.Code != 200 {
+			t.Fatalf("接口没通：%d %s", rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "VerySecret123") {
+			t.Fatalf("列表把库密码吐出来了：%s", body)
+		}
+		if !strings.Contains(body, "blog") {
+			t.Fatalf("该有的库名没了：%s", body)
+		}
+	})
+}

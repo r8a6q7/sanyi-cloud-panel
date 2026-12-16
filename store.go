@@ -408,3 +408,21 @@ func (s *Store) logOp(username, action, detail string) {
 	})
 	s.mu.Unlock()
 }
+
+// redactDatabases 返回一份不含密码的副本，专门给「往外发」的场合用：
+// 列表接口、MCP、页面模板、任何要序列化成 JSON 交出去的地方。
+//
+// 为什么必须有这一道：Database 的 Password 是带 json 标签的正文字段，
+// 直接把 db.Dbs 交给 JSON 就会把每个库的明文密码原样吐出去——只读钥匙
+// 一亮出来，等于把整台机器的库都交出去了。页面从来不显示密码（改密码是
+// 另外的接口），所以抹掉不影响任何现有界面。
+//
+// 服务端自己干活（建站、装 WordPress、dump、备份）都直接用 db.Dbs，不经过这里。
+func redactDatabases(in []Database) []Database {
+	out := make([]Database, len(in))
+	copy(out, in)
+	for i := range out {
+		out[i].Password = ""
+	}
+	return out
+}

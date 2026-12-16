@@ -113,3 +113,47 @@ func TestScopeDesc(t *testing.T) {
 		t.Fatalf("描述不准确：%s", got)
 	}
 }
+
+// 外部库不能进全量包。理由是硬的：本机 dump 按库名走 mariadb-dump，
+// 那台机器上的库在本机根本不存在，一 dump 就失败——整份备份跟着作废。
+// 换句话说，只要登记过一个云数据库，不修这条的话「全量备份」从此永远失败。
+func TestFullBackupSkipsExternalDBs(t *testing.T) {
+	withTestDB(t, func() {
+		db.Sites = []Site{mkSite(1, 0, "a")}
+		db.Dbs = []Database{
+			{ID: 1, Name: "localdb", SiteName: "a"},
+			{ID: 2, Name: "clouddb", SiteName: "a", External: true, Host: "10.0.0.8", Port: 3307},
+		}
+
+		p, msg := parseBackupPlan(map[string]any{"all": "1"})
+		if p == nil {
+			t.Fatalf("全量解析失败：%s", msg)
+		}
+		if len(p.Dbs) != 1 || p.Dbs[0].Name != "localdb" {
+			t.Fatalf("外部库不该进包，实际带了 %d 个：%+v", len(p.Dbs), p.Dbs)
+		}
+		if len(p.ExtSkipped) != 1 || p.ExtSkipped[0] != "clouddb" {
+			t.Fatalf("被跳过的外部库要记下来，实际：%v", p.ExtSkipped)
+		}
+		if !strings.Contains(p.scopeDesc(), "外部库不在包里") {
+			t.Fatalf("包说明得讲清楚少了一个库，实际：%q", p.scopeDesc())
+		}
+	})
+}
+
+// 自选「只备库」时，手选外部库也不能进包
+func TestSelectiveBackupSkipsExternalDBs(t *testing.T) {
+	withTestDB(t, func() {
+		db.Dbs = []Database{
+			{ID: 1, Name: "localdb"},
+			{ID: 2, Name: "clouddb", External: true, Host: "10.0.0.8"},
+		}
+		p, msg := parseBackupPlan(map[string]any{"dbs": []any{"localdb", "clouddb"}})
+		if p == nil {
+			t.Fatalf("解析失败：%s", msg)
+		}
+		if len(p.Dbs) != 1 || p.Dbs[0].Name != "localdb" {
+			t.Fatalf("外部库不该进包，实际：%+v", p.Dbs)
+		}
+	})
+}
