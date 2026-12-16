@@ -133,7 +133,11 @@ func runSSLApply(domain string, names []string, email, user string) {
 	if len(cert.Domains) > 1 {
 		done = strings.Join(cert.Domains, " 和 ")
 	}
-	sslJob.succeed(domain, "证书申请成功，已经装好。https://"+done+" 现在都能访问了")
+	tail := " 现在能访问了"
+	if len(cert.Domains) > 1 {
+		tail = " 现在都能访问了"
+	}
+	sslJob.succeed(domain, "证书申请成功，已经装好。https://"+done+tail)
 }
 
 // runSSLRenew 后台续期。
@@ -175,7 +179,21 @@ func runSSLRenew(domain string, force bool, user string) {
 	storeMu.Lock()
 	_ = upsertRenewedCert(domain)
 	db.logOp(user, "续期证书", domain)
-	rerr := refreshSiteConfsForDomain(domain)
+	// 续期后的名单可能比上次更全（比如这次才带上 www），
+	// 名单里的名字都要重发一遍，绑 www 的那个站才会接上新证书。
+	renewNames := []string{domain}
+	for _, c := range db.Certs {
+		if strings.EqualFold(c.Domain, domain) && len(c.Domains) > 0 {
+			renewNames = append([]string{domain}, c.Domains...)
+			break
+		}
+	}
+	var rerr error
+	for _, n := range renewNames {
+		if e := refreshSiteConfsForDomain(n); e != nil && rerr == nil {
+			rerr = e
+		}
+	}
 	storeMu.Unlock()
 	if rerr != nil {
 		sslJob.failWith(domain, "证书续期成功了，但站点配置重发失败（"+rerr.Error()+"），重载一次 nginx 就好")

@@ -383,6 +383,10 @@ func importBtCert(srcDir, domain string) (string, error) {
 		return "", fmt.Errorf("%s", why)
 	}
 
+	// 宝塔那边申请的证书通常一张管 www + 裸域两个名字，
+	// 名单要照证书文件里的 SAN 记下来，不然绑 www 的站搬过来 https 就哑了。
+	names := readCertDNSNames(cp)
+
 	// 同一域名之前登记过证书的话，更新那一条，不要堆两条
 	updated := false
 	for i := range db.Certs {
@@ -393,6 +397,7 @@ func importBtCert(srcDir, domain string) (string, error) {
 			db.Certs[i].Status = "valid"
 			db.Certs[i].CertPath = cp
 			db.Certs[i].KeyPath = kp
+			db.Certs[i].Domains = names
 			db.Certs[i].Remark = "从宝塔整机包导入"
 			db.Certs[i].CreatedAt = now()
 			updated = true
@@ -401,14 +406,20 @@ func importBtCert(srcDir, domain string) (string, error) {
 	}
 	if !updated {
 		db.Certs = append(db.Certs, SSLCert{
-			ID: db.next("ssl_certs"), Domain: domain, Issuer: issuer,
+			ID: db.next("ssl_certs"), Domain: domain, Domains: names, Issuer: issuer,
 			ValidFrom: vf, ValidTo: vt, Status: "valid",
 			CertPath: cp, KeyPath: kp, Remark: "从宝塔整机包导入", CreatedAt: now(),
 		})
 	}
 	db.save()
-	if err := refreshSiteConfsForDomain(domain); err != nil {
-		return "证书装好了，但站点配置重发失败（" + err.Error() + "），去「我的网站」把这个站保存一次就接上了", nil
+	var refreshErr error
+	for _, n := range append([]string{domain}, names...) {
+		if e := refreshSiteConfsForDomain(n); e != nil && refreshErr == nil {
+			refreshErr = e
+		}
+	}
+	if refreshErr != nil {
+		return "证书装好了，但站点配置重发失败（" + refreshErr.Error() + "），去「我的网站」把这个站保存一次就接上了", nil
 	}
 	return "证书装好了", nil
 }

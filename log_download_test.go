@@ -24,7 +24,7 @@ func TestLogrotateConfText(t *testing.T) {
 	for _, want := range []string{
 		dir + "/*.log",
 		"daily",
-		"size 100M",
+		"maxsize 100M",
 		"rotate 7",
 		"compress",
 		"delaycompress",

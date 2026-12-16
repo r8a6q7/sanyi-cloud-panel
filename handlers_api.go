@@ -889,9 +889,13 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				if want > 1 {
 					want = 1
 				}
-				if why := checkPreferWWW(*s, want); why != "" {
-					failJSON(w, why, 1)
-					return
+				// 只在「从关到开」时拦。已经开着、这次没动这个开关的
+				// （比如只改备注），别拿证书的事把整张表单挡回来。
+				if want == 1 && s.PreferWWW != 1 {
+					if why := checkPreferWWW(*s, want); why != "" {
+						failJSON(w, why, 1)
+						return
+					}
 				}
 				s.PreferWWW = want
 			}
@@ -933,7 +937,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), sitePortOf(*s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
 			if cerr != nil {
 				failJSON(w, cerr.Error(), 1)
 				return
@@ -1151,6 +1155,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if strings.HasPrefix(domain, "www.") {
 		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
 	}
+	plainServerName := serverName
 
 	// 「让 www 当主地址」：主 server 只认 www，裸域另开一个 server 专门挪过去。
 	// 只对绑了域名、走 80 的站有意义——靠端口访问的站没人用域名找它。
@@ -1185,6 +1190,14 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	}
 	cp, kp := siteCertFor(domain)
 	useHTTPS := cp != "" && kp != ""
+
+	// 兜底：要跳 www，但手上这张证书并不覆盖 www（改了域名、证书被换掉、
+	// 台账被外部改过都可能这样）。这时候还跳过去，浏览器只会甩一串证书警告，
+	// 比不跳更糟。宁可按老样子两个名字都认，等证书补上来自动恢复。
+	if canonHost != "" && useHTTPS && !certCoversHost(canonHost) {
+		canonHost, apexHost = "", ""
+		serverName = plainServerName
+	}
 
 	// 站点根下自己放了 404.html 的，就用它当找不到页面时给的那个页。
 	// 只对不跑 PHP 的站生效：WordPress 的 404 是它自己算出来渲染的，

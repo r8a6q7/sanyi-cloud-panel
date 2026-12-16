@@ -94,7 +94,9 @@ func refreshSiteConfsForDomain(domain string) error {
 	}
 	var firstErr error
 	for _, s := range db.Sites {
-		if !strings.EqualFold(strings.TrimSpace(s.Domain), domain) {
+		// 用归一过的 d 比，别拿原始入参比：上游传进来的可能是
+		// "WWW.Example.com "，多一个空格、大小写不同就整站匹配不上。
+		if strings.ToLower(strings.TrimSpace(s.Domain)) != d {
 			continue
 		}
 		if s.Name == "" || !safeToken(s.Name) {

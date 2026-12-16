@@ -858,6 +858,10 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 	keyPEM := strVal(m, "key_pem")
 
 	var certPath, keyPath string
+	// 粘进来的证书到底管哪几个名字，以证书文件里的 SAN 为准。
+	// 只记主域名的话，同一张证书管着的 www 在台账里等于不存在：
+	// 绑 www 的站拿不到、开「让 www 当主地址」还会被拦下来说证书不全。
+	var certDomains []string
 	if strings.TrimSpace(certPEM) != "" || strings.TrimSpace(keyPEM) != "" {
 		// 用户把证书内容粘进来了：这才是"真装上"。写到固定目录，校验能解析、
 		// 私钥能对上证书，然后让站点配置去引用它。
@@ -895,6 +899,7 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		certPath, keyPath = cp, kp
+		certDomains = readCertDNSNames(cp)
 		// 证书里带着签发机构和有效期，比手填的准
 		m["issuer"] = issuer
 		m["valid_from"] = vf
@@ -903,7 +908,7 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 
 	id := db.next("ssl_certs")
 	db.Certs = append(db.Certs, SSLCert{
-		ID: id, Domain: domain, Issuer: strVal(m, "issuer"),
+		ID: id, Domain: domain, Domains: certDomains, Issuer: strVal(m, "issuer"),
 		ValidFrom: strVal(m, "valid_from"), ValidTo: strVal(m, "valid_to"),
 		Status: "valid", Remark: strVal(m, "remark"), CreatedAt: now(),
 		CertPath: certPath, KeyPath: keyPath,
@@ -916,8 +921,16 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 			"信息记下了。但要 https 真的能用，得把证书内容粘进来，或者直接用「申请免费证书」")
 		return
 	}
-	if err := refreshSiteConfsForDomain(domain); err != nil {
-		failJSON(w, "证书装好了，但站点配置重发失败（"+err.Error()+"）。去「我的网站」把这个站保存一次就接上了", 1)
+	// 这张证书管着几个名字，就把几个名字的站都接上
+	refreshNames := append([]string{domain}, certDomains...)
+	var refreshErr error
+	for _, n := range refreshNames {
+		if e := refreshSiteConfsForDomain(n); e != nil && refreshErr == nil {
+			refreshErr = e
+		}
+	}
+	if refreshErr != nil {
+		failJSON(w, "证书装好了，但站点配置重发失败（"+refreshErr.Error()+"）。去「我的网站」把这个站保存一次就接上了", 1)
 		return
 	}
 	okJSON(w, map[string]any{"id": id}, "证书装好了，https://"+domain+" 现在能访问")
@@ -993,6 +1006,9 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		domain := db.Certs[i].Domain
+		// 这张证书管的所有名字：只按主域名刷，绑 www 的那个独立站
+		// 配置里还引着已经删掉的文件，nginx -t 当场失败，整机站点一起起不来。
+		names := append([]string{domain}, db.Certs[i].Domains...)
 		if !certBelongsTo(r, domain) {
 			failJSON(w, "这个证书对应的域名不属于你", 1)
 			return
@@ -1002,8 +1018,14 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 		// 站点配置里还引着这张证书的话，得先把它从配置里摘掉。
 		// 只删台账不重发，配置就指向一个被清空的路径，nginx -t 当场失败，
 		// 这台机器上所有站点一起起不来。
-		if err := refreshSiteConfsForDomain(domain); err != nil {
-			failJSON(w, "证书记录已删，但站点配置没切回 HTTP（"+err.Error()+"）。去「我的网站」把这个站保存一次", 1)
+		var refreshErr error
+		for _, n := range names {
+			if e := refreshSiteConfsForDomain(n); e != nil && refreshErr == nil {
+				refreshErr = e
+			}
+		}
+		if refreshErr != nil {
+			failJSON(w, "证书记录已删，但站点配置没切回 HTTP（"+refreshErr.Error()+"）。去「我的网站」把这个站保存一次", 1)
 			return
 		}
 		db.logOp(sessionOf(r).Username, "删除证书", domain)

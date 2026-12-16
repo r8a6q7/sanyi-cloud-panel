@@ -454,8 +454,11 @@ func upsertRenewedCert(domain string) error {
 	fullchain := filepath.Join(sslDirFor(domain), "fullchain.pem")
 	key := filepath.Join(sslDirFor(domain), "key.pem")
 	if issuer, vf, vt, err := readCertMeta(fullchain); err == nil {
+		// 名单以证书文件里的 SAN 为准：续期前填的可能是猜的，
+		// 续期后文件里写的就是这张证书真正管的名字。
+		names := readCertDNSNames(fullchain)
 		upsertCert(&SSLCert{
-			Domain: domain, Issuer: issuer, ValidFrom: vf, ValidTo: vt,
+			Domain: domain, Domains: names, Issuer: issuer, ValidFrom: vf, ValidTo: vt,
 			Status: certStatusByExpiry(vt), CertPath: fullchain, KeyPath: key,
 			Remark: "acme.sh 续期", CreatedAt: now(),
 		})
@@ -535,6 +538,42 @@ func readCertMeta(path string) (issuer, validFrom, validTo string, err error) {
 		c.NotAfter.Local().Format("2006-01-02 15:04:05"), nil
 }
 
+// readCertDNSNames 从证书文件里读出它到底覆盖了哪几个名字。
+//
+// 为什么要有这个：续期、手工登记这些路径只知道"主域名"，写台账时
+// 如果照着主域名重建一条记录，那张证书管着的 www 就丢了——绑 www 的站
+//
+//	Suddenly 找不到证书，https 直接失效。证书文件里的 SAN 才是真答案。
+func readCertDNSNames(path string) []string {
+	data, err := os.ReadFile(path) // #nosec G304 -- 路径由程序内部元数据给出
+	if err != nil {
+		return nil
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil
+	}
+	c, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(c.DNSNames)+1)
+	seen := map[string]bool{}
+	add := func(n string) {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if n == "" || seen[n] {
+			return
+		}
+		seen[n] = true
+		names = append(names, n)
+	}
+	add(c.Subject.CommonName)
+	for _, n := range c.DNSNames {
+		add(n)
+	}
+	return names
+}
+
 // issuerFriendly 把证书里那串机构名换成用户看得懂的说法。
 //
 // Let's Encrypt 的中间证书 CN 是随机化的代号（YE1、YE2、E5、E6……），
@@ -577,6 +616,11 @@ func certStatusByExpiry(validTo string) string {
 func upsertCert(c *SSLCert) {
 	for i := range db.Certs {
 		if strings.EqualFold(db.Certs[i].Domain, c.Domain) {
+			// 只带主域名回来的调用（续期、手工登记、搬迁）不能把
+			// "这张证书还管哪些名字"抹掉——抹掉就等于 www 那边突然没证书了。
+			if len(c.Domains) == 0 && len(db.Certs[i].Domains) > 0 {
+				c.Domains = append([]string(nil), db.Certs[i].Domains...)
+			}
 			if c.ID == 0 {
 				c.ID = db.Certs[i].ID
 			}

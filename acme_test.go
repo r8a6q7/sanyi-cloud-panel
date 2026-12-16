@@ -89,7 +89,9 @@ func TestReadCertMeta(t *testing.T) {
 	if issuer != "测试签发机构" {
 		t.Errorf("签发机构不对: %q", issuer)
 	}
-	if !strings.Contains(vf, nb.Format("2006-01-02")) || !strings.Contains(vt, na.Format("2006-01-02")) {
+	// readCertMeta 换成本机时区再格式化；比对也要走本地时区，
+	// 否则本地 0 点到 8 点之间跑（UTC 还在前一天）会假报失败。
+	if !strings.Contains(vf, nb.Local().Format("2006-01-02")) || !strings.Contains(vt, na.Local().Format("2006-01-02")) {
 		t.Errorf("有效期不对: %q 至 %q", vf, vt)
 	}
 	if got := certStatusByExpiry(vt); got != "valid" {

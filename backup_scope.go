@@ -54,6 +54,11 @@ type manifestSite struct {
 	// 只能存相对路径：清单是跨机器搬的，存绝对路径导到另一台机器上
 	// 就指到一个不存在的地方，站直接 404。
 	DocSub string `json:"doc_sub,omitempty"`
+	// 站点自己的两个开关也带走：整站搬到新机器，结果 https 强制和
+	// 「让 www 当主地址」都回到默认，站长打开一看就是"搬丢了"。
+	// 用 omitempty，老面板读新包、新面板读老包都不出事。
+	ForceHTTPS int `json:"force_https,omitempty"`
+	PreferWWW  int `json:"prefer_www,omitempty"`
 }
 
 type manifestDB struct {
@@ -254,7 +259,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		man.Sites = append(man.Sites, manifestSite{
 			Name: s.Name, Domain: s.Domain, RootPath: root,
 			Port: s.Port, PHP: s.PHPEnabled, PHPVersion: s.PHPVersion, Remark: s.Remark,
-			DocSub: docSubOf(s),
+			DocSub: docSubOf(s), ForceHTTPS: s.ForceHTTPS, PreferWWW: s.PreferWWW,
 		})
 	}
 

@@ -338,7 +338,8 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	if docRoot != "" {
 		nginxRoot = docRoot
 	}
-	conf, cerr := renderNginxConf(name, domain, nginxRoot, port, s.PHP, phpVer, false)
+	conf, cerr := renderNginxConf(name, domain, nginxRoot, port, s.PHP, phpVer, s.ForceHTTPS == 1,
+		nginxOpts{PreferWWW: s.PreferWWW == 1})
 	if cerr != nil {
 		return nil, cerr.Error()
 	}
@@ -371,6 +372,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	site := Site{
 		ID: id, Name: name, Domain: domain, RootPath: root, DocRoot: docRoot,
 		Port: port, PHPEnabled: s.PHP, PHPVersion: phpVer, Status: 1, Remark: s.Remark,
+		ForceHTTPS: s.ForceHTTPS, PreferWWW: s.PreferWWW,
 		OwnerID: owner, CreatedAt: now(),
 	}
 	db.Sites = append(db.Sites, site)

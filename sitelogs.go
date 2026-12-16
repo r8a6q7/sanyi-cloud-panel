@@ -280,7 +280,9 @@ func logrotateConfText() string {
 	return logrotateMarker + "\n" +
 		siteLogDirPath() + "/*.log {\n" +
 		"    daily\n" +
-		"    size " + itoa(logrotateSizeM) + "M\n" +
+		// maxsize 而不是 size：size 会让 daily 失效（不满就永不轮转），
+		// 日志能攒成一个巨无霸；maxsize 是"到点也转、超限也转"。
+		"    maxsize " + itoa(logrotateSizeM) + "M\n" +
 		"    rotate " + itoa(logrotateKeep) + "\n" +
 		"    missingok\n" +
 		"    notifempty\n" +
