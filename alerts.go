@@ -91,7 +91,7 @@ type alertConf struct {
 	Mail     mailConf
 }
 
-func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, conf alertConf) {
+func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, exts []Database, conf alertConf) {
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	if db == nil {
@@ -99,7 +99,15 @@ func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, conf alertConf
 	} else {
 		sites = append([]Site(nil), db.Sites...)
 		certs = append([]SSLCert(nil), db.Certs...)
-		dbCount = len(db.Dbs)
+		// dbCount 只数"在这台机器上的库"：它被用来判断本机数据库服务是不是该在。
+		// 把外部库数进来，一台只连云数据库的机器会天天被告知"数据库服务没起来"。
+		for _, d := range db.Dbs {
+			if d.External {
+				exts = append(exts, d)
+				continue
+			}
+			dbCount++
+		}
 		conf = alertConf{
 			Enabled:  db.getSetting("alert_enabled") != "0",
 			DiskPct:  alertDiskWarnPct(),
@@ -119,12 +127,13 @@ func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, conf alertConf
 
 func collectAlerts() []Alert {
 	var out []Alert
-	sites, certs, dbCount, conf := alertSnapshot()
+	sites, certs, dbCount, exts, conf := alertSnapshot()
 	out = append(out, alertPanelWrite()...)
 	out = append(out, alertDisks(conf.DiskPct)...)
 	out = append(out, alertSites(sites)...)
 	out = append(out, alertCerts(certs, conf.CertDays)...)
 	out = append(out, alertDatabase(dbCount)...)
+	out = append(out, alertExternalDBs(exts)...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -346,6 +355,40 @@ func alertDatabase(dbCount int) []Alert {
 	}}
 }
 
+// 自检 6：登记的外部数据库还连不连得上。
+// 本机库由 alertDatabase 管；外部库在那台机器上，本机服务起来也说明不了它好不好，
+// 只能真连一次。几个库并发查，总时长不随库数线性涨，不会把巡检拖垮。
+func alertExternalDBs(exts []Database) []Alert {
+	if len(exts) == 0 {
+		return nil
+	}
+	type res struct {
+		d   Database
+		err error
+	}
+	ch := make(chan res, len(exts))
+	for _, d := range exts {
+		go func(d Database) { ch <- res{d, pingExternalDB(d)} }(d)
+	}
+	out := []Alert{}
+	for range exts {
+		r := <-ch
+		if r.err == nil {
+			continue
+		}
+		out = append(out, Alert{
+			Key:    "db:ext:" + strconv.Itoa(r.d.ID),
+			Level:  stError,
+			Kind:   "db",
+			Title:  "外部数据库「" + r.d.Name + "」连不上了",
+			Detail: "它在那台机器上（" + dbAddrOf(r.d) + "）：" + r.err.Error() + "。用着这个库的网站会打不开，或者存不了东西。",
+			Action: "到「数据库」点这条的「测一下」看具体原因。密码或白名单变了，得去那台机器上改。",
+			Page:   "/databases",
+		})
+	}
+	return out
+}
+
 // ---------- 状态机：什么时候该发通知 ----------
 
 type alertRecord struct {
@@ -513,7 +556,7 @@ func runAlertRound(now time.Time) int {
 	cur := collectAlerts()
 	setAlertCache(cur, now)
 
-	_, _, _, conf := alertSnapshot()
+	_, _, _, _, conf := alertSnapshot()
 	if !conf.Enabled {
 		return 0
 	}

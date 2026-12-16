@@ -240,3 +240,44 @@ func testReq(method, path, body string) *http.Request {
 func errStr(s string) error { return errors.New(s) }
 
 func mysqlParseDSNForTest(dsn string) (*mysql.Config, error) { return mysql.ParseDSN(dsn) }
+
+// 一台机器只连云数据库时，不能因为"本机没库"就报"数据库服务没起来"；
+// 反过来，外部库自己连不上必须报出来，不能只靠用户偶然点开某个站才发现。
+func TestAlertsSplitLocalAndExternalDBs(t *testing.T) {
+	withTestDB(t, func() {
+		db.Dbs = []Database{
+			{ID: 1, Name: "local_one", Account: "u", Host: "localhost"},
+			// 1 号端口没人听：立刻拒绝，不用等超时
+			{ID: 2, Name: "cloud_blog", Account: "u", Host: "127.0.0.1", Port: 1, External: true},
+		}
+		_, _, dbCount, exts, _ := alertSnapshot()
+		if dbCount != 1 {
+			t.Fatalf("本机库该只数出 1 个，实际 %d", dbCount)
+		}
+		if len(exts) != 1 || exts[0].Name != "cloud_blog" {
+			t.Fatalf("外部库没挑出来：%v", exts)
+		}
+
+		got := alertExternalDBs(exts)
+		if len(got) != 1 {
+			t.Fatalf("外部库连不上该报 1 条，实际 %d 条", len(got))
+		}
+		a := got[0]
+		if a.Level != stError || !strings.Contains(a.Title, "cloud_blog") {
+			t.Fatalf("告警写错了：%+v", a)
+		}
+		if strings.Contains(strings.ToLower(a.Detail), "connection refused") {
+			t.Fatalf("把英文原样丢给用户了：%s", a.Detail)
+		}
+		if a.Page != "/databases" {
+			t.Fatalf("该带去数据库页，实际 %s", a.Page)
+		}
+	})
+}
+
+// 没有外部库时不能凭空冒出告警。
+func TestAlertExternalDBsEmpty(t *testing.T) {
+	if got := alertExternalDBs(nil); len(got) != 0 {
+		t.Fatalf("没有外部库却报了 %d 条", len(got))
+	}
+}
