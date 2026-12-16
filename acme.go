@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
 	"net/mail"
@@ -44,6 +45,45 @@ func runArgs(bin string, args []string, timeout time.Duration) (string, int, err
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- 已人工复核
+	out := &capBuffer{limit: 128 << 10}
+	c.Stdout = out
+	c.Stderr = out
+	err := c.Run()
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	} else if err != nil && ctx.Err() != nil {
+		return strings.TrimSpace(out.String()), -1, fmt.Errorf("执行超时")
+	}
+	return strings.TrimSpace(out.String()), code, err
+}
+
+// acmeShHome acme.sh 正式的工作目录。面板是 systemd 拉起来的服务，环境里可能
+// 没有 HOME；acme.sh 内部用 "${LE_WORKING_DIR:-$HOME/.acme.sh}" 算自己的地盘，
+// HOME 空着就变成 "/.acme.sh"——装好的脚本在 /root 下，证书数据却写在根目录，
+// cron 续期时按 /root 找又找不到，九十天后证书悄悄过期没人知道。
+// 所以每次调用都把这两个变量钉死，不指望环境。
+const (
+	acmeShHome     = "/root"
+	acmeWorkDir    = "/root/.acme.sh"
+	acmeShBinaryAt = "/root/.acme.sh/acme.sh"
+)
+
+// acmeEnv 给 acme.sh 用的固定环境：在继承当前环境的基础上，把 HOME 和
+// LE_WORKING_DIR 摆正。
+func acmeEnv() []string {
+	env := os.Environ()
+	env = append(env, "HOME="+acmeShHome, "LE_WORKING_DIR="+acmeWorkDir)
+	return env
+}
+
+// acmeRun 跑一次 acme.sh。所有签发、续期、装证书都得走这里——
+// 直接 runArgs 会丢 HOME，证书会存到奇怪的地方去。
+func acmeRun(bin string, args []string, timeout time.Duration) (string, int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- bin 来自 findAcmeBin，参数由程序内部拼
+	c.Env = acmeEnv()
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
 	c.Stderr = out
@@ -102,13 +142,14 @@ func runRootStdinText(bin string, args []string, stdin string, timeout time.Dura
 	return strings.TrimSpace(out.String()), code, runErr
 }
 
-// findAcmeBin 按顺序找 acme.sh：运行用户家目录、root 家目录、PATH。
+// findAcmeBin 按顺序找 acme.sh：root 家目录、运行用户家目录、根目录下那个、PATH。
+//
+// "/.acme.sh" 这一条是给装歪的机器擦屁股的：面板以 root 身份、由 systemd 拉起时
+// 环境里可能根本没有 HOME，acme.sh 官方安装脚本拿 $HOME 拼路径，HOME 是空串就
+// 拼成 "/.acme.sh"，装完看着成功、面板却死活找不到，用户只看到"安装失败"。
+// 现在安装时会显式给 HOME，这条只是兜底。
 func findAcmeBin() string {
-	candidates := []string{}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates, filepath.Join(home, ".acme.sh", "acme.sh"))
-	}
-	candidates = append(candidates, "/root/.acme.sh/acme.sh")
+	candidates := acmeCandidates()
 	for _, p := range candidates {
 		if isExecutable(p) {
 			return p
@@ -120,6 +161,17 @@ func findAcmeBin() string {
 	return ""
 }
 
+// acmeCandidates 依次试试这些位置。
+func acmeCandidates() []string {
+	candidates := []string{"/root/.acme.sh/acme.sh"}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if p := filepath.Join(home, ".acme.sh", "acme.sh"); p != "/root/.acme.sh/acme.sh" {
+			candidates = append(candidates, p)
+		}
+	}
+	return append(candidates, "/.acme.sh/acme.sh")
+}
+
 func isExecutable(p string) bool {
 	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 		return fi.Mode()&0o111 != 0
@@ -127,15 +179,91 @@ func isExecutable(p string) bool {
 	return false
 }
 
+// acmeInstallCmd 装 acme.sh 的命令，写死，不含任何用户输入。
+//
+// 开头的 export HOME 不是装饰：面板是 systemd 拉起来的系统服务，环境里可能
+// 没有 HOME。acme.sh 的安装脚本用 "$HOME/.acme.sh"，HOME 空着就装到根目录
+// "/.acme.sh"——脚本自己还说 "Install success!"，面板按 /root 去找就找不着，
+// 报"安装失败"，用户完全没线索。真机上就是这么撞的，必须显式给。
+const acmeInstallCmd = "export HOME=/root; curl -fsSL https://get.acme.sh | sh"
+
+// acmeCronLine 这条 acme.sh 该有的续期任务。
+func acmeCronLine(bin string) string {
+	return "39 4,10,16,22 * * * \"" + bin + "\" --cron --home \"" + filepath.Dir(bin) + "\" > /dev/null"
+}
+
+// rewriteAcmeCron 只做文本处理，方便单独测。
+// 规则：所有 acme.sh 的 --cron 行只留一条，且必须是当前这份 acme.sh；
+// 指向别处的（老版本落到 "/.acme.sh" 那种）一律删掉。
+func rewriteAcmeCron(cur, bin string) (string, bool) {
+	want := acmeCronLine(bin)
+	var keep []string
+	seenWant := false
+	changed := false
+	for _, ln := range strings.Split(cur, "\n") {
+		t := strings.TrimSpace(strings.ReplaceAll(ln, "\r", ""))
+		if t == "" {
+			continue
+		}
+		if strings.Contains(t, "acme.sh") && strings.Contains(t, "--cron") {
+			if t == want {
+				if seenWant {
+					changed = true // 重复的也去掉
+					continue
+				}
+				seenWant = true
+				keep = append(keep, t)
+				continue
+			}
+			changed = true // 指着别处，删
+			continue
+		}
+		keep = append(keep, t)
+	}
+	if !seenWant {
+		keep = append(keep, want)
+		changed = true
+	}
+	return strings.Join(keep, "\n") + "\n", changed
+}
+
+// ensureAcmeCron 把续期任务校正到当前这份 acme.sh 上。
+//
+// 这件事必须做，因为它是"坏了也不吭声"的典型：旧版面板在 HOME 为空时装到了
+// "/.acme.sh"，acme.sh 顺手往 crontab 写了一条指向那里的续期任务；后来那个目录
+// 被清掉，cron 每 6 小时去跑一个不存在的脚本，不留任何报错。九十天后证书到期，
+// 用户看到的是"网站突然打不开了"，根本想不到三个月前埋的雷。
+func ensureAcmeCron(bin string) error {
+	cur := runCmdTimeout("crontab -l 2>/dev/null || true", acmeOtherTimeout)
+	if strings.HasPrefix(cur, "（") {
+		cur = "" // 没有 crontab 时 runCmdTimeout 的占位文案，别当成内容写回去
+	}
+	next, changed := rewriteAcmeCron(cur, bin)
+	if !changed {
+		return nil
+	}
+	tmp := filepath.Join(os.TempDir(), "sanyi-crontab-"+randHex(4))
+	if err := os.WriteFile(tmp, []byte(next), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	out := runCmdTimeout("crontab "+tmp, acmeOtherTimeout)
+	if strings.Contains(out, "error") || strings.Contains(out, "No such") {
+		return fmt.Errorf("续期任务写不进去：%s", out)
+	}
+	return nil
+}
+
 // ensureAcmeBin 找不到就用官方脚本装一次；安装命令是写死的，不含任何用户输入。
 func ensureAcmeBin() (string, error) {
 	if p := findAcmeBin(); p != "" {
+		_ = ensureAcmeCron(p) // 已经有 acme.sh 也可能带着旧版留下的哑炮 cron
 		return p, nil
 	}
-	// 固定命令：下载官方安装脚本并执行；acme.sh 安装时会自己装好每日自动续期的 cron。
-	install := "curl -fsSL https://get.acme.sh | sh"
-	out := runCmdTimeout(install, acmeOtherTimeout)
+	// 装的时候 acme.sh 会自己写好每日自动续期的 cron。
+	out := runCmdTimeout(acmeInstallCmd, acmeOtherTimeout)
 	if p := findAcmeBin(); p != "" {
+		_ = ensureAcmeCron(p)
 		return p, nil
 	}
 	return "", fmt.Errorf("acme.sh 安装失败：%s", out)
@@ -198,10 +326,10 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	if email != "" {
 		issueArgs = append(issueArgs, "--accountemail", email)
 	}
-	out, code, err := runArgs(bin, issueArgs, acmeIssueTimeout)
+	out, code, err := acmeRun(bin, issueArgs, acmeIssueTimeout)
 	if err != nil {
 		// 已签发过、证书仍有效时 acme.sh 返回非零提示“无需重复申请”，可继续走安装步骤
-		if !strings.Contains(out, "Skip, Next renewal time") && !strings.Contains(out, "Cert exists") {
+		if !acmeSaysSkip(out) && !strings.Contains(out, "Cert exists") {
 			return nil, fmt.Errorf("%s：%s", acmeHumanHint(out), tailLog(out))
 		}
 	}
@@ -218,7 +346,7 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	key := filepath.Join(dir, "key.pem")
 	installArgs := []string{"--install-cert", "-d", domain, "--ecc",
 		"--fullchain-file", fullchain, "--key-file", key}
-	if out2, _, err2 := runArgs(bin, installArgs, acmeOtherTimeout); err2 != nil {
+	if out2, _, err2 := acmeRun(bin, installArgs, acmeOtherTimeout); err2 != nil {
 		return nil, fmt.Errorf("证书文件没装上：%s", acmeHumanHint(out2))
 	}
 
@@ -254,7 +382,7 @@ func issueCertificate(domain, email string) (*SSLCert, error) {
 
 // renewCertificate 手动续期（同步版：续期 + 记账）。
 func renewCertificate(domain string, force bool) error {
-	if err := renewCertificateFiles(domain, force); err != nil {
+	if _, err := renewCertificateFiles(domain, force); err != nil {
 		return err
 	}
 	return upsertRenewedCert(domain)
@@ -275,34 +403,54 @@ func upsertRenewedCert(domain string) error {
 }
 
 // renewCertificateFiles 只跑 acme 续期和装文件，不记账——慢的一半放在锁外。
-func renewCertificateFiles(domain string, force bool) error {
+//
+// 返回 skipped 表示"证书还没到该续的时候，acme 按规矩跳过了"。这**不是失败**：
+// acme.sh 这时会打一句 "Skipping. Next renewal time is ..." 并以非零码退出，
+// 早先面板把它当成签发失败，提示用户"去放行 80 端口、查域名解析"——用户照着
+// 折腾一圈，其实什么都没坏。真机上撞到过，必须分开。
+func renewCertificateFiles(domain string, force bool) (skipped bool, err error) {
 	domain = strings.TrimSpace(domain)
 	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
 		domain = ascii
 	}
 	if !validDomain(domain) {
-		return fmt.Errorf("域名不合法：%s", domain)
+		return false, fmt.Errorf("域名不合法：%s", domain)
 	}
 	bin, err := ensureAcmeBin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	args := []string{"--renew", "-d", domain, "--ecc"}
 	if force {
 		args = append(args, "--force")
 	}
-	out, code, err := runArgs(bin, args, acmeIssueTimeout)
+	out, code, err := acmeRun(bin, args, acmeIssueTimeout)
 	if err != nil && code != 0 {
-		return fmt.Errorf("%s：%s", acmeHumanHint(out), tailLog(out))
+		// "Skipping. Next renewal time is ..."：还没到续期时间，正常跳过
+		if acmeSaysSkip(out) {
+			return true, nil
+		}
+		return false, fmt.Errorf("%s：%s", acmeHumanHint(out), tailLog(out))
 	}
 	// 续期后重新安装到固定路径，保证文件是最新的
 	fullchain := filepath.Join(sslDirFor(domain), "fullchain.pem")
 	key := filepath.Join(sslDirFor(domain), "key.pem")
-	if out2, _, err2 := runArgs(bin, []string{"--install-cert", "-d", domain, "--ecc",
+	if out2, _, err2 := acmeRun(bin, []string{"--install-cert", "-d", domain, "--ecc",
 		"--fullchain-file", fullchain, "--key-file", key}, acmeOtherTimeout); err2 != nil {
-		return fmt.Errorf("新证书没装上：%s", acmeHumanHint(out2))
+		if acmeSaysSkip(out2) {
+			return true, nil
+		}
+		return false, fmt.Errorf("新证书没装上：%s", acmeHumanHint(out2))
 	}
-	return nil
+	return false, nil
+}
+
+// acmeSaysSkip 认出 acme.sh 那句"还没到续期时间，跳过"。
+// 它同时用了几种说法，版本之间不太一样，能对上的都认。
+func acmeSaysSkip(out string) bool {
+	return strings.Contains(out, "Skipping") ||
+		strings.Contains(out, "Skip, Next renewal time") ||
+		strings.Contains(out, "Next renewal time is")
 }
 
 // readCertMeta 解析 fullchain 第一张证书，取签发机构和有效期。
@@ -319,9 +467,38 @@ func readCertMeta(path string) (issuer, validFrom, validTo string, err error) {
 	if err != nil {
 		return "", "", "", err
 	}
-	return c.Issuer.CommonName,
-		c.NotBefore.Format("2006-01-02 15:04:05"),
-		c.NotAfter.Format("2006-01-02 15:04:05"), nil
+	// 证书里存的是 UTC（GMT）。直接格式化会让人看到"早上 8 点签的"，
+	// 实际是下午 4 点——换成本机时区再给人看。
+	return issuerFriendly(c.Issuer),
+		c.NotBefore.Local().Format("2006-01-02 15:04:05"),
+		c.NotAfter.Local().Format("2006-01-02 15:04:05"), nil
+}
+
+// issuerFriendly 把证书里那串机构名换成用户看得懂的说法。
+//
+// Let's Encrypt 的中间证书 CN 是随机化的代号（YE1、YE2、E5、E6……），
+// 直接把 CommonName 摆到"谁签的"那一列，用户看到的是一个"YE2"，
+// 既不知道是哪家、也不知道是不是正经机构。这里挑人认的字段：
+// 有 Organization 用 Organization，都没有才退回 CommonName。
+func issuerFriendly(n pkix.Name) string {
+	org := ""
+	if len(n.Organization) > 0 {
+		org = strings.TrimSpace(n.Organization[0])
+	}
+	cname := strings.TrimSpace(n.CommonName)
+	switch {
+	case strings.Contains(strings.ToLower(org), "let's encrypt"):
+		return "Let's Encrypt（免费）"
+	case org == "ZeroSSL":
+		return "ZeroSSL（免费）"
+	case org != "" && org != cname:
+		return org
+	case cname != "":
+		return cname
+	case org != "":
+		return org
+	}
+	return "（没读到）"
 }
 
 func certStatusByExpiry(validTo string) string {

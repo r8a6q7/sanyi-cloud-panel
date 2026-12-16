@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -127,11 +128,30 @@ func runSSLRenew(domain string, force bool, user string) {
 		}
 	}()
 	sslJob.setStage("正在续期（要连外网）")
-	if err := renewCertificateFiles(domain, force); err != nil {
+	skipped, err := renewCertificateFiles(domain, force)
+	if err != nil {
 		storeMu.Lock()
 		db.logOp(user, "续期证书失败", domain)
 		storeMu.Unlock()
 		sslJob.failWith(domain, err.Error())
+		return
+	}
+	if skipped {
+		// 证书还没到期，acme 按规矩不续。这不是失败，别让用户以为出事了
+		storeMu.Lock()
+		until := ""
+		for _, c := range db.Certs {
+			if strings.EqualFold(c.Domain, domain) {
+				until = c.ValidTo
+			}
+		}
+		storeMu.Unlock()
+		msg := "这张证书还没到该续的时候，面板和 acme 都没动它。"
+		if until != "" {
+			msg += "现在这张有效期到 " + until + "，到期前 30 天左右会自动续。"
+		}
+		msg += "想现在就换一张新的，点「强制续期」。"
+		sslJob.succeed(domain, msg)
 		return
 	}
 	sslJob.setStage("续好了，正在重发站点配置")
