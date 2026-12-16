@@ -113,7 +113,8 @@ async function goPath(p) {
       if (f.is_dir) {
         ops = `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       } else if (isArchive(f.name)) {
-        ops = `<button class="btn btn-sm btn-primary" data-act="unzip" data-rel="${rel}" data-name="${name}">解压</button> <button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+        // 压缩包不给「编辑」：编辑器里打开是一堆乱码，手一存包就废了
+        ops = `<button class="btn btn-sm btn-primary" data-act="unzip" data-rel="${rel}" data-name="${name}">解压</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       } else {
         ops = `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       }
@@ -205,27 +206,34 @@ function bindDrag() {
     const dt = ev.dataTransfer;
     if (!dt) return;
     const items = [];
+    const bad = [];
     // 新版浏览器：能拿到文件夹，递归进去
     const entries = Array.from(dt.items || [])
       .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null))
       .filter(Boolean);
     if (entries.length) {
-      for (const en of entries) await walkEntry(en, "", items);
+      for (const en of entries) await walkEntry(en, "", items, bad);
     } else {
-      // 老浏览器：只能拿到文件，文件夹会丢
+      // 老浏览器：只能拿到文件，文件夹会直接丢
       Array.from(dt.files || []).forEach((f) => items.push({ file: f, rel: f.name }));
     }
     if (!items.length) return Sanyi.toast("没识别到文件，换个浏览器试试，或者点「上 传 文 件」", "error");
+    // 浏览器读不出来的东西（大多是被占用、或没权限的目录）必须说出来，
+    // 不然用户以为整包都传上去了，实际少了一块
+    if (bad.length) Sanyi.toast(`有 ${bad.length} 个没读出来（可能被别的程序占着）：${bad.slice(0, 3).join("、")}`, "error");
     startQueue(items);
   });
 }
 
 /* 递归读一个拖进来的条目。浏览器一次最多给 100 个子项，要反复读到空为止。 */
-function walkEntry(entry, prefix, out) {
+function walkEntry(entry, prefix, out, bad) {
   return new Promise((resolve) => {
     if (!entry) return resolve();
     if (entry.isFile) {
-      entry.file((f) => { out.push({ file: f, rel: prefix + entry.name }); resolve(); }, () => resolve());
+      entry.file(
+        (f) => { out.push({ file: f, rel: prefix + entry.name }); resolve(); },
+        () => { bad.push(prefix + entry.name); resolve(); }   // 读不出来要记账
+      );
       return;
     }
     if (!entry.isDirectory) return resolve();
@@ -234,13 +242,13 @@ function walkEntry(entry, prefix, out) {
     const readMore = () => {
       reader.readEntries(async (batch) => {
         if (!batch.length) {
-          for (const k of kids) await walkEntry(k, prefix + entry.name + "/", out);
+          for (const k of kids) await walkEntry(k, prefix + entry.name + "/", out, bad);
           resolve();
           return;
         }
         kids.push(...batch);
         readMore();
-      }, () => resolve());
+      }, () => { bad.push(prefix + entry.name + "/"); resolve(); });
     };
     readMore();
   });
@@ -252,6 +260,9 @@ const BATCH_MAX_BYTES = 120 * 1024 * 1024;
 
 function startQueue(items) {
   if (!items.length) return;
+  // 起点目录先定死：传的过程中用户点去别的目录，剩下的批次也得传回原来那儿，
+  // 不然一个文件夹会被劈成两半分在两个地方。
+  const base = curPath;
   const q = items.slice();
   let done = 0;
   const total = q.length;
@@ -279,7 +290,7 @@ function startQueue(items) {
       const names = batch.map((b) => b.rel);
       nm.textContent = batch.length === 1 ? names[0] : `${names[0]} 等 ${batch.length} 个`;
       try {
-        await postBatch(batch, (frac) => {
+        await postBatch(batch, base, (frac) => {
           bar.style.width = Math.round(((done + frac * batch.length) / total) * 100) + "%";
         });
       } catch (e) {
@@ -298,7 +309,7 @@ function startQueue(items) {
     goPath(curPath);
     if (archives.length === 1 && failed.length === 0) {
       const a = archives[0];
-      const rel = curPath ? `${curPath}/${a.file.name}` : a.file.name;
+      const rel = base ? `${base}/${a.file.name}` : a.file.name;
       setTimeout(() => openUnzip(rel, a.file.name), 400);
     } else if (archives.length > 1) {
       Sanyi.toast("压缩包传好了，在列表里点「解压」就能展开");
@@ -308,10 +319,10 @@ function startQueue(items) {
 
 /* 真的发出去。用 XHR 不是为了炫技——fetch 拿不到上传进度，
    传一个几十兆的包，页面一直不动，人会以为卡死了去点第二遍。 */
-function postBatch(batch, onProgress, confirmed) {
+function postBatch(batch, base, onProgress, confirmed) {
   return new Promise((resolve, reject) => {
     const fd = new FormData();
-    fd.append("path", curPath);
+    fd.append("path", base);
     batch.forEach((it) => {
       fd.append("rels", it.rel);
       fd.append("file", it.file, it.file.name);
@@ -330,7 +341,7 @@ function postBatch(batch, onProgress, confirmed) {
           danger: false, okText: "确认，动手", cancelText: "算了",
         });
         if (!ok) return reject(new Error("已取消"));
-        try { resolve(await postBatch(batch, onProgress, true)); } catch (e) { reject(e); }
+        try { resolve(await postBatch(batch, base, onProgress, true)); } catch (e) { reject(e); }
         return;
       }
       if (data.code !== 0) return reject(new Error(Sanyi.friendly(data.msg || "上传失败")));
@@ -359,9 +370,10 @@ function openUnzip(rel, name) {
         <div class="field"><label>解到哪里</label>
           <label class="fz-radio"><input type="radio" name="fz-dest" value="here" checked/> <span>就解在当前目录${curPath ? `（${Sanyi.esc(curPath)}/）` : "（网站根目录）"}</span></label>
           <label class="fz-radio"><input type="radio" name="fz-dest" value="folder"/> <span>新建一个 <code>${Sanyi.esc(stem)}/</code> 文件夹，解到里面</span></label>
-          <div class="fz-note">整站源码一般选第一个；只想先看看包里是什么，选第二个。</div>
+          <div class="fz-note">整站源码一般选第一个；只想先看看包里是什么，选第二个。要覆盖的是文件夹，会整个换成包里的版本。</div>
         </div>
-        <div class="fz-note" id="fz-unzip-msg">同名文件会被覆盖。真覆盖之前会再问你一次。</div>
+        <div class="fz-note" id="fz-unzip-msg">同名文件会被覆盖，真覆盖之前会再问你一次。</div>
+        <div class="fz-note" style="margin-top:8px">解出来要是文件名是乱码，是压缩包用了老式中文编码。在电脑上重新打一次包（编码选 UTF-8）再传就行。</div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>先不</button>
@@ -376,11 +388,14 @@ function openUnzip(rel, name) {
   btn.onclick = async () => {
     const mode = modal.querySelector('input[name="fz-dest"]:checked').value;
     btn.disabled = true;
-    btn.textContent = "正在解…";
-    msg.textContent = "正在解压，包大的话要等一会儿，别关页面。";
+    // 第一次只是"先看一眼会撞什么"，一个字节都没动 —— 按钮上别写"正在解"，
+    // 那时候用户看到的是一句"正在解压"，同时在弹窗里被问"要不要覆盖"，前后打架
+    btn.textContent = "先看一眼…";
+    msg.textContent = "先看一眼这个目录里有没有同名的，马上就好。";
     try {
       let d = await Sanyi.api("/api/files/unzip", "POST", { path: rel, mode, to: curPath, overwrite: false });
       if (d && d.need_confirm) {
+        btn.textContent = "等你决定";
         msg.textContent = `这个目录里已经有 ${d.count} 个同名的，等你点头才动手。`;
         const list = fmtTop(d.sample);
         const ok = await Sanyi.confirmDialog({
@@ -398,7 +413,12 @@ function openUnzip(rel, name) {
         msg.textContent = "正在解压，包大的话要等一会儿，别关页面。";
         d = await Sanyi.api("/api/files/unzip", "POST", { path: rel, mode, to: curPath, overwrite: true });
       }
-      Sanyi.toast(d.moved > 0 ? `解好了，共放进去 ${d.moved} 项` : "解好了");
+      // 报"多少个文件"比报"几个顶层条目"实在：整站包只有一个顶层文件夹，
+      // 说"放进去 1 项"用户会以为解空了
+      const where = d.dir ? `「${d.dir}/」` : "这个目录";
+      let done = d.files > 0 ? `解好了，${where}里多了 ${d.files} 个文件` : "解好了";
+      if (d.skipped > 0) done += `，${d.skipped} 个快捷方式没放进来`;
+      Sanyi.toast(done);
       modal.remove();
       goPath(curPath);
       if (d.hint) {

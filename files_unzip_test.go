@@ -378,6 +378,120 @@ func TestUnzipBrokenPackageLeavesDirAlone(t *testing.T) {
 }
 
 // 包里套了一层文件夹、首页在里面的情况，要提醒一句
+// 第一层的名字必须扫全：排在很后面的那个也不能漏，否则冲突检测白做。
+func TestTopNamesScanWholePackage(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "big.tar.gz")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for i := 0; i < 9000; i++ {
+		body := []byte("x")
+		if err := tw.WriteHeader(&tar.Header{Name: "A/f" + itoa(i) + ".txt", Mode: 0o644, Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write(body)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "B/index.html", Mode: 0o644, Size: 2}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(tw, "hi")
+	_ = tw.Close()
+	_ = gz.Close()
+	_ = f.Close()
+
+	tops, err := archiveTopNames("targz", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hasB bool
+	for _, n := range tops {
+		if n == "B" {
+			hasB = true
+		}
+	}
+	if !hasB {
+		t.Fatalf("第 9001 条才出现的 B 被漏扫了，冲突名单会少一项：%v", tops)
+	}
+}
+
+// 解压只该收拾"这次新解出来的东西"，不能顺手把站里原有文件的权限、属主抹平。
+func TestUnzipKeepsExistingFilesUntouched(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	old := filepath.Join(dst, "old.php")
+	if err := os.WriteFile(old, []byte("<?php"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(old, 0o777) // 用户特意放开的老文件
+
+	pkg := makeZip(t, map[string]string{"new.txt": "new"})
+	data, _ := os.ReadFile(pkg)
+	_ = os.WriteFile(filepath.Join(dst, "site.zip"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/site.zip", "to": "mysite"}))
+	if !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("解压失败：%s", w.Body.String())
+	}
+	fi, err := os.Stat(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o777 {
+		t.Fatalf("站里原有文件的权限被改了：%v（用户自己设的 0777 应该原样留着）", fi.Mode().Perm())
+	}
+}
+
+// 包里写着"谁都能写"的文件，落下来要收掉这一位
+func TestUnzipTightensLoosePermissions(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+
+	p := filepath.Join(t.TempDir(), "loose.tar.gz")
+	f, _ := os.Create(p)
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	body := "<?php echo 1;"
+	_ = tw.WriteHeader(&tar.Header{Name: "index.php", Mode: 0o777, Size: int64(len(body))})
+	_, _ = io.WriteString(tw, body)
+	_ = tw.Close()
+	_ = gz.Close()
+	_ = f.Close()
+	data, _ := os.ReadFile(p)
+	_ = os.WriteFile(filepath.Join(dst, "loose.tar.gz"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/loose.tar.gz", "to": "mysite"}))
+	if !strings.Contains(w.Body.String(), `"code":0`) {
+		t.Fatalf("解压失败：%s", w.Body.String())
+	}
+	fi, err := os.Stat(filepath.Join(dst, "index.php"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm()&0o002 != 0 {
+		t.Fatalf("776/777 这种「谁都能写」的权限没被收掉：%v", fi.Mode().Perm())
+	}
+}
+
+// 空包要说清楚，别让用户以为解成功了
+func TestUnzipEmptyPackageSaysSo(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	pkg := makeZip(t, map[string]string{})
+	data, _ := os.ReadFile(pkg)
+	_ = os.WriteFile(filepath.Join(dst, "empty.zip"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/empty.zip", "to": "mysite"}))
+	if !strings.Contains(w.Body.String(), "空的") {
+		t.Fatalf("空包没提示：%s", w.Body.String())
+	}
+}
+
 func TestSiteHomeHint(t *testing.T) {
 	root := testSite(t)
 	dst := filepath.Join(root, "mysite")
@@ -393,5 +507,49 @@ func TestSiteHomeHint(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dst, "index.php"), []byte("<?php"), 0o644)
 	if h := siteHomeHint(dst); h != "" {
 		t.Fatalf("有首页还唠叨：%q", h)
+	}
+}
+
+// 空包或只有空文件夹的包：新建出来的"同名文件夹"要收回去，不能留个空壳子。
+func TestUnzipEmptyPackageCleansNewFolder(t *testing.T) {
+	root := testSite(t)
+	pkg := makeTarGz(t, map[string]string{"onlydir/": ""})
+	data, _ := os.ReadFile(pkg)
+	_ = os.WriteFile(filepath.Join(root, "mysite", "hollow.tar.gz"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/hollow.tar.gz", "mode": "folder"}))
+	if !strings.Contains(w.Body.String(), "空的") {
+		t.Fatalf("只有空文件夹的包没提示：%s", w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "mysite", "hollow")); err == nil {
+		t.Fatal("空包解完留下了一个空文件夹")
+	}
+}
+
+// 回报里要带上"多少个文件"，用户看这个数才知道整站是不是真上去了。
+func TestUnzipReportsFileCount(t *testing.T) {
+	root := testSite(t)
+	pkg := makeZip(t, map[string]string{
+		"www/index.html":   "<h1>hi</h1>",
+		"www/a/b/c.css":    "x{}",
+		"www/img/logo.png": "png",
+	})
+	data, _ := os.ReadFile(pkg)
+	_ = os.WriteFile(filepath.Join(root, "mysite", "www.zip"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/www.zip", "to": "mysite"}))
+	var resp struct {
+		Data struct {
+			Files int `json:"files"`
+			Moved int `json:"moved"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("返回不是 JSON：%s", w.Body.String())
+	}
+	if resp.Data.Files != 3 {
+		t.Fatalf("文件数报错了：想要 3，拿到 %d（%s）", resp.Data.Files, w.Body.String())
 	}
 }

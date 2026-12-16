@@ -42,25 +42,41 @@ func archiveStem(name string) string {
 	base := filepath.Base(name)
 	n := strings.ToLower(base)
 	for _, suf := range []string{".tar.gz", ".tgz", ".zip"} {
-		if strings.HasSuffix(n, suf) {
+		if len(base) > len(suf) && strings.HasSuffix(n, suf) {
 			return base[:len(base)-len(suf)]
 		}
+	}
+	if base == "" {
+		return "unzip"
 	}
 	return base
 }
 
 // topNameOf 取归档内条目的第一段名字：wordpress/wp-admin/x.php → wordpress
 func topNameOf(entry string) string {
-	e := strings.TrimPrefix(filepath.ToSlash(entry), "./")
+	e := filepath.ToSlash(entry)
+	for strings.HasPrefix(e, "./") { // ././a 这种也拆成 a
+		e = e[2:]
+	}
 	if i := strings.IndexByte(e, '/'); i > 0 {
 		return e[:i]
 	}
 	return e
 }
 
-// 看顶层名字只需要前几千条，几万条的整站包也不必读完。
-// 只影响"会不会撞"这个判断的精度，宁可少看一点也别让页面转一分钟。
-const archiveTopScan = 8000
+// 第一层的名字必须扫全。
+//
+// 起初这里只扫前 8000 条图省事，结果整站包里第一层的东西排在很后面时
+// （A 目录 9000 个文件、B 目录跟在后面），B 根本不会进名单——
+// 冲突检测就漏判了，用户看到"没有冲突"点了解压，文件被悄悄盖掉。
+// 冲突是这条路上唯一一道人工闸门，闸门上漏个洞，比慢几百毫秒严重得多。
+// 上限沿用 maxArchiveEntries（20 万条），再大的包本来也不让解。
+// 它是个 var（测试要能临时调小造现场），所以这里只能用函数取值。
+func archiveTopScan() int { return maxArchiveEntries }
+
+// 第一层名字最多记这么多。打平的包（所有文件都在根上）会有几百上千个，
+// 记少了名单不全，记多了没意义——反正也只给用户看前几个。
+const archiveTopKeep = 5000
 
 // archiveTopNames 只读地扫一遍包，列出第一层有哪些名字。
 func archiveTopNames(kind, pkg string) ([]string, error) {
@@ -70,7 +86,7 @@ func archiveTopNames(kind, pkg string) ([]string, error) {
 		if n != "" {
 			seen[n] = true
 		}
-		return len(seen) < 500
+		return len(seen) < archiveTopKeep
 	}
 	switch kind {
 	case "zip":
@@ -80,7 +96,7 @@ func archiveTopNames(kind, pkg string) ([]string, error) {
 		}
 		defer zr.Close()
 		for i, f := range zr.File {
-			if i >= archiveTopScan {
+			if i >= archiveTopScan() {
 				break
 			}
 			if !add(f.Name) {
@@ -101,7 +117,7 @@ func archiveTopNames(kind, pkg string) ([]string, error) {
 		tr := tar.NewReader(gz)
 		for i := 0; ; i++ {
 			hdr, err := tr.Next()
-			if err == io.EOF || i >= archiveTopScan {
+			if err == io.EOF || i >= archiveTopScan() {
 				break
 			}
 			if err != nil {
@@ -187,32 +203,38 @@ func mergeRel(root *os.Root, srcRel, dstRel string) (int, error) {
 	return n, nil
 }
 
-// alignOwner 把解出来/传上来的东西的属主对齐到"这个目录该归谁"。
+// alignOwnerTree 把「这一次新落下来的东西」的属主和权限对齐好。
 //
-// 为什么必须做：面板是 root 跑的，落下来的文件全是 root:root。
-// 站点是 PHP 以 web 用户（php-fpm 的用户）跑的，写缓存、传图片全得失败——
-// 而且当场看不出来，等用户发图变成白图、装插件提示"没有写入权限"才发现，
-// 那时候他根本想不到是属主问题。
+// 为什么必须做：面板是 root 跑的，落下来全是 root:root。站点是 PHP 以 web 用户
+// （php-fpm 的用户）跑的，写缓存、传图片全得失败——而且当场看不出来，等用户
+// 发图变白图、装插件提示"没有写入权限"才发现，那时候他根本想不到是属主问题。
 //
-// 规则：目标目录已经有明确的主人（不是 root），就跟着它；
-// 目标目录本身就是 root:root（云镜像里很常见），就交给 web 用户。
-// 两者都拿不到（纯静态站、没装 PHP）就什么都不动，保持原样。
-func alignOwner(root string) {
-	fi, err := os.Stat(root)
-	if err != nil {
-		return
+// root 只传"这次新写出来的那棵树"（解压传临时目录，上传传那个文件），
+// 不碰目标目录里原有的文件。上一版把整个目标目录递归改了一遍，
+// 站点里别人特意设过的属主、权限全被抹平——修一个问题先制造两个问题，不能这么干。
+//
+// like 是用来取"该归谁"的参照物（一般是目标目录）。规则：
+//   - 参照目录有明确主人（不是 root）→ 跟着它
+//   - 参照目录自己就是 root:root（云镜像里很常见）→ 交给 web 用户
+//   - 两者都拿不到（纯静态站、没装 PHP）→ 只收紧权限，不碰属主
+//
+// tighten 为 true 时顺手把"任何人都能写"这位收掉（0777 之类）。压缩包里写多少
+// 解出来就是多少，有些 Windows 打包工具一律给 0777，网站文件谁都能改，
+// 等于给挂马留了个门。属主已经在 web 用户手里，不需要"所有人可写"。
+func alignOwnerTree(root, like string, tighten bool) {
+	uid, gid := -1, -1
+	if fi, err := os.Stat(like); err == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(st.Uid), int(st.Gid)
+		}
 	}
-	var uid, gid int
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		uid, gid = int(st.Uid), int(st.Gid)
-	}
-	if uid == 0 {
-		// 目标是 root 的：交给跑 PHP 的那个用户
+	if uid <= 0 {
+		uid, gid = -1, -1
 		if a := webUserInfo(); a != nil {
 			uid, gid = a.UID, a.GID
 		}
 	}
-	if uid == 0 && gid == 0 {
+	if uid < 0 && !tighten {
 		return
 	}
 	// #nosec G122 -- 用 Lchown：只改链接/文件自己的属主，不跟进去改目标
@@ -220,9 +242,57 @@ func alignOwner(root string) {
 		if err != nil {
 			return nil
 		}
-		_ = os.Lchown(p, uid, gid)
+		if uid >= 0 {
+			_ = os.Lchown(p, uid, gid)
+		}
+		if tighten && (d.Type().IsRegular() || d.IsDir()) {
+			if info, e := d.Info(); e == nil {
+				if m := info.Mode().Perm(); m&0o002 != 0 {
+					_ = os.Chmod(p, m&^0o002)
+				}
+			}
+		}
 		return nil
 	})
+}
+
+// alignOwnerSelf 只给这一个路径本身改属主，不往里递归。
+// 用在"这次新建的那个文件夹"上：里面的东西已经对齐过了，
+// 唯独这个壳子是面板（root）建的，不修它，站里就会出现一层 root 的根目录。
+func alignOwnerSelf(p, like string) {
+	uid, gid := -1, -1
+	if fi, err := os.Stat(like); err == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			uid, gid = int(st.Uid), int(st.Gid)
+		}
+	}
+	if uid <= 0 {
+		uid, gid = -1, -1
+		if a := webUserInfo(); a != nil {
+			uid, gid = a.UID, a.GID
+		}
+	}
+	if uid >= 0 {
+		_ = os.Lchown(p, uid, gid)
+	}
+}
+
+// alignOwner 单个文件（上传用）：属主跟着它所在的目录走。
+func alignOwner(p string) {
+	alignOwnerTree(p, filepath.Dir(p), false)
+}
+
+// countFiles 数一下这棵树里到底有多少个文件（目录不算）。
+// 用户关心的"解出来多少东西"就是这个数；按顶层条目数报，一个整站包会说成"1 项"。
+func countFiles(root string) int {
+	n := 0
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			n++
+		}
+		return nil
+	})
+	return n
 }
 
 // siteHomeHint 解完之后看一眼：解到的目录里是不是真有首页。
@@ -259,6 +329,15 @@ func siteHomeHint(dstAbs string) string {
 		}
 	}
 	return ""
+}
+
+// topBrief 名单只回前 50 个：打平的包（所有文件都在第一层）能有上千个名字，
+// 全塞进响应里浏览器也只是显示前面几个。
+func topBrief(list []string) []string {
+	if len(list) > 50 {
+		return list[:50]
+	}
+	return list
 }
 
 // POST /api/files/unzip  {path, to, mode, overwrite}
@@ -348,11 +427,11 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 		}
 		okJSON(w, map[string]any{
 			"need_confirm": true,
-			"conflicts":    conflicts,
+			"conflicts":    topBrief(conflicts),
 			"sample":       sample,
 			"count":        len(conflicts),
 			"dir":          dstRelShown,
-			"tops":         tops,
+			"tops":         topBrief(tops),
 		}, "会覆盖已有文件，先确认一下")
 		return
 	}
@@ -363,6 +442,10 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseHeavy()
 
+	dstExisted := true
+	if fi, e := os.Stat(dstAbs); e != nil || !fi.IsDir() {
+		dstExisted = false
+	}
 	if err := siteMkdirAll(dstAbs, 0o755); err != nil {
 		failJSON(w, "解压的目标文件夹建不出来，多半是磁盘满了", 1)
 		return
@@ -398,20 +481,37 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	files := countFiles(tmpAbs)
+	if files == 0 {
+		cleanup()
+		if !dstExisted {
+			_ = os.RemoveAll(dstAbs) // 只删这次自己刚建出来的那个空壳
+		}
+		failJSON(w, "这个包解开以后是空的（只有文件夹，或者压根没东西）。要么传错了包，要么打包时选错了目录", 1)
+		return
+	}
+
+	// 属主、权限先在临时目录里收拾干净，再整体并进去。
+	// 走的都是 rename，属主和权限跟着 inode 一起过来，不会被打回 root。
+	alignOwnerTree(tmpAbs, dstAbs, true)
+	if !dstExisted {
+		// 这个文件夹是刚才自己建的，会一直留在站里，属主也得跟站里一致
+		alignOwnerSelf(dstAbs, filepath.Dir(dstAbs))
+	}
 	n, err := mergeTree(tmpAbs, dstAbs)
 	cleanup()
 	if err != nil {
 		failJSON(w, "解开了，但往目标文件夹里搬的时候出错了（"+err.Error()+"）。临时文件已清掉，已搬进去的部分可能不完整，建议重新传包再解一次", 1)
 		return
 	}
-	alignOwner(dstAbs)
 
 	db.logOp(sessionOf(r).Username, "解压", pkgRel+" → "+dstRelShown)
 	res := map[string]any{
-		"moved":   n,
+		"moved":   n,     // 并进去的顶层条目数
+		"files":   files, // 一共多少个文件，给用户看的
 		"skipped": skipped,
 		"dir":     dstRelShown,
-		"tops":    tops,
+		"tops":    topBrief(tops),
 	}
 	if hint := siteHomeHint(dstAbs); hint != "" {
 		res["hint"] = hint

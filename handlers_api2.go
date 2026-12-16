@@ -504,49 +504,56 @@ func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string) (string
 	if name == "" {
 		return "", ""
 	}
+	// 提示里只放前 60 个字符：碰到构造出来的超长文件名，提示框会被撑爆
+	short := name
+	if len([]rune(short)) > 60 {
+		short = string([]rune(short)[:60]) + "…"
+	}
 	rel := ""
 	if len(*rels) > 0 {
 		rel, *rels = (*rels)[0], (*rels)[1:]
 	}
 	rel = strings.TrimSpace(rel)
 	if rel == "" {
-		rel = name
+		// 有些浏览器会把整个路径塞进 filename（"C:\\fakepath\\a.txt"）。
+		// 当真子路径用会在站里建出一串叫 C: 的怪目录，只取最后一段。
+		rel = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 	}
 	rel = strings.ReplaceAll(rel, "\\", "/")
 	rel = strings.TrimPrefix(rel, "./")
 	if !validRelPath(rel) {
-		return "", name + "（名字里带了 .. 或乱七八糟的字符）"
+		return "", short + "（名字里带了 .. 或乱七八糟的字符）"
 	}
 	parent, err := safePath(baseRel)
 	if err != nil {
-		return "", name + "（要传到的目录不在网站范围内）"
+		return "", short + "（要传到的目录不在网站范围内）"
 	}
 	// 目录被删了还停在旧页面，是最常见的一种"传不上去"，
 	// 底层会报一个含糊的错，页面只能说"磁盘满了"——纯误导，先讲清楚。
 	if fi, serr := os.Stat(parent); serr != nil || !fi.IsDir() {
-		return "", name + "（要传到的目录不在了，刷新页面回到存在的目录再传）"
+		return "", short + "（要传到的目录不在了，刷新页面回到存在的目录再传）"
 	}
 	dst := filepath.Join(parent, filepath.FromSlash(rel))
 	if !withinBase(dst) {
-		return "", name + "（目标位置跑到网站外面去了）"
+		return "", short + "（目标位置跑到网站外面去了）"
 	}
 	if _, busy := aiBusySiteOfPath(dst); busy {
-		return "", name + "（这个站正在发布新版本，等它跑完再传）"
+		return "", short + "（这个站正在发布新版本，等它跑完再传）"
 	}
 	if dir := filepath.Dir(dst); dir != filepath.Clean(parent) {
 		if err := siteMkdirAll(dir, 0o755); err != nil {
-			return "", name + "（子文件夹建不出来，多半是磁盘满了）"
+			return "", short + "（子文件夹建不出来，多半是磁盘满了）"
 		}
 	}
 	// 先写同目录临时文件再改名顶上：中途出错（磁盘满最常见）不会把原来那个
 	// 文件毁成半截。siteCopyIn 全程走站点根句柄，落点不可能跳出去。
 	cr := &countReader{r: io.LimitReader(part, uploadPartMax+1)}
 	if err := siteCopyIn(dst, cr, 0o644); err != nil {
-		return "", name + "（写入失败，原来那个文件没动，多半是磁盘满了）"
+		return "", short + "（写入失败，原来那个文件没动，多半是磁盘满了）"
 	}
 	if cr.n > uploadPartMax {
 		_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
-		return "", name + "（单个文件不能超过 256MB）"
+		return "", short + "（单个文件不能超过 256MB）"
 	}
 	// 站点目录是 root:root 的机器上，传上来就是 root:root，PHP 改不了自己这个文件
 	// （改个首页、存个缓存都失败）。跟解压那边一个口径：对齐到该有人的属主。
