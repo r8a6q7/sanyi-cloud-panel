@@ -588,6 +588,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
 	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))
+	// 站点体检：装完当场查一遍，修好之后回来再查一遍
+	mux.HandleFunc("GET /api/sites/{id}/health", apiAuth(adminOnly(apiSiteHealth)))
+	mux.HandleFunc("POST /api/sites/{id}/health/fix", apiAuth(adminOnly(apiSiteHealthFix)))
 
 	// API - AI 整站部署（第一段：读规则 + 上传预检）
 	// 不走 adminOnly：部署令牌被包装成管理员会话，真正的边界在 apiAuth 的

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -99,25 +100,70 @@ func phpModules(phpBin string) map[string]bool {
 // 少一个都装不起来，但报错全是"数据库连不上""解压失败"，看报错根本猜不到缺扩展。
 var wordPressNeedsPHP = []string{"mysqli", "curl", "mbstring", "zip"}
 
-// ensurePHPModules 缺哪个扩展就把对应的包装上，装不上再明确告诉用户缺什么。
+// wordPressNicePHP 缺了能跑、但会出具体毛病的扩展。
+// gd 不在刚需里是故意的：它只影响传图片（缩略图、封面），缺了装不上也不该
+// 把整个 WordPress 拦下来——站能开先用着，体检报告里会说清"图片会不对"。
+var wordPressNicePHP = []string{"gd"}
+
+// phpVerOfBin 这个 php 可执行文件是哪个版本的（"8.3"）。先看路径名，问不出来再问它自己。
+func phpVerOfBin(bin string) string {
+	if m := regexp.MustCompile(`php(\d+\.\d+)$`).FindStringSubmatch(filepath.Base(bin)); m != nil {
+		return m[1]
+	}
+	out, code, err := runRoot(bin, []string{"-r", `echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;`}, 15*time.Second)
+	if err != nil || code != 0 {
+		return ""
+	}
+	v := strings.TrimSpace(out)
+	if isPHPVersion(v) {
+		return v
+	}
+	return ""
+}
+
+// installExtPkg 装一个 PHP 扩展。包名走 php_ext.go 那套（Debian 带版本号），
+// 不再用 pkgmgr 里那张不分版本的老表——那张表在 Debian 上会装到别的 PHP 上。
+func installExtPkg(pm pkgManager, ver, name string) bool {
+	e, ok := phpExtByName(name)
+	if !ok {
+		return false
+	}
+	names := extPkgNames(e, ver, pm.isRPM())
+	if len(names) == 0 {
+		return false
+	}
+	_, err := pkgInstallFirst(3*time.Minute, names)
+	return err == nil
+}
+
+// ensurePHPModules 缺哪个扩展就把对应的包装上。
+// 刚需装不上就明确失败（装下去的 WordPress 是个连不上库的空壳，不如不装）；
+// 非刚需尽力装，装不上留着让体检报告去提醒。
 func ensurePHPModules(phpBin string) error {
 	pm := detectPkgManager()
 	if pm == "" {
 		return fmt.Errorf("认不出这台机器的系统（apt / dnf / yum 都没有），装不了 PHP 扩展")
 	}
+	ver := phpVerOfBin(phpBin)
+	if ver == "" {
+		return fmt.Errorf("看不出这个 PHP 是几版，装扩展会装错地方，先停下")
+	}
+	mods := phpModules(phpBin)
+	installedAny := false
 	var stillMissing []string
 	for _, ext := range wordPressNeedsPHP {
-		if phpModules(phpBin)[ext] {
+		if mods[ext] {
 			continue
 		}
-		if _, err := pkgInstallFirst(3*time.Minute, extPkgCandidates(pm, ext)); err != nil {
-			stillMissing = append(stillMissing, ext)
+		if installExtPkg(pm, ver, ext) {
+			installedAny = true
 			continue
 		}
+		stillMissing = append(stillMissing, ext)
 	}
-	if len(stillMissing) == 0 && len(phpModules(phpBin)) > 0 {
+	if len(stillMissing) == 0 {
 		// 装完再看一眼：包装上了但没启用（有些系统要单独 enable）也算没装
-		mods := phpModules(phpBin)
+		mods = phpModules(phpBin)
 		for _, ext := range wordPressNeedsPHP {
 			if !mods[ext] {
 				stillMissing = append(stillMissing, ext)
@@ -127,6 +173,21 @@ func ensurePHPModules(phpBin string) error {
 	if len(stillMissing) > 0 {
 		return fmt.Errorf("这台机器的 PHP 缺 %s 扩展，WordPress 用不了。装好再来（apt/dnf 里搜 php- 开头的对应包）",
 			strings.Join(stillMissing, "、"))
+	}
+	// 非刚需：有就装，没有不吭声
+	for _, ext := range wordPressNicePHP {
+		if mods[ext] {
+			continue
+		}
+		if installExtPkg(pm, ver, ext) {
+			installedAny = true
+		}
+	}
+	// 装过东西就 reload 一次，不然新扩展要等 PHP 下次重启才生效
+	if installedAny {
+		if svc := phpServiceFor(ver); svc != "" {
+			_, _, _ = runRoot("systemctl", []string{"reload", svc}, 30*time.Second)
+		}
 	}
 	return nil
 }

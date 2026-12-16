@@ -49,6 +49,7 @@
               {{if $.IsAdmin}}
               {{if hasWP $.Databases .Name}}
               <button class="btn btn-sm" onclick="showWP({{.ID}})">已装博客·看账号</button>
+              <button class="btn btn-sm" title="查这个站现在有没有毛病：文件缺不缺、扩展齐不齐、数据库通不通、首页能不能打开" onclick="openHealth({{.ID}}, this.dataset.name)" data-name="{{.Name}}">体检</button>
               {{else}}
               <button class="btn btn-sm btn-primary" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}">装 WordPress</button>
               {{end}}
@@ -228,14 +229,13 @@ async function installWP(id, name) {
     }
     if (d.done && d.installed) {
       clearInterval(timer);
-      await Sanyi.confirmDialog({
-        title: "WordPress 装好了",
-        danger: false,
-        okText: "我记好了",
-        cancelText: "",
-        message: `打开 <b>http://你的域名/wp-admin</b> 就能登录后台。<br><br>后台账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>后台密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>这组密码随时能在这里点「已装博客·看账号」再看，先记下来更保险。`,
-      });
-      location.reload();
+      // 装完顺手体检：别让用户过三天才发现图片传上去是白图
+      openHealth(
+        id,
+        name,
+        `WordPress 装好了。后台在 <b>/wp-admin</b>，账号 <b>${Sanyi.esc(d.wp_admin)}</b>，密码 <b>${Sanyi.esc(d.wp_password)}</b>。` +
+        `<br>下面顺手查了一遍这个站现在的状态，有不对的照提示点一下就能处理好。`
+      );
       return;
     }
     if (waited > 900) { clearInterval(timer); Sanyi.toast("装了很久还没完，刷新页面看看站点状态", "error"); }
@@ -257,6 +257,93 @@ async function showWP(id) {
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
+
+// ---------- 站点体检 ----------
+// 装完 WordPress 自动跑一次，平时也能点「体检」随时跑。
+// 目的只有一个：让毛病在建站这一刻暴露，而不是等访客看到白图、502 才发现。
+const HEALTH_ICON = { ok: "✅", warn: "⚠️", bad: "❌" };
+const HEALTH_COLOR = { ok: "#16a34a", warn: "#b45309", bad: "#b91c1c" };
+const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
+
+function healthRow(h, it) {
+  const icon = HEALTH_ICON[it.status] || "•";
+  const color = HEALTH_COLOR[it.status] || "#6b7280";
+  const canFix = it.key === "uploads" && it.status === "bad";
+  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
+    <div style="font-size:17px;line-height:1.3">${icon}</div>
+    <div style="flex:1;min-width:0">
+      <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
+        <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
+      </div>
+      <div style="font-size:13px;color:var(--text-2,#374151);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
+      ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
+      <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
+        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixUploadPerms(${h.site_id}, this)">修一下权限</button>` : ""}
+        ${it.status !== "ok" && !canFix && it.page ? `<a class="btn btn-sm" href="${it.page}">去处理</a>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+async function fixUploadPerms(siteId, btn) {
+  btn.disabled = true;
+  btn.textContent = "正在改…";
+  try {
+    // 接口改完会直接回一份新体检，拿它重画，不用再求一次
+    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: "perms" });
+    const list = document.getElementById("health-list");
+    if (list && h && h.items) { renderHealth(h, list); } else {
+      if (list) await loadHealth(siteId, list);
+    }
+    Sanyi.toast("改完了，看上面结果");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+  btn.disabled = false;
+  btn.textContent = "修一下权限";
+}
+
+function renderHealth(h, box) {
+  const color = HEALTH_COLOR[h.level] || "#6b7280";
+  const head = `<div style="padding:12px 14px;border-radius:10px;margin-bottom:6px;background:${h.level === "ok" ? "#10b98112" : h.level === "warn" ? "#f59e0b14" : "#ef444414"};border:1px solid ${color}33">
+    <b style="color:${color}">${Sanyi.esc(h.summary)}</b>
+  </div>`;
+  box.innerHTML = head + (h.items || []).map((it) => healthRow(h, it)).join("") +
+    `<div style="font-size:12px;color:#9ca3af;margin-top:8px">查的时间：${Sanyi.esc(h.at || "")}</div>`;
+}
+
+async function loadHealth(siteId, box) {
+  box.innerHTML = `<div style="color:#6b7280">正在查：文件、扩展、数据库、首页能不能打开…（几秒）</div>`;
+  try {
+    const h = await Sanyi.api(`/api/sites/${siteId}/health`);
+    renderHealth(h, box);
+  } catch (e) {
+    box.innerHTML = `<div style="color:#b91c1c">体检没跑起来：${Sanyi.esc(e.message)}</div>`;
+  }
+}
+
+function openHealth(siteId, name, intro) {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>站点体检 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        ${intro ? `<div class="hint-box" style="margin-bottom:12px;line-height:1.8">${intro}</div>` : ""}
+        <div id="health-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="health-again">再查一次</button>
+        <button class="btn btn-primary" data-close>关闭</button>
+      </div>
+    </div>`
+  );
+  const box = mask.querySelector("#health-list");
+  // 关掉时刷新一下列表：刚装完的站，按钮要从「装 WordPress」变成「已装博客·看账号」
+  const close = () => { mask.remove(); location.reload(); };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = close; });
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+  mask.querySelector("#health-again").onclick = () => loadHealth(siteId, box);
+  loadHealth(siteId, box);
+}
 
 // ---------- AI 发布 ----------
 // 这一块是给 AI 用的：AI 把整站打包传上来，面板先查一遍，再由人点头才换上去。
