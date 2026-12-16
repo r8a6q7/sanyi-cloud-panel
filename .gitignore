@@ -26,3 +26,6 @@ sanyi-cloud-panel
 
 # 本机联调用的临时二进制
 sanyi-live
+
+# 文件系统自己生成的影子文件，不是代码
+.fuse*
