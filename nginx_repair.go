@@ -18,6 +18,17 @@ func confMissingPHPGuard(raw []byte) bool {
 	return !strings.Contains(string(raw), `location ~ \.php$`)
 }
 
+// confMissingLog 判断一份站点配置是不是缺了"记日志"那两行。
+// 1.10.4 才有站点日志，从老版本升上来的站，配置是旧的，日志页会一直说
+// "日志还没生成"，用户以为是坏了。启动时顺手补上。
+// 日志目录都不可用的时候不折腾——补了也是空指令，还每回启动都重发一遍。
+func confMissingLog(raw []byte) bool {
+	if !siteLogReady() {
+		return false
+	}
+	return !strings.Contains(string(raw), "access_log")
+}
+
 // repairSiteConfs 补齐老配置，返回补了几个、失败几个。
 func repairSiteConfs() (fixed int, failed int) {
 	storeMu.RLock()
@@ -43,7 +54,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if err != nil {
 			continue // 本地没有这份配置，不是面板管的，跳过
 		}
-		if !confMissingPHPGuard(raw) {
+		if !confMissingPHPGuard(raw) && !confMissingLog(raw) {
 			continue
 		}
 		// 只认面板自己的文件头，别人放在同名位置的概不覆盖。
@@ -98,8 +109,8 @@ func repairSiteConfsOnBoot() {
 	if fixed == 0 && failed == 0 {
 		return
 	}
-	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段）", fixed, failed)
-	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段）", fixed, failed))
+	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段或站点日志）", fixed, failed)
+	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段或站点日志）", fixed, failed))
 }
 
 // ensureSiteConfs 台账里有站、配置却不在了的，补一份。
