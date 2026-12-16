@@ -174,7 +174,31 @@ func siteWriteFile(abs string, data []byte, perm fs.FileMode) error {
 	return err
 }
 
+// missingChain 列出 abs 往上一路里"现在还不存在"的那几层，从浅到深。
+// 只用来判断哪些目录是这次真建出来的：早就存在的目录不能再动属主。
+func missingChain(abs string) []string {
+	var out []string
+	for p := filepath.Clean(abs); ; p = filepath.Dir(p) {
+		if _, err := os.Lstat(p); err == nil {
+			break
+		}
+		out = append(out, p)
+		if parent := filepath.Dir(p); parent == p {
+			break
+		}
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
 func siteMkdirAll(abs string, perm fs.FileMode) error {
+	// 先记下哪几层是这次要新建的。以前不管三七二十一都对 abs 做 inheritOwner，
+	// 结果"目标目录早就存在"时也会被刷成父目录的属主：站点根的爹 /www/wwwroot
+	// 是 root，于是解压到已有站点、往已有文件夹里传文件，都会把站点根刷成
+	// root:root——PHP 从此写不进站点根，装插件、改主题一起哑火。
+	fresh := missingChain(abs)
 	err := withSiteRoot(abs, func(r *os.Root, rel string) error {
 		return r.MkdirAll(rel, perm)
 	})
@@ -182,7 +206,10 @@ func siteMkdirAll(abs string, perm fs.FileMode) error {
 		err = os.MkdirAll(abs, perm)
 	}
 	if err == nil {
-		inheritOwner(abs)
+		// 只把这次新长出来的层交给父层属主，一层一层来，父层先对齐
+		for _, p := range fresh {
+			inheritOwner(p)
+		}
 	}
 	return err
 }
