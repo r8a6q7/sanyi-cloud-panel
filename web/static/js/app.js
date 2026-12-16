@@ -255,6 +255,8 @@ window.Sanyi = {
     return r;
   },
 
+  // 顶栏那个升级按钮：没新版就整个藏着，有新版才露出来。
+  // 一直摆着个版本号，用户点一下发现"已经最新"，等于白点一次。
   _updPaint(d) {
     const chip = document.getElementById("upd-chip");
     const txt = document.getElementById("upd-chip-text");
@@ -262,14 +264,34 @@ window.Sanyi = {
     if (d && d.has_update && d.latest) {
       Sanyi._updInfo = d;
       txt.textContent = "升到 v" + d.latest;
+      chip.hidden = false;
       chip.classList.add("upd-new");
-      chip.title = "有新版本 v" + d.latest + "，点一下自动升级";
+      chip.title = "有新版本 v" + d.latest + "，点一下看看更新了什么";
     } else {
       Sanyi._updInfo = null;
-      txt.textContent = "v" + ((d && d.current) || "");
-      chip.classList.remove("upd-new");
-      chip.title = "已经是最新版本。点一下再查一次";
+      chip.hidden = true;
+      chip.classList.remove("upd-new", "upd-busy");
     }
+  },
+
+  // 把 Release 里的更新说明变成能看的几行。
+  // 只做最土的三件事：标题加粗、`代码`换个底色、列表项前面加个点。
+  // 全文先转义再加工——更新说明是从网上拿的，不能当 HTML 直接塞进页面。
+  _updNotes(d) {
+    const raw = (d && d.notes) ? String(d.notes) : "";
+    if (!raw.trim()) {
+      return '<div style="color:var(--text-3)">这次主要是内部修补，没有需要你知道的改动。</div>';
+    }
+    const lines = raw.split("\n").slice(0, 60).join("\n");
+    return Sanyi.esc(lines)
+      .replace(/^###\s*(.+)$/gm, '<div style="font-weight:600;margin:10px 0 4px">$1</div>')
+      .replace(/^##\s*(.+)$/gm, '<div style="font-weight:600;margin:10px 0 4px">$1</div>')
+      .replace(/^\*\*(.+?)\*\*$/gm, '<div style="font-weight:600;margin:10px 0 4px">$1</div>')
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/`([^`]+)`/g, '<span style="background:rgba(127,127,127,.16);padding:0 4px;border-radius:3px">$1</span>')
+      .replace(/^-\s+(.+)$/gm, '<div style="padding-left:14px;text-indent:-10px">· $1</div>')
+      .replace(/\n{2,}/g, "<br>")
+      .replace(/\n/g, "<br>");
   },
 
   async _updRefresh(force) {
@@ -304,10 +326,19 @@ window.Sanyi = {
       }
       d = Sanyi._updInfo;
     }
+    // 先让人看清楚"这次都改了什么"，再决定升不升。
     const ok = await Sanyi.confirmDialog({
-      title: "升级到 v" + d.latest,
-      message: "面板会自己下载新程序、核对一遍，然后重启一次。重启那几十秒页面打不开是正常的，别关页面、别重复点。万一新版本起不来，会自动退回现在这版。",
+      title: "有新版本 v" + d.latest + "（现在是 v" + d.current + "）",
+      message:
+        '<div style="max-height:320px;overflow:auto;padding-right:6px;font-size:13px;line-height:1.75">' +
+        Sanyi._updNotes(d) +
+        "</div>" +
+        '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-3)">' +
+        "点「开始升级」：面板自己下载、核对、重启一次。重启那几十秒页面打不开是正常的；万一新版起不来，会自动退回现在这版。" +
+        "</div>",
       okText: "开始升级",
+      cancelText: "先不升",
+      danger: false,
     });
     if (!ok) return;
     try {

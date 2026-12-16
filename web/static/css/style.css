@@ -159,6 +159,9 @@ a:hover { color: #5eead4; }
 /* 顶栏「升级」按钮：平时是个安静的版本号，查出新版本才亮起来——不吵，
    但一眼就能看见，不用钻进设置页去找 */
 .upd-chip { padding: 4px 11px; border-radius: 999px; font-family: var(--mono); font-size: 12px; }
+/* .btn 自己写死了 display:inline-flex，会把 hidden 属性的显示隐藏顶掉，
+   这里必须显式兜一层，不然"没新版也不显示"根本不生效 */
+.upd-chip[hidden] { display: none !important; }
 .upd-chip .upd-ico { width: 13px; height: 13px; flex: 0 0 auto; }
 .upd-chip.upd-new { background: var(--accent-grad); border-color: transparent; color: #04212b; font-weight: 700; animation: updPulse 1.8s ease-in-out infinite; }
 .upd-chip.upd-busy { opacity: .75; cursor: progress; }

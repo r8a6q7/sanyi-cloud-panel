@@ -177,29 +177,39 @@ async function openApply(preferID) {
     if (usable.length) def = usable[0].site_id ? ("site:" + usable[0].site_id) : ("d:" + usable[0].domain);
   }
 
+  const hasHit = items.some((it) => it.points_me);
   const tip = myIP
     ? "这台服务器的公网 IP 是 " + myIP + "。域名后台的 A 记录指到这个 IP，才签得下来。"
     : "这台服务器的公网 IP 没读出来（可能连不上外网），先确认域名 A 记录指向本机。";
-  const noHit = !items.some((it) => it.points_me);
 
   const lastEmail = localStorage.getItem("sanyi.ssl.email") || "";
+  // 一个候选域名都没捞到时（网站还没绑域名，nginx 里就是 server_name _），
+  // 干脆不摆那个空下拉框——摆着只会让人以为坏了。直接把"填域名"放第一行。
+  const fields = [];
+  if (items.length) {
+    fields.push({ name: "pick", label: "给哪个网站申请", type: "select", value: def, options: opts,
+      hint: hasHit ? tip : (tip + " 下面这些现在都没指到本机，要签哪个就在下面填域名。") });
+  }
+  fields.push({
+    name: "domain",
+    label: items.length ? "域名（只有上面选了「自己填」才用这里）" : "要签证书的域名",
+    placeholder: "sishuix.com 或 王强.中国",
+    hint: items.length
+      ? "上面选好就不用管这一栏"
+      : "这台机器的网站还没绑域名，所以面板找不到现成的域名。这里直接填要签的那个（比如 sishuix.com），填完会当场查一遍有没有指到本机。",
+  });
+  fields.push({ name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
+    options: [
+      { value: "1", label: "要：一张证书管两个名字（推荐）" },
+      { value: "0", label: "不要：只申请这一个域名" },
+    ],
+    hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字" });
+  fields.push({ name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail });
+
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
     submitText: "开始申请",
-    fields: [
-      { name: "pick", label: "给哪个网站申请", type: "select", value: def, options: opts,
-        hint: noHit ? (tip + " 现在下面这些域名没有一个指向本机，先把它指过来再申请。") : tip },
-      { name: "domain", label: "域名（只有上面选了「自己填」才用这里）",
-        placeholder: "example.com 或 王强.中国",
-        hint: "上面选好就不用管这一栏" },
-      { name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
-        options: [
-          { value: "1", label: "要：一张证书管两个名字（推荐）" },
-          { value: "0", label: "不要：只申请这一个域名" },
-        ],
-        hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字" },
-      { name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail },
-    ],
+    fields: fields,
     onSubmit: async (data) => {
       const pick = data.pick || "manual";
       let sid = 0;
