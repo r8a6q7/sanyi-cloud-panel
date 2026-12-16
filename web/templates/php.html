@@ -1,0 +1,167 @@
+{{define "page_title"}}PHP 设置{{end}}
+{{define "crumb"}}网站程序的上传大小、内存、同时能扛几个访客，都在这儿调{{end}}
+
+{{define "content"}}
+<div class="hint-box">
+  <b>这一页调的是网站程序（PHP）的“力气”。</b>传大图失败、报“内存不足”、网站一忙就打不开（502），
+  多半是下面某个数设小了。<b>改完点保存就生效</b>，不用重启服务器。
+  <br>拿不准就别动——框里显示的是服务器上真实在用的值，不是猜的。
+</div>
+
+<div id="php-root">
+  <div class="card"><div class="card-body" style="color:var(--text-2)">正在读服务器上的设置…</div></div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+(function () {
+  var root = document.getElementById("php-root");
+  var state = null;
+
+  function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
+
+  function inputFor(f, group) {
+    var attrs = 'data-k="' + esc(f.key) + '" data-g="' + group + '" data-o="' + esc(f.value) + '"';
+    if (f.type === "onoff") {
+      var on = f.value === "On" || f.value === "1";
+      return '<select ' + attrs + '>' +
+        '<option value="On"' + (on ? " selected" : "") + '>显示（On）</option>' +
+        '<option value="Off"' + (on ? "" : " selected") + '>不显示（Off）</option>' +
+        "</select>";
+    }
+    if (f.type === "pm") {
+      var opts = [
+        ["dynamic", "dynamic｜按需增减，最省内存（推荐）"],
+        ["ondemand", "ondemand｜有人访问才开，更省但反应慢一点"],
+        ["static", "static｜一直占着，最快但吃内存"]
+      ];
+      return '<select ' + attrs + '>' + opts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (f.value === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+      }).join("") + "</select>";
+    }
+    return '<input ' + attrs + ' value="' + esc(f.value) + '" spellcheck="false" autocomplete="off">';
+  }
+
+  function fieldHtml(f, group) {
+    return '<div class="field">' +
+      "<label>" + esc(f.label) + "</label>" +
+      inputFor(f, group) +
+      '<div class="hint">' + esc(f.hint) + "</div>" +
+      "</div>";
+  }
+
+  function gridHtml(list, group) {
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:0 20px">' +
+      list.map(function (f) { return fieldHtml(f, group); }).join("") +
+      "</div>";
+  }
+
+  function render() {
+    var d = state;
+    var html = "";
+
+    var vers = d.versions || [];
+    if (vers.length > 1) {
+      html += '<div class="card" style="margin-bottom:16px"><div class="card-body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' +
+        '<span style="font-size:13px">改哪个版本的 PHP？</span>' +
+        '<select id="php-ver" style="max-width:220px">' +
+        vers.map(function (v) { return '<option' + (v === d.version ? " selected" : "") + ">" + esc(v) + "</option>"; }).join("") +
+        "</select>" +
+        '<span class="sub">这台机器上装了 ' + vers.length + " 个版本，各改各的，互不影响</span>" +
+        "</div></div>";
+    }
+
+    if (d.running === false) {
+      html += '<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14;margin-bottom:16px">' +
+        "<b>PHP " + esc(d.version) + " 装了，但没在运行。</b>" +
+        "这页照样能调，但眼下没有任何网站用它——先把 php-fpm 启动起来，设置才有意义。" +
+        "</div>";
+    }
+
+    html += '<div class="card" style="margin-bottom:16px">' +
+      '<div class="card-head"><h3>常用设置</h3><span class="sub">PHP ' + esc(d.version) + "</span></div>" +
+      '<div class="card-body">' +
+      gridHtml(d.items || [], "items") +
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+      '<button class="btn btn-primary" id="save-ini">保存这几项</button>' +
+      '<span class="sub">大小写 M（兆）G（千兆），别写 MB；想不限就填 -1</span>' +
+      "</div></div></div>";
+
+    if (d.fpm && d.fpm.length) {
+      html += '<div class="card" style="margin-bottom:16px">' +
+        '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
+        '<div class="card-body">' +
+        '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+        "网站一忙就白屏或报 502，就是这一块给的数太小。1 核 1G 的小机器，最多开 5 到 10 个就够，开多了会把内存吃光。</p>" +
+        gridHtml(d.fpm, "fpm") +
+        '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+        '<button class="btn btn-primary" id="save-fpm">保存进程数</button>' +
+        '<span class="sub">「至少留几个闲着」不能小于「一开始先开几个」，不然会起不来</span>' +
+        "</div></div></div>";
+    }
+
+    var exts = d.extensions || [];
+    html += '<div class="card"><div class="card-head"><h3>已经装好的功能模块</h3>' +
+      '<span class="sub">共 ' + exts.length + " 个</span></div>" +
+      '<div class="card-body">' +
+      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">' +
+      "网站提示“缺少某个模块”（比如 mysqli、gd、curl），就是下面没有那个名字——那说明还没装。" +
+      "装模块要动服务器上的软件包，面板暂时不代劳，免得装错版本把网站搞挂。</p>" +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      exts.map(function (e) { return '<span class="tag tag-gray">' + esc(e.name) + "</span>"; }).join("") +
+      "</div></div></div>";
+
+    root.innerHTML = html;
+
+    var sel = document.getElementById("php-ver");
+    if (sel) sel.onchange = function () { load(this.value); };
+    var b1 = document.getElementById("save-ini");
+    if (b1) b1.onclick = function () { save("items", this); };
+    var b2 = document.getElementById("save-fpm");
+    if (b2) b2.onclick = function () { save("fpm", this); };
+  }
+
+  async function load(ver) {
+    try {
+      var d = await Sanyi.api("/api/php/settings" + (ver ? "?version=" + encodeURIComponent(ver) : ""));
+      state = d;
+      render();
+    } catch (e) {
+      root.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c;line-height:1.8">' +
+        esc(e.message) + "</div></div>";
+    }
+  }
+
+  async function save(group, btn) {
+    var body = { version: state.version };
+    var box = {};
+    root.querySelectorAll('[data-g="' + group + '"]').forEach(function (el) {
+      var v = el.value.trim();
+      if (v !== el.getAttribute("data-o")) box[el.getAttribute("data-k")] = v;
+    });
+    if (!Object.keys(box).length) {
+      Sanyi.toast("没改动，不用保存", "error");
+      return;
+    }
+    body[group] = box;
+
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+    try {
+      var res = await Sanyi.api("/api/php/settings", "POST", body);
+      state = await Sanyi.api("/api/php/settings?version=" + encodeURIComponent(state.version));
+      render();
+      Sanyi.toast((res && res.message) || "改好了", res && res.reloaded === false ? "error" : "success");
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
+    }
+  }
+
+  load("");
+})();
+</script>
+{{end}}

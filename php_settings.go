@@ -1,0 +1,431 @@
+package main
+
+// PHP 设置：把 php.ini 和 php-fpm 池里那几项最常调的，翻成大白话放页面上，
+// 用户不用 SSH 进去 vim。
+//
+// 面向的是"网站能跑，但传大图失败／报内存不足／一忙就 502"这类人，
+// 所以他们关心的是"上传多大""用多少内存"，不是 INI 语法。
+//
+// 安全口径（这是往系统文件里写东西，比改自己台账危险得多）：
+//   - 只认白名单里的键，别的一律不碰，用户传什么怪 key 都走不通
+//   - 值先按类型校验再写：大小、秒数、开关、时区。写坏了 php-fpm 直接起不来，
+//     连带这台机器上所有 PHP 站一起挂
+//   - 写之前备份一份 php.ini.sanyi-bak，出问题手工能退回去
+//   - 写完 reload 服务；reload 失败要如实说"改了但没生效"，不能假装成功
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// phpField 页面上的一行设置。
+type phpField struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Hint  string `json:"hint"`
+	Type  string `json:"type"` // size / seconds / number / onoff / timezone / pm
+	Value string `json:"value"`
+}
+
+// phpExt 一个 PHP 扩展。
+type phpExt struct {
+	Name   string `json:"name"`
+	Loaded bool   `json:"loaded"`
+}
+
+// 这些都是 php.ini 里真正会影响"网站能不能用"的项，按用户能感知的顺序排。
+// 默认值只是"取不到时的占位"，页面上永远显示文件里真实的值。
+var phpIniFields = []phpField{
+	{"upload_max_filesize", "单个文件最大能传多大", "传大图片、大附件失败，多半卡在这一项。写 64M 就是 64 兆", "size", "2M"},
+	{"post_max_size", "一次提交总共能传多大", "这一项要比上面那项大一点，不然单个文件放开了、整包还是过不去", "size", "8M"},
+	{"memory_limit", "一个网页最多能用多少内存", "程序报“内存不足 / Allowed memory size exhausted”就加这个", "size", "128M"},
+	{"max_execution_time", "一个网页最多跑多少秒", "导入大数据、批量生成图片跑到一半被掐断，加这个", "seconds", "30"},
+	{"max_input_time", "接收上传最多等多少秒", "传大文件传到一半就断，可以一起加大", "seconds", "60"},
+	{"max_input_vars", "一个表单最多收几个字段", "表单字段多，保存后只存进去一半，加这个", "number", "1000"},
+	{"date.timezone", "网站用的时区", "网站时间差 8 小时，多半是这儿没设。国内填 Asia/Shanghai", "timezone", "UTC"},
+	{"display_errors", "出错时把错误显示在网页上", "正经站点建议 Off：打开会把报错细节暴露给访客，容易被利用", "onoff", "Off"},
+}
+
+// php-fpm 池参数：管的是"同时能接几个请求"。
+var phpFpmFields = []phpField{
+	{"pm", "进程怎么管", "dynamic 最省内存（按需增减），ondemand 更省但慢一点，static 一直占着内存但最快", "pm", "dynamic"},
+	{"pm.max_children", "最多同时开几个进程", "网站一忙就 502 Bad Gateway，多半是这个数太小。1 核 1G 的机器给 5~10 就够", "number", "5"},
+	{"pm.start_servers", "一开始先开几个", "别超过“最多几个”的四分之一", "number", "2"},
+	{"pm.min_spare_servers", "至少留几个闲着", "空闲进程低于这个数就补", "number", "1"},
+	{"pm.max_spare_servers", "最多留几个闲着", "空闲进程多于这个数就收掉", "number", "3"},
+}
+
+var (
+	iniSizeRe  = regexp.MustCompile(`^-1$|^\d+[KMGkmg]?$`)
+	iniNumRe   = regexp.MustCompile(`^-1$|^\d+$`)
+	iniTZRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$`)
+	iniOnOffRe = regexp.MustCompile(`(?i)^(on|off|1|0)$`)
+	iniPmRe    = regexp.MustCompile(`(?i)^(dynamic|static|ondemand)$`)
+)
+
+// iniValue 取某个键最后一条生效的值（php.ini 里同一个键写多遍，后面的覆盖前面的）。
+// 注释掉的行不算——php.ini 出厂时几乎全是注释，那不代表用户设过。
+func iniValue(raw, key string) string {
+	val := ""
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, ";") || strings.HasPrefix(t, "#") {
+			continue
+		}
+		i := strings.IndexByte(t, '=')
+		if i <= 0 {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(t[:i]), key) {
+			continue
+		}
+		v := strings.TrimSpace(t[i+1:])
+		// 去掉行尾注释，注意引号里的分号不是注释
+		if !strings.HasPrefix(v, `"`) && !strings.HasPrefix(v, `'`) {
+			if j := strings.IndexByte(v, ';'); j >= 0 {
+				v = strings.TrimSpace(v[:j])
+			}
+		}
+		v = strings.TrimSpace(strings.Trim(v, `"'`))
+		val = v
+	}
+	return val
+}
+
+// setIniValue 把 key 改成 val：有生效的那一行就就地改，一行都没有就追加到末尾。
+// 追加到末尾是安全的——PHP 解析 ini 时后面的覆盖前面的，末尾那条一定生效。
+func setIniValue(raw, key, val string) string {
+	lines := strings.Split(raw, "\n")
+	hit := -1
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, ";") || strings.HasPrefix(t, "#") {
+			continue
+		}
+		j := strings.IndexByte(t, '=')
+		if j <= 0 {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(t[:j]), key) {
+			hit = i // 继续往后找，改最后一条
+		}
+	}
+	if hit >= 0 {
+		lines[hit] = key + " = " + val
+		return strings.Join(lines, "\n")
+	}
+	// 末尾可能本来就有空行，别越堆越多
+	out := strings.TrimRight(raw, "\n")
+	return out + "\n" + key + " = " + val + "\n"
+}
+
+// checkIniValue 按类型校验一个值，返回给人看的原因（空 = 通过）。
+func checkIniValue(typ, v string) string {
+	if v == "" {
+		return "不能填空"
+	}
+	switch typ {
+	case "size":
+		if !iniSizeRe.MatchString(v) {
+			return "这样填不对，要写成 64M、512M 或者 -1（不限）。别写 64MB、别带空格"
+		}
+	case "seconds", "number":
+		if !iniNumRe.MatchString(v) {
+			return "这里只能填数字"
+		}
+	case "onoff":
+		if !iniOnOffRe.MatchString(v) {
+			return "只能填 On 或 Off"
+		}
+	case "timezone":
+		if !iniTZRe.MatchString(v) {
+			return "时区长这样：Asia/Shanghai、UTC。别带空格"
+		}
+	case "pm":
+		if !iniPmRe.MatchString(v) {
+			return "只能填 dynamic、ondemand 或 static"
+		}
+	default:
+		return "这项不支持在页面上改"
+	}
+	return ""
+}
+
+// phpIniPathFor 某个版本的 php.ini 在哪。
+func phpIniPathFor(ver string) string {
+	for _, v := range scanPHPVersions() {
+		if v.Version == ver {
+			return v.Ini
+		}
+	}
+	return ""
+}
+
+// phpFpmPoolFor 某个版本的 php-fpm 进程池配置（管并发那个文件）。
+func phpFpmPoolFor(ver string) string {
+	if ver == "" || !isPHPVersion(ver) {
+		return ""
+	}
+	for _, p := range []string{
+		"/etc/php/" + ver + "/fpm/pool.d/www.conf",
+		"/etc/php-fpm.d/www.conf",
+		"/etc/opt/remi/php" + strings.ReplaceAll(ver, ".", "") + "/php-fpm.d/www.conf",
+	} {
+		if fileExists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// phpServiceFor 版本对应的服务名，reload 时用。
+func phpServiceFor(ver string) string {
+	for _, v := range scanPHPVersions() {
+		if v.Version == ver {
+			return v.Service
+		}
+	}
+	return ""
+}
+
+// readTextFile 读配置文件：属主 root 的文件直接读可能读不了，退回 sudo cat。
+func readTextFile(path string) (string, error) {
+	b, err := os.ReadFile(path) // #nosec G304 -- path 只来自 phpIniPathFor / phpFpmPoolFor 的白名单拼装
+	if err == nil {
+		return string(b), nil
+	}
+	out, code, rerr := runRoot("cat", []string{path}, 10*time.Second)
+	if rerr != nil || code != 0 {
+		return "", fmt.Errorf("读不了这个文件：%s", path)
+	}
+	return out, nil
+}
+
+// writeTextFile 以 root 身份写配置文件。
+// 用 tee 而不是重定向：走 runRoot 的统一封装，能拿到退出码，也不会被 shell 注入。
+func writeTextFile(path, content string) error {
+	_, code, err := runRootStdinText("tee", []string{path}, content, 15*time.Second)
+	if err != nil || code != 0 {
+		return fmt.Errorf("写不进去（多半是没有 root 权限）：%s", path)
+	}
+	return nil
+}
+
+// phpExtensions 列出某个版本装了哪些扩展。
+func phpExtensions(ver string) []phpExt {
+	bin := firstExisting("/usr/bin/php"+ver, "/usr/local/bin/php"+ver, "/usr/bin/php")
+	if bin == "" {
+		return nil
+	}
+	out, _, err := runArgs(bin, []string{"-m"}, 10*time.Second)
+	if err != nil {
+		return nil
+	}
+	list := []phpExt{}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" || strings.HasPrefix(name, "[") || strings.Contains(name, " ") {
+			continue
+		}
+		if seen[strings.ToLower(name)] {
+			continue
+		}
+		seen[strings.ToLower(name)] = true
+		list = append(list, phpExt{Name: name, Loaded: true})
+	}
+	return list
+}
+
+// apiPHPSettings 读一页设置。version 不传就用第一个在跑的版本。
+func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
+	ver := strings.TrimSpace(r.URL.Query().Get("version"))
+	if ver == "" {
+		// 优先挑真在跑的那个；都只装没启动，也照样给出来——
+		// 用户往往是"装了 PHP 但网站还是不行"，正需要这页帮他把参数调对
+		ver = firstRunningPHPVersion()
+		if ver == "" {
+			if all := scanPHPVersions(); len(all) > 0 {
+				ver = all[0].Version
+			}
+		}
+	}
+	if ver == "" {
+		failJSON(w, "这台机器上没找到装好的 PHP。先去「常用软件」装上 PHP，再回来调设置", 1)
+		return
+	}
+	if !isPHPVersion(ver) {
+		failJSON(w, "PHP 版本号不对："+ver, 1)
+		return
+	}
+	iniPath := phpIniPathFor(ver)
+	if iniPath == "" {
+		failJSON(w, "PHP "+ver+" 的 php.ini 找不到，这个版本可能只装了一半", 1)
+		return
+	}
+	raw, err := readTextFile(iniPath)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+
+	resp := map[string]any{
+		"version":  ver,
+		"ini_path": iniPath,
+		"service":  phpServiceFor(ver),
+		// 「装了但没跑」要说出来：这种版本改了参数，没有任何站点会用到
+		"running": phpSocketFor(ver) != "",
+	}
+	items := make([]phpField, 0, len(phpIniFields))
+	for _, f := range phpIniFields {
+		if v := iniValue(raw, f.Key); v != "" {
+			f.Value = v
+		}
+		items = append(items, f)
+	}
+	resp["items"] = items
+
+	// 进程池：文件可能不存在（有的发行版 php-fpm 是单池写死在主配置里），
+	// 找不到就明确说没有，不要拿默认值糊弄成"已经设好了"
+	if poolPath := phpFpmPoolFor(ver); poolPath != "" {
+		if praw, perr := readTextFile(poolPath); perr == nil {
+			fpm := make([]phpField, 0, len(phpFpmFields))
+			for _, f := range phpFpmFields {
+				if v := iniValue(praw, f.Key); v != "" {
+					f.Value = v
+				}
+				fpm = append(fpm, f)
+			}
+			resp["fpm"] = fpm
+			resp["fpm_path"] = poolPath
+		}
+	}
+
+	resp["extensions"] = phpExtensions(ver)
+	resp["versions"] = listPHPVersions()
+	okJSON(w, resp, "ok")
+}
+
+// apiPHPSettingsSave 保存一页设置：先全部校验，一个不过就整页不写。
+// 半截写进去最坑——用户以为改好了，实际只改了一半。
+func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
+	m := jsonBody(r)
+	ver := strings.TrimSpace(strVal(m, "version"))
+	if !isPHPVersion(ver) {
+		failJSON(w, "PHP 版本号不对："+ver, 1)
+		return
+	}
+	iniPath := phpIniPathFor(ver)
+	if iniPath == "" {
+		failJSON(w, "PHP "+ver+" 的 php.ini 找不到", 1)
+		return
+	}
+
+	iniBody, _ := m["items"].(map[string]any)
+	fpmBody, _ := m["fpm"].(map[string]any)
+
+	// 1) 先把要改的挑出来，逐项校验；白名单外的键直接无视
+	type kv struct {
+		key   string
+		value string
+		typ   string
+	}
+	var iniChanges []kv
+	for _, f := range phpIniFields {
+		if _, ok := iniBody[f.Key]; !ok {
+			continue
+		}
+		s := strings.TrimSpace(strVal(iniBody, f.Key))
+		if why := checkIniValue(f.Type, s); why != "" {
+			failJSON(w, "「"+f.Label+"」"+why, 1)
+			return
+		}
+		iniChanges = append(iniChanges, kv{f.Key, s, f.Type})
+	}
+	var fpmChanges []kv
+	for _, f := range phpFpmFields {
+		if _, ok := fpmBody[f.Key]; !ok {
+			continue
+		}
+		s := strings.TrimSpace(strVal(fpmBody, f.Key))
+		if why := checkIniValue(f.Type, s); why != "" {
+			failJSON(w, "「"+f.Label+"」"+why, 1)
+			return
+		}
+		fpmChanges = append(fpmChanges, kv{f.Key, s, f.Type})
+	}
+
+	if len(iniChanges) == 0 && len(fpmChanges) == 0 {
+		failJSON(w, "什么都没改", 1)
+		return
+	}
+
+	// 2) 写 php.ini（先备份）
+	changed := []string{}
+	if len(iniChanges) > 0 {
+		raw, err := readTextFile(iniPath)
+		if err != nil {
+			failJSON(w, err.Error(), 1)
+			return
+		}
+		next := raw
+		for _, c := range iniChanges {
+			next = setIniValue(next, c.key, c.value)
+			changed = append(changed, c.key+"="+c.value)
+		}
+		if next != raw {
+			// 备份只留一份，别每次保存都堆一个文件出来
+			_, _, _ = runRoot("cp", []string{"-f", iniPath, iniPath + ".sanyi-bak"}, 10*time.Second)
+			if err := writeTextFile(iniPath, next); err != nil {
+				failJSON(w, err.Error(), 1)
+				return
+			}
+		}
+	}
+
+	// 3) 写进程池
+	if len(fpmChanges) > 0 {
+		poolPath := phpFpmPoolFor(ver)
+		if poolPath == "" {
+			failJSON(w, "这个版本的进程池配置文件找不到，进程数没改", 1)
+			return
+		}
+		raw, err := readTextFile(poolPath)
+		if err != nil {
+			failJSON(w, err.Error(), 1)
+			return
+		}
+		next := raw
+		for _, c := range fpmChanges {
+			next = setIniValue(next, c.key, c.value)
+			changed = append(changed, c.key+"="+c.value)
+		}
+		if next != raw {
+			_, _, _ = runRoot("cp", []string{"-f", poolPath, poolPath + ".sanyi-bak"}, 10*time.Second)
+			if err := writeTextFile(poolPath, next); err != nil {
+				failJSON(w, err.Error(), 1)
+				return
+			}
+		}
+	}
+
+	// 4) 让改动生效。php.ini 是进程启动时读的，不 reload 等于白改。
+	svc := phpServiceFor(ver)
+	if svc == "" {
+		okJSON(w, map[string]any{"changed": changed, "reloaded": false,
+			"message": "改好了，但没找到 PHP " + ver + " 的服务名，重启一下 php-fpm 才会生效"}, "")
+		return
+	}
+	if _, code, err := runRoot("systemctl", []string{"reload", svc}, 20*time.Second); err != nil || code != 0 {
+		okJSON(w, map[string]any{"changed": changed, "reloaded": false,
+			"message": "改好了，但 " + svc + " 没重载成功（是不是没在运行？）。重启它之后才会生效"}, "")
+		return
+	}
+	db.logOp(sessionOf(r).Username, "改PHP设置", "PHP "+ver+"："+strings.Join(changed, "，"))
+	okJSON(w, map[string]any{"changed": changed, "reloaded": true,
+		"message": "改好了，已经生效"}, "")
+}

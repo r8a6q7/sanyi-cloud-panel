@@ -104,7 +104,7 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
   </tr>
   <tr>
     <td width="50%"><img src="screenshots/readme-04-网站文件.png" width="100%"><br><sub><b>网站文件</b>：像用文件夹一样，锁在自己站里出不去</sub></td>
-    <td width="50%"><img src="screenshots/readme-05-常用软件.png" width="100%"><br><sub><b>常用软件</b>：nginx、数据库、PHP、Redis，一键装好</sub></td>
+    <td width="50%"><img src="screenshots/readme-05-常用软件.png" width="100%"><br><sub><b>常用软件</b>：nginx、数据库、PHP、Redis，一键装好；PHP 的上传大小、内存、进程数也能在面板里调</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="screenshots/readme-06-备份与诊断.png" width="100%"><br><sub><b>备份与诊断</b>：出事有备份能退，说不清就打个诊断包</sub></td>
@@ -171,12 +171,18 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
   </tr>
   <tr>
     <td valign="top">
-      <b>自己更新</b><br>
-      检查新版本、下载、核对校验值、装好；装不上自动退回你原来那版。
+      <b>PHP 参数</b><br>
+      传大图失败、一忙就 502？改上传大小、内存和进程数，改完就生效，不用登服务器改配置文件。
     </td>
     <td valign="top">
       <b>给 AI 用</b><br>
       能挂到 Claude、Cursor 这类工具上，让 AI 帮你查服务器、发网页。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top" colspan="2">
+      <b>自己更新</b><br>
+      检查新版本、下载、核对校验值、装好；装不上自动退回你原来那版。
     </td>
   </tr>
 </table>

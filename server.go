@@ -544,6 +544,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
 	mux.HandleFunc("GET /docker", pageAuthAdmin(handleDocker))
 	mux.HandleFunc("GET /apps", pageAuthAdmin(handleApps))
+	mux.HandleFunc("GET /php", pageAuthAdmin(handlePHP))
 	mux.HandleFunc("GET /settings", pageAuthAdmin(handleSettings))
 
 	// API - 系统
@@ -575,6 +576,9 @@ func newServer() *http.ServeMux {
 
 	// API - 网站
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
+	// PHP 设置页：读/改 php.ini 和进程池。改系统文件的活，只给管理员
+	mux.HandleFunc("GET /api/php/settings", apiAuth(adminOnly(apiPHPSettings)))
+	mux.HandleFunc("POST /api/php/settings", apiAuth(adminOnly(apiPHPSettingsSave)))
 	mux.HandleFunc("GET /api/sites", apiAuth(anyRole(apiSitesList)))
 	mux.HandleFunc("POST /api/sites", apiAuth(adminOnly(apiSitesAdd)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))

@@ -342,6 +342,13 @@ func handleApps(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "apps", pd)
 }
 
+// handlePHP 只负责把壳和菜单高亮给出去；页面上的数字全由 /api/php/settings 现场读，
+// 免得页面显示的和服务器的对不上（这个页面最怕"看着是 64M、其实是 2M"）。
+func handlePHP(w http.ResponseWriter, r *http.Request) {
+	pd := pageBase(r, "php")
+	renderPage(w, "php", pd)
+}
+
 func handleSettings(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "settings")
 	pd.PanelName = db.getSetting("panel_name")
