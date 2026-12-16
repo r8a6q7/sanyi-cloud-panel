@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-专有协议-556.svg" alt="license"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27-00ADD8.svg" alt="go"></a>
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-444.svg" alt="platform">
-  <img src="https://img.shields.io/badge/依赖-无%20纯标准库-2dd4bf.svg" alt="deps">
+  <img src="https://img.shields.io/badge/依赖-2%20个%20已内置-2dd4bf.svg" alt="deps">
 </p>
 
 <p align="center">
@@ -192,7 +192,7 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
 老实说，不糊弄人。下面这些做不到，或者故意不做：
 
 - **不假装能装任意环境。** 只认 Ubuntu / Debian / CentOS / Rocky / OpenCloudOS 这几家，别的系统上跑不起来就是跑不起来。
-- **防火墙那页只管登记，不真去动系统防火墙。** 怕一不留神把你自己关门外头，进不来了。真要封端口，页面上会写清去哪儿弄。
+- **防火墙能真下发，但故意管得死。** 认 firewalld、ufw、iptables 三套，每条规则都能撤回。唯独拒绝类规则只要可能盖住 SSH 或面板端口，它直接不执行、先说清为什么——怕一条命令把人锁在门外，只能去云控制台救。
 - **身份只有两种**：管理员、站点管理员。没有自定义角色——为了不弄出「看着没权限、其实能绕过」的口子。
 - **多用户还在做。** 现在加账号能用，但把文件、备份、定时任务这些放给站长，得先把权限边界收到单站，这一步还没做完。**自己一个人用最省心。**
 - **不替你写网站内容。** 它管的是服务器那摊事，你的网站长什么样得你自己来。
@@ -204,11 +204,15 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
 <details>
 <summary><b>忘了密码怎么办</b></summary>
 
+三步，跑完屏幕上会打出一串临时密码，用它登进去、第一件事改掉：
+
 ```bash
 systemctl stop sanyi-panel
 SANYI_DATA_DIR=/var/lib/sanyi-panel sanyi-panel --reset-password
 systemctl start sanyi-panel
 ```
+
+临时密码同时写进 `/var/lib/sanyi-panel/initial_password.txt`，改完密码这个文件自动删。
 
 </details>
 
@@ -249,7 +253,7 @@ systemctl start sanyi-panel
 
 ### 技术底子
 
-- 主体用 **Go 标准库**（`net/http` + 自研会话 + JSON 落盘），外部依赖只有一个：密码哈希用的 `golang.org/x/crypto`，BSD-3 许可，**已 vendor 进仓库，离线可编译**。
+- 主体用 **Go 标准库**（`net/http` + 自研会话 + JSON 落盘）。第三方依赖只有两个：MySQL 驱动 `go-sql-driver/mysql`、密码哈希 `golang.org/x/crypto`，**都已 vendor 进仓库，离线可编译**。
 - 编译成单个可执行文件，扔上去就能跑，不用装运行时。
 
 ### 目录结构
@@ -275,6 +279,7 @@ sanyi-cloud-panel-go/
 | --- | --- | --- |
 | `SANYI_PANEL_PORT` | 端口 | 8888 |
 | `SANYI_HOST` | 监听地址 | 0.0.0.0 |
+| `SANYI_DATA_DIR` | 数据目录（台账、日志、备份） | 程序目录下的 `data` |
 | `SANYI_SECRET_KEY` | 会话签名密钥 | 自动生成并落盘 |
 | `SANYI_NGINX_WEB_ROOT` | 站点根目录 | /www/wwwroot |
 | `SANYI_SITE_LOG_DIR` | 站点日志目录 | /www/wwwlogs |
@@ -284,11 +289,11 @@ sanyi-cloud-panel-go/
 
 - 密码 PBKDF2 加盐哈希；登录失败 5 次锁 300 秒，锁定依据不采信客户端能伪造的请求头
 - 会话 Cookie HMAC-SHA256 签名、12 小时有效、HttpOnly + SameSite；改密后旧会话立刻失效
-- 路径逃出站点根在内核层就被拒，不是「先检查再打开」
+- 站点路径换算完再验一遍是不是还落在站点根里，软链接也解析过，用 `../` 或软链跳不出去
 - 上传先写临时文件再改名，写到一半失败不会毁原文件
 - 所有写操作记操作日志
 
-持续保证：每次 push 自动跑 `govulncheck` + `gosec` + `go test -race`，红了合不进去。清单在 [`SECURITY.md`](SECURITY.md)，威胁建模模板在 [`docs/威胁建模.md`](docs/威胁建模.md)。
+持续保证：每次推送自动跑 `go vet`、`go test -race`、`govulncheck`、`gosec`，结果都在 Actions 里，红了得回来修。清单在 [`SECURITY.md`](SECURITY.md)，威胁建模模板在 [`docs/威胁建模.md`](docs/威胁建模.md)。
 
 ### 自己编
 
