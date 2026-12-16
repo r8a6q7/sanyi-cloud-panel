@@ -1156,6 +1156,24 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	return out, nil
 }
 
+// certCoversDomain 这张证书管不管这个域名。老记录没有 Domains 字段，
+// 就只有 Domain 一个名字，不能把 nil 当成"什么都能管"。
+func certCoversDomain(c SSLCert, domain string) bool {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return false
+	}
+	if strings.ToLower(strings.TrimSpace(c.Domain)) == d {
+		return true
+	}
+	for _, n := range c.Domains {
+		if strings.ToLower(strings.TrimSpace(n)) == d {
+			return true
+		}
+	}
+	return false
+}
+
 // siteCertFor 找这个域名能用的证书：台账里有、两个文件都真在盘上。
 // 文件不在就返回空——配置里只要写上一个不存在的证书路径，
 // nginx -t 当场失败，这台机器上所有站点一起起不来。
@@ -1166,7 +1184,10 @@ func siteCertFor(domain string) (certPath, keyPath string) {
 	}
 	for i := len(db.Certs) - 1; i >= 0; i-- {
 		c := db.Certs[i]
-		if strings.ToLower(strings.TrimSpace(c.Domain)) != d {
+		// 先看"就是这个名字"的老记录；再看"这张证书覆盖了它没有"——
+		// 只认完全相等的话，一张 example.com + www.example.com 的证书
+		// 拿给 www 那个站用时就找不到，等于白申请。
+		if !certCoversDomain(c, d) {
 			continue
 		}
 		if c.CertPath == "" || c.KeyPath == "" {

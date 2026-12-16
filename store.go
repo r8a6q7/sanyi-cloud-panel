@@ -113,16 +113,20 @@ type FirewallRule struct {
 }
 
 type SSLCert struct {
-	ID        int    `json:"id"`
-	Domain    string `json:"domain"`
-	Issuer    string `json:"issuer"`
-	ValidFrom string `json:"valid_from"`
-	ValidTo   string `json:"valid_to"`
-	Status    string `json:"status"`
-	CertPath  string `json:"cert_path"`
-	KeyPath   string `json:"key_path"`
-	Remark    string `json:"remark"`
-	CreatedAt string `json:"created_at"`
+	ID     int    `json:"id"`
+	Domain string `json:"domain"`
+	// Domains 这张证书覆盖的所有名字（含 Domain 本身）。一张证书管
+	// example.com + www.example.com 时，这里有两个；老记录没有这个字段，
+	// 读的时候要按"只有 Domain 一个"处理，别当成空。
+	Domains   []string `json:"domains,omitempty"`
+	Issuer    string   `json:"issuer"`
+	ValidFrom string   `json:"valid_from"`
+	ValidTo   string   `json:"valid_to"`
+	Status    string   `json:"status"`
+	CertPath  string   `json:"cert_path"`
+	KeyPath   string   `json:"key_path"`
+	Remark    string   `json:"remark"`
+	CreatedAt string   `json:"created_at"`
 	// DomainCN 同站点那边：台账存 ASCII，页面上显示中文。不落盘。
 	DomainCN string `json:"domain_cn,omitempty"`
 }

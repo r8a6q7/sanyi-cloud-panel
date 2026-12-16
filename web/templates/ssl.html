@@ -45,7 +45,9 @@
       <tbody>
         {{range .Certs}}
         <tr>
-          <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b></td>
+          <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b>
+            {{if gt (len .Domains) 1}}<div style="font-size:12px;color:var(--text-2);margin-top:2px">这一张还管：{{range $i, $d := .Domains}}{{if $i}}{{if ne $i 1}}、{{end}}{{$d}}{{end}}{{end}}</div>{{end}}
+          </td>
           <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
           <td class="mono" style="color:var(--text-2)">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
           <td>
@@ -130,7 +132,14 @@ function openApply() {
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
     fields: [
-      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国" },
+      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国",
+        hint: "填主域名就行，www 要不要一起申请看下面那项" },
+      { name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
+        options: [
+          { value: "1", label: "要：一张证书管两个名字（推荐）" },
+          { value: "0", label: "不要：只申请这一个域名" },
+        ],
+        hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字，不用申请两次" },
       { name: "email", label: "联系邮箱（可选）" },
     ],
     onSubmit: async (data) => {

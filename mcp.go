@@ -389,7 +389,14 @@ var mcpTools = []mcpTool{
 			if !sslJob.begin(domain) {
 				return nil, fmt.Errorf("已经有证书在申请/续期（%s），等它完事再来", domain)
 			}
-			go runSSLApply(domain, email, sessionOf(r).Username)
+			// 默认连 www 一起申请：一张证书管两个名字。用单站点令牌的，
+			// 只能给它绑定的那个域名申请，不借着 www 往外扩。
+			withWWW := boolFromAny(args["with_www"], true)
+			names := certNames(domain, withWWW)
+			if bound, scoped := siteTokenBoundDomain(r); scoped && bound != "" {
+				names = []string{domain}
+			}
+			go runSSLApply(domain, names, email, sessionOf(r).Username)
 			return map[string]any{
 				"job": true, "domain": domain,
 				"message": "证书申请已在后台跑，用 get_ssl_status 查进度",

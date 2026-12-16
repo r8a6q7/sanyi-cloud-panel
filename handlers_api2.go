@@ -1054,9 +1054,32 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
 		return
 	}
+	// 要不要连 www 一起：默认要。一张证书管两个名字，才不会出现
+	// "主域名绿锁、www 提示不安全"这种一半好一半坏的结果。
+	withWWW := true
+	if v, ok := m["with_www"]; ok {
+		withWWW = boolFromAny(v, true)
+	}
+	names := certNames(domain, withWWW)
+	// 单站点级令牌的，只能给它自己那个域名申请，别借着 www 顺手扩张
+	if bound, scoped := siteTokenBoundDomain(r); scoped {
+		kept := []string{}
+		for _, n := range names {
+			if strings.EqualFold(n, bound) || strings.EqualFold(n, "www."+strings.ToLower(bound)) ||
+				strings.EqualFold("www."+n, bound) {
+				kept = append(kept, n)
+			}
+		}
+		if len(kept) == 0 {
+			kept = []string{domain}
+		}
+		names = kept
+	}
+
 	user := sessionOf(r).Username
-	go runSSLApply(domain, email, user)
-	okJSON(w, map[string]any{"job": true, "domain": domain}, "正在申请证书，页面会显示进度，不用一直等着")
+	go runSSLApply(domain, names, email, user)
+	okJSON(w, map[string]any{"job": true, "domain": domain, "names": names},
+		"正在申请证书（"+strings.Join(names, "、")+"），页面会显示进度，不用一直等着")
 }
 
 // apiSSLRenew 手动续期；force=1 时强制续。

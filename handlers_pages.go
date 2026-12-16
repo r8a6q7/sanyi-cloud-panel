@@ -306,6 +306,15 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 	// 中文域名的证书在台账里是 xn-- 形态，列表上给回中文
 	for i := range pd.Certs {
 		pd.Certs[i].DomainCN = domainDisplay(pd.Certs[i].Domain)
+		// 一张证书带好几个名字时，次要名字多半是 www. 开头（ASCII），
+		// 也翻成中文再给页面看；改的是页面副本，不影响台账里的原值。
+		if len(pd.Certs[i].Domains) > 0 {
+			shown := make([]string, len(pd.Certs[i].Domains))
+			for j, d := range pd.Certs[i].Domains {
+				shown[j] = domainDisplay(d)
+			}
+			pd.Certs[i].Domains = shown
+		}
 	}
 	valid, expired := 0, 0
 	for _, c := range pd.Certs {

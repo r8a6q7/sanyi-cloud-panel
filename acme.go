@@ -296,16 +296,72 @@ func sslDirFor(domain string) string {
 // issueCertificateFiles 只负责跑 acme 签发、把文件装到固定路径、读证书信息，
 // 不碰台账。拆出来是因为签发要连外网、跑十几到几十秒——这段时间必须放在
 // 全局锁外面，不然申请证书期间整个面板都转圈。记账由调用方持锁做。
+// certNames 申请时要带哪几个名字。第一个永远是主域名——证书按它存、按它续。
+//
+// 为什么要一次带两个：Let's Encrypt 一张证书可以放多个名字（SAN）。
+// 只申请 examp.com 的话，用 www.example.com 打开会提示证书不对；
+// 分两次申请就是两张证书、两份续期，还容易忘掉其中一张。
+func certNames(primary string, withWWW bool) []string {
+	p := strings.ToLower(strings.TrimSpace(primary))
+	if p == "" {
+		return nil
+	}
+	names := []string{p}
+	if !withWWW {
+		return names
+	}
+	// 本来就填的 www. 开头，就补上不带 www 的那个；反过来也一样。
+	// 只剩个 "www." 的怪输入补不出东西，就原样交给后面校验去拦。
+	var other string
+	if strings.HasPrefix(p, "www.") {
+		base := strings.TrimPrefix(p, "www.")
+		if base == "" {
+			return names
+		}
+		other = base
+	} else {
+		other = "www." + p
+	}
+	if other != p {
+		names = append(names, other)
+	}
+	return names
+}
+
 func issueCertificateFiles(domain, email string) (*SSLCert, error) {
-	domain = strings.TrimSpace(domain)
-	// 中文域名先转 ASCII：acme.sh 和证书里都只认 xn-- 形态。
-	// 转不了就原样往下走，让 validDomain 去报错，别在这儿改错误措辞。
-	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
-		domain = ascii
+	return issueCertificateFilesMulti([]string{domain}, email)
+}
+
+// issueCertificateFilesMulti 一张证书带多个名字。names[0] 是主域名。
+func issueCertificateFilesMulti(names []string, email string) (*SSLCert, error) {
+	// 在签发之前把名字列表收拾干净：转 ASCII、去重、校验，一个不合法就整单停。
+	clean := make([]string, 0, len(names))
+	for _, raw := range names {
+		d := strings.TrimSpace(raw)
+		if ascii, derr := domainToASCII(d); derr == nil && ascii != "" {
+			d = ascii
+		}
+		if !validDomain(d) {
+			return nil, fmt.Errorf("域名不合法：%s", d)
+		}
+		dup := false
+		for _, c := range clean {
+			if strings.EqualFold(c, d) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			clean = append(clean, d)
+		}
 	}
-	if !validDomain(domain) {
-		return nil, fmt.Errorf("域名不合法：%s", domain)
+	if len(clean) == 0 {
+		return nil, fmt.Errorf("没有可申请的域名")
 	}
+	if len(clean) > 20 {
+		return nil, fmt.Errorf("一张证书最多带 20 个域名，先去掉一些")
+	}
+	domain := clean[0]
 	if email = strings.TrimSpace(email); email != "" {
 		if _, err := mail.ParseAddress(email); err != nil {
 			return nil, fmt.Errorf("邮箱格式不对：%s", email)
@@ -321,8 +377,13 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	}
 
 	// 1) 申请（HTTP-01，验证文件由 nginx 通过 80 端口提供）
-	issueArgs := []string{"--issue", "-d", domain, "-w", webroot,
-		"--keylength", acmeKeyType, "--server", "letsencrypt"}
+	// 每个名字一个 -d；acme.sh 会把它们放进同一张证书。
+	issueArgs := []string{"--issue"}
+	for _, d := range clean {
+		issueArgs = append(issueArgs, "-d", d)
+	}
+	issueArgs = append(issueArgs, "-w", webroot,
+		"--keylength", acmeKeyType, "--server", "letsencrypt")
 	if email != "" {
 		issueArgs = append(issueArgs, "--accountemail", email)
 	}
@@ -337,7 +398,7 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 		return nil, fmt.Errorf("申请超时了，多半是 80 端口连不上，先确认安全组放行了 80 端口")
 	}
 
-	// 2) 安装到面板统一管理的固定路径
+	// 2) 安装到面板统一管理的固定路径（仍按主域名放，续期也按主域名找）
 	dir := sslDirFor(domain)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("证书目录建不起来：%s", dir)
@@ -357,6 +418,7 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	}
 	cert := SSLCert{
 		Domain:    domain,
+		Domains:   clean,
 		Issuer:    issuer,
 		ValidFrom: validFrom,
 		ValidTo:   validTo,
@@ -366,7 +428,6 @@ func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 		Remark:    "acme.sh 自动申请",
 		CreatedAt: now(),
 	}
-	upsertCert(&cert)
 	return &cert, nil
 }
 

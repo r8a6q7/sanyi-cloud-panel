@@ -87,7 +87,7 @@ func apiSSLStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // runSSLApply 后台申请证书。
-func runSSLApply(domain, email, user string) {
+func runSSLApply(domain string, names []string, email, user string) {
 	// 后台 goroutine 要自己接住 panic，否则进程崩、sslJob 状态卡死
 	defer func() {
 		if r := recover(); r != nil {
@@ -96,7 +96,10 @@ func runSSLApply(domain, email, user string) {
 		}
 	}()
 	sslJob.setStage("正在向 Let's Encrypt 申请（要连外网，可能要等一会儿）")
-	cert, err := issueCertificateFiles(domain, email)
+	if len(names) == 0 {
+		names = []string{domain}
+	}
+	cert, err := issueCertificateFilesMulti(names, email)
 	if err != nil {
 		storeMu.Lock()
 		db.logOp(user, "申请证书失败", domain)
@@ -109,14 +112,28 @@ func runSSLApply(domain, email, user string) {
 	storeMu.Lock()
 	upsertCert(cert)
 	db.logOp(user, "申请证书", domain)
-	rerr := refreshSiteConfsForDomain(cert.Domain)
+	// 证书可能同时覆盖几个名字，每个名字下面的站都要重发配置：
+	// 只刷主域名的话，绑 www 的那个站还拿着旧配置，https 照样打不开。
+	var rerr error
+	for _, d := range cert.Domains {
+		if e := refreshSiteConfsForDomain(d); e != nil && rerr == nil {
+			rerr = e
+		}
+	}
+	if len(cert.Domains) == 0 {
+		rerr = refreshSiteConfsForDomain(cert.Domain)
+	}
 	storeMu.Unlock()
 
 	if rerr != nil {
 		sslJob.failWith(domain, "证书申请成功、文件也装好了，但站点配置重发失败（"+rerr.Error()+"）。去「我的网站」把这个站保存一次，或重启面板，就会接上")
 		return
 	}
-	sslJob.succeed(domain, "证书申请成功，已经装好。https://"+cert.Domain+" 现在能访问了")
+	done := cert.Domain
+	if len(cert.Domains) > 1 {
+		done = strings.Join(cert.Domains, " 和 ")
+	}
+	sslJob.succeed(domain, "证书申请成功，已经装好。https://"+done+" 现在都能访问了")
 }
 
 // runSSLRenew 后台续期。
