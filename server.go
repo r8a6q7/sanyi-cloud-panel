@@ -709,8 +709,13 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/settings/multi_user", apiAuth(adminOnly(apiMultiUserToggle)))
 
 	// 静态资源
-	mux.Handle("GET /static/", http.StripPrefix("/static/",
-		http.FileServer(http.Dir(StaticDir))))
+	// 升级面板时 css/js 的文件名不变，浏览器要是死抱着旧缓存不放，界面就会花。
+	// 这里让浏览器每次都回服务器问一句"变了吗"：没变回 304，几乎不耗流量。
+	staticFS := http.StripPrefix("/static/", http.FileServer(http.Dir(StaticDir)))
+	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		staticFS.ServeHTTP(w, r)
+	})
 
 	// 404
 	mux.HandleFunc("/", handle404)

@@ -26,16 +26,18 @@
   --shadow: 0 8px 24px rgba(0, 0, 0, .35);
   --sidebar-w: 228px;
   --mono: "SFMono-Regular", "JetBrains Mono", Consolas, "Courier New", monospace;
-  /* 侧边栏始终深色（亮色主题下也不变），单独一组变量，避免切主题时文字看不清 */
+  /* 侧边栏自己一组变量：两套主题各给一套，跟着主题一起换 */
   --side-bg: #0a0d12;
   --side-line: rgba(255, 255, 255, .07);
+  --side-text: #ffffff;
   --side-dim: #9aa7b4;
   --side-faint: #6b7887;
   --side-hover: rgba(255, 255, 255, .07);
+  --side-badge: rgba(255, 255, 255, .18);
   --code-bg: rgba(0, 0, 0, .35);
 }
 
-/* ===== 亮色主题：内容区白底，侧边栏保持深色 ===== */
+/* ===== 亮色主题：内容区和侧边栏都是浅的 ===== */
 [data-theme="light"] {
   --bg: #f1f5f9;
   --bg-deep: #0f172a;
@@ -52,6 +54,14 @@
   --accent-grad: linear-gradient(135deg, #14b8a6 0%, #0ea5e9 100%);
   --shadow: 0 4px 16px rgba(16, 32, 54, .07);
   --code-bg: #f1f5f9;
+  /* 侧边栏：白底，字用正文那种深色 */
+  --side-bg: #ffffff;
+  --side-line: #e3eaf3;
+  --side-text: #131e2b;
+  --side-dim: #4b5b6e;
+  --side-faint: #6f7d8e;
+  --side-hover: rgba(15, 23, 42, .06);
+  --side-badge: rgba(15, 23, 42, .08);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -91,7 +101,7 @@ a:hover { color: #5eead4; }
   border-bottom: 1px solid var(--side-line);
 }
 .sidebar .logo img { width: 34px; height: 34px; border-radius: 9px; }
-.sidebar .logo .brand b { display: block; font-size: 16px; color: #fff; letter-spacing: .5px; }
+.sidebar .logo .brand b { display: block; font-size: 16px; color: var(--side-text); letter-spacing: .5px; }
 .sidebar .logo .brand span { font-size: 11px; color: var(--side-faint); }
 
 .nav { flex: 1; overflow-y: auto; padding: 10px 12px 20px; }
@@ -106,12 +116,12 @@ a:hover { color: #5eead4; }
   font-size: 13.5px; transition: all .15s;
 }
 .nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
-.nav-item:hover { background: var(--side-hover); color: #fff; }
+.nav-item:hover { background: var(--side-hover); color: var(--side-text); }
 .nav-item.active {
   background: var(--accent-grad); color: #04212b; font-weight: 600;
   box-shadow: 0 4px 14px rgba(45, 212, 191, .28);
 }
-.nav-item .badge { margin-left: auto; font-size: 11px; background: rgba(255,255,255,.18); padding: 1px 7px; border-radius: 20px; }
+.nav-item .badge { margin-left: auto; font-size: 11px; background: var(--side-badge); padding: 1px 7px; border-radius: 20px; }
 .nav-item.active .badge { background: rgba(4,33,43,.2); }
 
 .sidebar-foot {
@@ -124,7 +134,7 @@ a:hover { color: #5eead4; }
   color: #04212b; font-weight: 700; font-size: 14px;
 }
 .sidebar-foot .meta { flex: 1; min-width: 0; }
-.sidebar-foot .meta b { display: block; font-size: 13px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-foot .meta b { display: block; font-size: 13px; color: var(--side-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot .meta span { font-size: 11px; color: var(--side-faint); }
 .sidebar-foot a { color: var(--side-faint); }
 .sidebar-foot a:hover { color: var(--red); }
