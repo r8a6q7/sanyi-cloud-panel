@@ -151,6 +151,17 @@ a:hover { color: #5eead4; }
 .topbar .crumb { font-size: 12px; color: var(--text-3); margin-top: 1px; }
 .topbar .tools { display: flex; align-items: center; gap: 12px; }
 .topbar .sys-clock { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+/* 顶栏「升级」按钮：平时是个安静的版本号，查出新版本才亮起来——不吵，
+   但一眼就能看见，不用钻进设置页去找 */
+.upd-chip { padding: 4px 11px; border-radius: 999px; font-family: var(--mono); font-size: 12px; }
+.upd-chip .upd-ico { width: 13px; height: 13px; flex: 0 0 auto; }
+.upd-chip.upd-new { background: var(--accent-grad); border-color: transparent; color: #04212b; font-weight: 700; animation: updPulse 1.8s ease-in-out infinite; }
+.upd-chip.upd-busy { opacity: .75; cursor: progress; }
+@keyframes updPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(45, 212, 191, .55); }
+  50% { box-shadow: 0 0 0 7px rgba(45, 212, 191, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .upd-chip.upd-new { animation: none; } }
 
 .content { padding: 22px 26px 40px; max-width: 1500px; width: 100%; }
 

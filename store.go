@@ -61,6 +61,11 @@ type Site struct {
 	// 因为 nginx、证书、比较都只认 ASCII；这里在返回前转一次，别让用户对着
 	// 一串 xn--41t256b 发愣。不落盘，save 之前会清掉。
 	DomainCN string `json:"domain_cn,omitempty"`
+	// CertState / CertText 是网站列表里那一格"加密锁"：有没有锁、锁到哪天。
+	// 现场按证书文件和台账算，不落盘——落盘就成了会过期的副本，
+	// 证书续了、删了，列表上还写着旧的。
+	CertState string `json:"cert_state,omitempty"`
+	CertText  string `json:"cert_text,omitempty"`
 }
 
 type Database struct {
@@ -259,6 +264,8 @@ func (s *Store) save() {
 	for i := range s.Sites {
 		s.Sites[i].DomainCN = ""
 		s.Sites[i].AccessURL = ""
+		s.Sites[i].CertState = ""
+		s.Sites[i].CertText = ""
 	}
 	for i := range s.Certs {
 		s.Certs[i].DomainCN = ""

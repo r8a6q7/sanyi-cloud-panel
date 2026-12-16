@@ -128,30 +128,73 @@ function pollSSL() {
   }, 2000);
 }
 
-function openApply() {
+// 申请证书：域名不用手敲。先把名下网站列出来，选一个它自己带出域名——
+// 小白最容易错的就是多敲个 www. 或少敲一个字母，然后等十分钟看它失败。
+let _applySites = null;
+async function loadApplySites() {
+  if (_applySites) return _applySites;
+  try { _applySites = (await Sanyi.api("/api/sites")) || []; } catch (e) { _applySites = []; }
+  return _applySites;
+}
+
+async function openApply(preferID) {
+  const sites = (await loadApplySites()).filter((s) => (s.domain || "").trim());
+  const opts = sites.map((s) => {
+    const locked = s.cert_state === "ok" || s.cert_state === "soon";
+    return { value: String(s.id), label: s.name + "（" + (s.domain_cn || s.domain) + "）" + (locked ? " · 已有证书" : "") };
+  });
+  opts.push({ value: "0", label: "不是这些，我自己填域名" });
+  // 默认选中：从网站列表点「去申请」过来的就选那一个；否则挑第一个还没加锁的
+  let def = "0";
+  if (preferID && opts.some((o) => o.value === String(preferID))) {
+    def = String(preferID);
+  } else {
+    const need = sites.find((s) => s.cert_state !== "ok" && s.cert_state !== "soon");
+    if (need) def = String(need.id);
+    else if (sites.length) def = String(sites[0].id);
+  }
+  const lastEmail = localStorage.getItem("sanyi.ssl.email") || "";
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
+    submitText: "开始申请",
     fields: [
-      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国",
-        hint: "填主域名就行，www 要不要一起申请看下面那项" },
+      { name: "site_id", label: "给哪个网站申请", type: "select", value: def, options: opts,
+        hint: "选好网站，域名它自己带出来，不用再敲一遍" },
+      { name: "domain", label: "域名（只有上面选了「自己填」才用这里）",
+        placeholder: "example.com 或 王强.中国",
+        hint: "上面选好网站的话，这一栏留空就行" },
       { name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
         options: [
           { value: "1", label: "要：一张证书管两个名字（推荐）" },
           { value: "0", label: "不要：只申请这一个域名" },
         ],
         hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字，不用申请两次" },
-      { name: "email", label: "联系邮箱（可选）" },
+      { name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail },
     ],
     onSubmit: async (data) => {
-      if (!data.domain) return Sanyi.toast("请输入域名", "error");
+      const sid = parseInt(data.site_id || "0", 10) || 0;
+      const domain = (data.domain || "").trim();
+      if (!sid && !domain) return Sanyi.toast("选一个网站，或者把域名填上", "error");
       try {
-        await Sanyi.api("/api/ssl/apply", "POST", data);
+        await Sanyi.api("/api/ssl/apply", "POST", {
+          site_id: sid, domain: domain, with_www: data.with_www, email: data.email || "",
+        });
+        if ((data.email || "").trim()) localStorage.setItem("sanyi.ssl.email", data.email.trim());
         Sanyi.toast("已经开始申请了，后台在跑，页面会自己刷新");
         pollSSL();
-      } catch (e) { Sanyi.toast(e.message, "error"); }
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
     },
   });
 }
+
+// 从网站列表点「去申请」过来会带 ?apply=站点ID，进来就弹窗并选好那个站，
+// 少一步操作就是少一次点错的机会。
+(function () {
+  const want = new URLSearchParams(location.search).get("apply");
+  if (!want) return;
+  const id = parseInt(want, 10) || 0;
+  if (id > 0) setTimeout(() => openApply(id), 60);
+})();
 
 async function renewCert(id, domain) {
   const ok = await Sanyi.confirmDialog({ title: "续期证书", message: `现在给 ${Sanyi.esc(domain)} 续期吗？` });

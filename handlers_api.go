@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ---------- 站点访问地址 ----------
@@ -114,6 +115,8 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 		out[i].AccessURL = accessURLFor(r, out[i].Domain, out[i].Port)
 		// 中文域名在台账里是 xn-- 形态，给页面一份中文写法
 		out[i].DomainCN = domainDisplay(out[i].Domain)
+		// 顺带把证书状态带上，AI/脚本拿列表就能知道哪个站还没加锁
+		out[i].CertState, out[i].CertText = siteCertBrief(out[i].Domain)
 	}
 	okJSON(w, paginate(r, out), "ok")
 }
@@ -1352,6 +1355,65 @@ func siteCertFor(domain string) (certPath, keyPath string) {
 		return c.CertPath, c.KeyPath
 	}
 	return "", ""
+}
+
+// siteCertBrief 给网站列表算那一格"加密锁"：现在到底有没有锁、锁到哪天。
+// 判据和真正下发配置用的是同一套（siteCertFor 会核台账 + 核两个文件在不在），
+// 不另立一套"看着像有"的判断——列表上绿的、实际打不开，比不显示更糟。
+func siteCertBrief(domain string) (state, text string) {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return "nohost", "没域名"
+	}
+	if cp, kp := siteCertFor(d); cp == "" || kp == "" {
+		return "none", "没有"
+	}
+	// 台账里最后一条覆盖这个名字的记录，就是现在生效的那张证书
+	rec, ok := SSLCert{}, false
+	if db != nil {
+		for i := len(db.Certs) - 1; i >= 0; i-- {
+			if certCoversDomain(db.Certs[i], d) {
+				rec, ok = db.Certs[i], true
+				break
+			}
+		}
+	}
+	if !ok {
+		// 文件在、台账没这条：说不出到期日，但锁确实是好的
+		return "ok", "已装好"
+	}
+	t := certExpiryTime(rec.ValidTo)
+	if t.IsZero() {
+		return "ok", "已装好"
+	}
+	now := time.Now()
+	if now.After(t) {
+		return "expired", "已过期"
+	}
+	// 按"还剩几天"给，小白看得懂；离得远就直接说到期日
+	days := int(t.Sub(now) / (24 * time.Hour))
+	if days <= 14 {
+		if days <= 0 {
+			return "soon", "今天到期"
+		}
+		return "soon", "还剩 " + itoa(days) + " 天"
+	}
+	return "ok", "有效至 " + t.Format("01-02")
+}
+
+// certExpiryTime 按本机时区解析到期时间。parseCertDate 用的是 time.Parse（按 UTC 算），
+// 拿它跟 time.Now() 比会差出 8 小时，"还剩 1 天"可能被算成"今天到期"。
+func certExpiryTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}
+	}
+	for _, l := range []string{"2006-01-02 15:04:05", "2006-01-02", time.RFC3339} {
+		if t, err := time.ParseInLocation(l, s, time.Local); err == nil {
+			return t
+		}
+	}
+	return parseCertDate(s)
 }
 
 // siteOwnHomepage 判断站点根里有没有"用户自己的首页"，返回命中的文件名。

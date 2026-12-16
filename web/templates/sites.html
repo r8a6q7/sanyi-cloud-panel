@@ -33,13 +33,27 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>网站名字</th><th>访问用的域名</th><th>文件放在哪</th><th>端口</th><th>PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管</th>{{end}}<th>创建时间</th><th style="text-align:right">操作</th></tr>
+        <tr><th>网站名字</th><th>访问用的域名</th><th>加密锁</th><th>文件放在哪</th><th>端口</th><th>PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管</th>{{end}}<th>创建时间</th><th style="text-align:right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Sites}}
         <tr>
           <td><b>{{.Name}}</b></td>
           <td>{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}<span style="color:var(--text-2)">没绑域名，用 IP 打开</span>{{end}}</td>
+          <td>
+            {{if eq .CertState "ok"}}
+              <span class="tag tag-green" title="浏览器地址栏会显示小锁"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "soon"}}
+              <span class="tag tag-yellow" title="快到日子了，面板会自己续；没续上就在这里点续期"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "expired"}}
+              <span class="tag tag-red" title="已经过期了，手机浏览器会提示不安全"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "none"}}
+              <span class="tag tag-gray" title="没证书，地址栏显示不安全">没加锁</span>
+              {{if $.IsAdmin}}<a class="btn btn-sm" style="margin-left:6px;vertical-align:middle" href="/ssl?apply={{.ID}}" title="点一下就带着这个网站的域名去申请，不用再手填">去申请</a>{{end}}
+            {{else}}
+              <span style="color:var(--text-2)">没域名</span>
+            {{end}}
+          </td>
           <td class="mono" style="color:var(--text-2)">{{.RootPath}}</td>
           <td class="mono">{{.Port}}</td>
           <td class="mono" style="color:var(--text-2)">{{if .PHPEnabled}}{{if .PHPVersion}}{{.PHPVersion}}{{else}}<span style="color:#c0392b">未设</span>{{end}}{{else}}—{{end}}</td>
@@ -50,7 +64,7 @@
               <span class="tag tag-gray"><i class="t-dot"></i>已停用</span>
             {{end}}
           </td>
-          {{if $.IsAdmin}}<td>{{userName .OwnerID}}</td>{{end}}
+          {{if $.IsAdmin}}<td style="white-space:nowrap">{{userName .OwnerID}}</td>{{end}}
           <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
@@ -73,7 +87,7 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="{{if $.IsAdmin}}8{{else}}7{{end}}"><div class="empty"><p>{{if $.IsAdmin}}还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个{{else}}还没有网站分给你。等管理员在账号里把网站指到你名下，这里就会出现{{end}}</p></div></td></tr>
+        <tr><td colspan="{{if $.IsAdmin}}9{{else}}8{{end}}"><div class="empty"><p>{{if $.IsAdmin}}还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个{{else}}还没有网站分给你。等管理员在账号里把网站指到你名下，这里就会出现{{end}}</p></div></td></tr>
         {{end}}
       </tbody>
     </table>

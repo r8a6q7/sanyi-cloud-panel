@@ -220,6 +220,141 @@ window.Sanyi = {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   },
+
+  // ---------- 顶栏「自动更新」按钮 ----------
+  // 摆在这儿是为了"不用找"：有新版会自己亮，点一下就装，不用钻进设置页。
+  // 每开一页都去问一次远端既慢又容易被限流，结果记在本地 6 小时；
+  // 点按钮时强制重查，所以想马上知道有没有新版，点它就行。
+  _updInfo: null,
+
+  // 页面自报的版本号：缓存里记的是"问的时候是哪一版"，升完版这条缓存就作废，
+  // 否则刚升到 1.12.0 的页面还会继续亮着"升到 1.12.0"。
+  _updVer() {
+    const m = document.querySelector('meta[name="sanyi-version"]');
+    return m ? (m.getAttribute("content") || "") : "";
+  },
+
+  _updCached() {
+    try {
+      const c = JSON.parse(localStorage.getItem("sanyi.upd.v1") || "null");
+      if (!c || !c.r) return null;
+      if (c.ver !== Sanyi._updVer()) return null;
+      if (Date.now() - c.at > 6 * 3600 * 1000) return null;
+      return c.r;
+    } catch (e) {}
+    return null;
+  },
+
+  async _updCheck(force) {
+    if (!force) {
+      const c = Sanyi._updCached();
+      if (c) return c;
+    }
+    const r = await Sanyi.api("/api/update/check");
+    try { localStorage.setItem("sanyi.upd.v1", JSON.stringify({ at: Date.now(), ver: Sanyi._updVer(), r: r })); } catch (e) {}
+    return r;
+  },
+
+  _updPaint(d) {
+    const chip = document.getElementById("upd-chip");
+    const txt = document.getElementById("upd-chip-text");
+    if (!chip || !txt) return;
+    if (d && d.has_update && d.latest) {
+      Sanyi._updInfo = d;
+      txt.textContent = "升到 v" + d.latest;
+      chip.classList.add("upd-new");
+      chip.title = "有新版本 v" + d.latest + "，点一下自动升级";
+    } else {
+      Sanyi._updInfo = null;
+      txt.textContent = "v" + ((d && d.current) || "");
+      chip.classList.remove("upd-new");
+      chip.title = "已经是最新版本。点一下再查一次";
+    }
+  },
+
+  async _updRefresh(force) {
+    try {
+      const d = await Sanyi._updCheck(force);
+      Sanyi._updPaint(d);
+    } catch (e) {
+      // 查不到就当没新版：可能没网、可能只在 GitHub 上被墙。
+      // 顶栏保持版本号，不弹错——一个查更新失败不该盖住用户正在干的事。
+    }
+  },
+
+  async updateChipClick() {
+    const chip = document.getElementById("upd-chip");
+    const txt = document.getElementById("upd-chip-text");
+    if (!chip || chip.classList.contains("upd-busy")) return;
+    let d = Sanyi._updInfo;
+    if (!d) {
+      chip.classList.add("upd-busy");
+      if (txt) txt.textContent = "正在查…";
+      try {
+        d = await Sanyi._updCheck(true);
+      } catch (e) {
+        chip.classList.remove("upd-busy");
+        if (txt) txt.textContent = "v" + ((d && d.current) || "");
+        return Sanyi.toast("连不上升级服务器：" + e.message, "error");
+      }
+      chip.classList.remove("upd-busy");
+      Sanyi._updPaint(d);
+      if (!d.has_update) {
+        return Sanyi.toast("已经是最新版本了（v" + d.current + "），不用动", "success");
+      }
+      d = Sanyi._updInfo;
+    }
+    const ok = await Sanyi.confirmDialog({
+      title: "升级到 v" + d.latest,
+      message: "面板会自己下载新程序、核对一遍，然后重启一次。重启那几十秒页面打不开是正常的，别关页面、别重复点。万一新版本起不来，会自动退回现在这版。",
+      okText: "开始升级",
+    });
+    if (!ok) return;
+    try {
+      await Sanyi.api("/api/update/apply", "POST", {});
+    } catch (e) {
+      return Sanyi.toast(e.message, "error");
+    }
+    Sanyi.toast("开始升级，别关页面");
+    Sanyi._updPoll(d.latest);
+  },
+
+  _updPoll(latest) {
+    const chip = document.getElementById("upd-chip");
+    const txt = document.getElementById("upd-chip-text");
+    const want = String(latest || "").replace(/^v/i, "");
+    if (chip) { chip.classList.add("upd-busy"); chip.classList.remove("upd-new"); }
+    if (txt) txt.textContent = "正在升级…";
+    const started = Date.now();
+    const tick = async () => {
+      if (Date.now() - started > 240000) {
+        if (chip) chip.classList.remove("upd-busy");
+        if (txt) txt.textContent = "v…";
+        return Sanyi.toast("等了 4 分钟没回话。刷新页面看版本变没变：变了就是升好了，没变就再点一次", "error");
+      }
+      try {
+        const s = await Sanyi.api("/api/update/status");
+        const cur = String(s.current || "").replace(/^v/i, "");
+        if (want && cur === want) {
+          try { localStorage.removeItem("sanyi.upd.v1"); } catch (e) {}
+          if (txt) txt.textContent = "升级完成";
+          Sanyi.toast("升到 v" + cur + " 了，页面马上刷新", "success");
+          setTimeout(() => location.reload(), 1200);
+          return;
+        }
+        const r = s.result;
+        if (r && (r.phase === "FAIL" || r.phase === "ROLLBACK")) {
+          if (chip) chip.classList.remove("upd-busy");
+          if (txt) txt.textContent = "v" + cur;
+          return Sanyi.toast("这次没升成，已经退回 v" + cur + "，面板照旧能用", "error");
+        }
+      } catch (e) {
+        // 面板正在重启，连不上是预期内的，接着等
+      }
+      setTimeout(tick, 2500);
+    };
+    tick();
+  },
 };
 
 /* 顶栏实时时钟 */
@@ -249,3 +384,12 @@ function startThemeToggle() {
   });
 }
 document.addEventListener("DOMContentLoaded", startThemeToggle);
+
+/* 打开任何一页都顺手看一眼有没有新版：有就点亮顶栏那个按钮。
+   延迟 1.5 秒再问，别跟首屏内容抢带宽；查不到就算了，不打扰用户。 */
+document.addEventListener("DOMContentLoaded", () => {
+  if (!document.getElementById("upd-chip")) return;
+  setTimeout(() => {
+    if (typeof Sanyi !== "undefined" && Sanyi._updRefresh) Sanyi._updRefresh(false);
+  }, 1500);
+});

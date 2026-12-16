@@ -1041,6 +1041,33 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	domain := strings.TrimSpace(strVal(m, "domain"))
+	// 从"给哪个网站申请"里选的那种：前端只报站点 id，域名由服务端自己取，
+	// 用户一个字母都不用敲，也不会把 www.example.com 和 example.com 敲成两个站。
+	// 手填 domain 的老路径照旧能用——脚本、AI 发布、单站点令牌都走它。
+	// 只有"没手填域名"时才按站点取——用户手填了就以他填的为准，
+	// 免得选错站之后怎么改都没反应，只能在两个地方来回猜。
+	if sid := intFromAny(m["site_id"], 0); sid > 0 && domain == "" {
+		var site *Site
+		for i := range db.Sites {
+			if db.Sites[i].ID == sid {
+				site = &db.Sites[i]
+				break
+			}
+		}
+		if site == nil {
+			failJSON(w, "选的那个网站已经不在了，刷新页面重选一次", 1)
+			return
+		}
+		if !canTouchSite(r, site) {
+			failJSON(w, "这个网站不归你管，不能给它申请证书", 1)
+			return
+		}
+		if strings.TrimSpace(site.Domain) == "" {
+			failJSON(w, "这个网站还没绑域名。先去「网站」里给它绑个域名，再来申请证书", 1)
+			return
+		}
+		domain = site.Domain
+	}
 	if domain == "" {
 		failJSON(w, "域名不能为空", 1)
 		return
