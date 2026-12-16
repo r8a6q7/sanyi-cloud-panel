@@ -51,7 +51,7 @@
               <button class="btn btn-sm" onclick="showWP({{.ID}})">已装博客·看账号</button>
               <button class="btn btn-sm" title="查这个站现在有没有毛病：文件缺不缺、扩展齐不齐、数据库通不通、首页能不能打开" onclick="openHealth({{.ID}}, this.dataset.name)" data-name="{{.Name}}">体检</button>
               {{else}}
-              <button class="btn btn-sm btn-primary" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}">装 WordPress</button>
+              <button class="btn btn-sm{{if .PHPEnabled}} btn-primary{{end}}" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}"{{if not .PHPEnabled}} title="这个站现在是普通网页，没开 PHP。装 WordPress 会顺带把 PHP 打开，并把 WordPress 的文件铺进这个目录"{{end}}>装 WordPress</button>
               {{end}}
               <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
               <button class="btn btn-sm" onclick="editSite({{.ID}})">修改</button>

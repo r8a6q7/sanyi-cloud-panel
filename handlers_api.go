@@ -461,7 +461,7 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	if aiRejectIfBusy(w, id) {
 		return
 	}
-	var name, domain string
+	var name, domain, root string
 	installed := false
 	found := false
 	// 注意：storeGuard 已经按请求方法给这一整个请求加了全局锁（POST 写锁），
@@ -470,6 +470,7 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			name, domain = db.Sites[i].Name, db.Sites[i].Domain
+			root = siteDocRoot(db.Sites[i])
 			found = true
 		}
 	}
@@ -484,6 +485,13 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	if installed {
 		failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
+		return
+	}
+	// 这个站里已经有别人的首页了：装 WordPress 会把首页顶掉，
+	// 用户看到的就是"装完之后我原来的网站没了"。当场拦住，别事后解释。
+	if fn := siteOwnHomepage(root); fn != "" {
+		failJSON(w, "这个站的根目录里已经有一份自己的首页（"+fn+"）。WordPress 装进同一个目录会把它顶掉，原来的网页就打不开了。"+
+			"想留着原来那份网页，就新建一个站专门装 WordPress；确实不要它了，先去「网站文件」把它删掉再来", 1)
 		return
 	}
 	if j := wpJobGet(id); j.Running {
@@ -556,10 +564,12 @@ func doWPDeploy(id int, name, domain, user string) error {
 		return fmt.Errorf("本机没有在跑的 PHP-FPM。先去「常用软件」装 PHP，或者启动 php-fpm 再来")
 	}
 	docRoot, port := "", 0
+	wpPort := 80
 	storeMu.RLock()
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			docRoot, port = siteDocRoot(db.Sites[i]), db.Sites[i].Port
+			wpPort = sitePortOf(db.Sites[i])
 			break
 		}
 	}
@@ -575,24 +585,19 @@ func doWPDeploy(id int, name, domain, user string) error {
 		return err
 	}
 	// 3) 生成后台账号
-	//    没域名时用 IP 当站点地址：wp core install 的 --url 和后台邮箱都得是真实在的东西，
-	//    传空的话 wp-cli 直接报错，用户看到的就是"WordPress 装不上"。
-	siteDomain := strings.TrimSpace(domain)
-	if siteDomain == "" {
-		if ip := publicIP(); ip != "" {
-			siteDomain = ip
-		} else {
-			siteDomain = "127.0.0.1"
-		}
-	}
+	//    WordPress 要把自己的地址记进库里（--url），这个地址必须跟用户真正访问的一模一样。
+	//    没域名时用 IP；端口不是 80 就必须带上——不带的话 WP 会把访客跳到 80 上，
+	//    而 80 上很可能是别的站，用户看到别人的网站，只会以为"装错了"。
+	//    邮箱用不带端口的主机名，`admin@1.2.3.4:8081` 不是合法邮箱。
+	siteAddr, mailHost := wpSiteAddr(domain, wpPort)
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
 	opts := WordPressOptions{
-		SiteRoot: docRoot, SiteDomain: siteDomain, DB: rec,
+		SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
 		Title:      name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,
-		AdminEmail: "admin@" + siteDomain,
+		AdminEmail: "admin@" + mailHost,
 	}
 	if err := deployWordPress(opts); err != nil {
 		db.logOp(user, "装WordPress失败", name)
@@ -1047,6 +1052,59 @@ func siteCertFor(domain string) (certPath, keyPath string) {
 		return c.CertPath, c.KeyPath
 	}
 	return "", ""
+}
+
+// siteOwnHomepage 判断站点根里有没有"用户自己的首页"，返回命中的文件名。
+//
+// 建站时面板会写一份占位 index.html（内容里明写"站点 X 已就绪"+"三亿控云"），
+// 那份不算——它本来就是空的，装 WordPress 顶掉它天经地义。
+// 除它之外的 index.html / index.htm / index.php 都算用户的网页：
+// WordPress 铺进同一个目录，首页立刻换成 WordPress 的，原来的站再也打不开。
+func siteOwnHomepage(root string) string {
+	for _, n := range []string{"index.html", "index.htm", "index.php"} {
+		p := filepath.Join(root, n)
+		fi, err := os.Stat(p)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		// 只读开头几 KB 判断，别把几十兆的首页整个读进内存
+		head := ""
+		if f, e := os.Open(p); e == nil {
+			b := make([]byte, 4096)
+			k, _ := f.Read(b)
+			f.Close()
+			head = string(b[:k])
+		}
+		if n != "index.php" && strings.Contains(head, "三亿控云") && strings.Contains(head, "已就绪") {
+			continue
+		}
+		return n
+	}
+	return ""
+}
+
+// wpSiteAddr 算 WordPress 库里该记成什么地址，返回「访问地址」和「邮箱用的主机名」。
+//
+// 带不带端口这件事很要命：WordPress 把 siteurl 记进库，之后每次打开都拿它跟当前访问地址比，
+// 不一致就 301 跳过去。所以 8081 端口的站如果记成 http://IP，访客一律被甩到 80——
+// 而那上面是别人的站，用户只会得出一个结论："WordPress 装错了"。
+func wpSiteAddr(domain string, port int) (addr, mailHost string) {
+	host := strings.TrimSpace(domain)
+	if host == "" {
+		if ip := publicIP(); ip != "" {
+			host = ip
+		} else {
+			host = "127.0.0.1"
+		}
+	}
+	// 用户自己在域名里写了端口的，照原样用，不再叠一层
+	if strings.Contains(host, ":") {
+		return host, host
+	}
+	if port > 0 && port != 80 && port != 443 {
+		return host + ":" + itoa(port), host
+	}
+	return host, host
 }
 
 func defaultIndex(name, domain string) string {
