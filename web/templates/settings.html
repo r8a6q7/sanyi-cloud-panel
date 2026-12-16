@@ -63,6 +63,47 @@
 
     <div class="card">
       <div class="card-head">
+        <h3>AI 助手（可选，不填也照样用）</h3>
+        <span class="sub" id="ai-badge">没配</span>
+      </div>
+      <div class="card-body">
+        <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
+          面板本身不装 AI 的"脑子"——这台机器内存小，装不动。它只负责"打电话"，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
+        </p>
+        <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
+          三种填法，都用下面这三个格子：<br>
+          ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
+          ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
+          ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
+        </div>
+        <div class="field">
+          <label>接口地址</label>
+          <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
+          <span class="hint" id="ai-url-hint">填到 /v1 就行，后面的路径面板自己补</span>
+        </div>
+        <div class="field">
+          <label>钥匙（Key）</label>
+          <input id="ai-key" type="password" placeholder="sk-..." autocomplete="new-password">
+          <span class="hint" id="ai-key-hint">填过就不用再填，留空表示不改</span>
+        </div>
+        <div class="field" style="margin-top:-4px">
+          <label class="check-line" style="font-size:12px"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
+        </div>
+        <div class="field">
+          <label>模型名</label>
+          <input id="ai-model" placeholder="deepseek-chat" autocomplete="off">
+          <span class="hint">名字必须跟对方给的一模一样，写错了它会说"不认识这个模型"</span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px">
+          <button class="btn btn-primary" onclick="saveAISettings()">保存</button>
+          <button class="btn" onclick="testAI()" id="ai-test">试一下</button>
+          <span class="sub" id="ai-state"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h3>关于</h3>
         <span class="sub">谁做的，有事找谁</span>
       </div>
@@ -1188,6 +1229,79 @@ async function runSecCheck() {
   }
 }
 runSecCheck();
+
+async function loadAISettings() {
+  const badge = document.getElementById("ai-badge");
+  const st = document.getElementById("ai-state");
+  try {
+    const d = await Sanyi.api("/api/assistant/settings");
+    document.getElementById("ai-base").value = d.base || "";
+    document.getElementById("ai-model").value = d.model || "";
+    if (d.has_key) {
+      document.getElementById("ai-key-hint").textContent = "已经存过一把（" + d.key_mask + "），不改就空着";
+    }
+    if (d.url_hint) {
+      document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
+    }
+    badge.textContent = d.ready ? "已配" : "没配";
+    badge.style.color = d.ready ? "var(--ok,#0f766e)" : "";
+    if (!d.ready) st.textContent = "不填也没关系，面板别的地方都能用";
+  } catch (e) {
+    badge.textContent = "读不出来";
+  }
+}
+
+async function saveAISettings() {
+  const st = document.getElementById("ai-state");
+  st.textContent = "";
+  try {
+    const body = {
+      base: document.getElementById("ai-base").value.trim(),
+      model: document.getElementById("ai-model").value.trim(),
+      key: document.getElementById("ai-key").value.trim(),
+      clear_key: document.getElementById("ai-key-clear").checked,
+    };
+    const d = await Sanyi.api("/api/assistant/settings", "POST", body);
+    document.getElementById("ai-key").value = "";
+    document.getElementById("ai-key-clear").checked = false;
+    document.getElementById("ai-key-hint").textContent = d.has_key
+      ? "已经存过一把（" + d.key_mask + "），不改就空着"
+      : "现在没有钥匙（本机模型不需要钥匙）";
+    if (d.url_hint) document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
+    const badge = document.getElementById("ai-badge");
+    badge.textContent = d.ready ? "已配" : "没配";
+    Sanyi.toast("存好了");
+    st.textContent = "地址和模型名都填了才能试";
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function testAI() {
+  const btn = document.getElementById("ai-test");
+  const st = document.getElementById("ai-state");
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "正在问它…";
+  st.textContent = "";
+  try {
+    const d = await Sanyi.api("/api/assistant/test", "POST", {});
+    st.textContent = "它回了（" + d.ms + " 毫秒）：" + d.reply;
+  } catch (e) {
+    st.textContent = "";
+    await Sanyi.confirmDialog({
+      title: "没通，原因在这儿",
+      message: Sanyi.esc(e.message || "不知道哪儿的问题，刷新再试"),
+      okText: "知道了",
+      hideCancel: true,
+    });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+loadAISettings();
 
 </script>
 {{end}}

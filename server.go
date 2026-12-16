@@ -704,6 +704,10 @@ func newServer() *http.ServeMux {
 
 	// API - 设置
 	mux.HandleFunc("GET /api/settings", apiAuth(anyRole(apiSettingsGet)))
+	// AI 接入口：一套设置（地址+钥匙+模型名）三种用法，不填也不影响别的功能
+	mux.HandleFunc("GET /api/assistant/settings", apiAuth(adminOnly(apiAssistantGet)))
+	mux.HandleFunc("POST /api/assistant/settings", apiAuth(adminOnly(apiAssistantSave)))
+	mux.HandleFunc("POST /api/assistant/test", apiAuth(adminOnly(apiAssistantTest)))
 	mux.HandleFunc("POST /api/settings/panel", apiAuth(adminOnly(apiSettingsPanel)))
 	mux.HandleFunc("POST /api/settings/password", apiAuth(anyRole(apiSettingsPassword)))
 	mux.HandleFunc("GET /api/settings/logs", apiAuth(adminOnly(apiSettingsLogs)))
