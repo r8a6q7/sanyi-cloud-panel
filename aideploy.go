@@ -356,7 +356,25 @@ func aiDeploySite(id int) (Site, string, string) {
 func aiRequireTokenSite(r *http.Request, siteID int) *AIDeployIssue {
 	tok := currentAPIToken(r)
 	if tok == nil {
-		// 管理员会话：站点归属由面板原有权限体系管，这里不再加码
+		// 登录进来的人：按面板原来的归属规则来。
+		// 管理员随便；站点管理员只能碰自己名下的站，不然谁都能往别人的站上推网页。
+		var st *Site
+		for i := range db.Sites {
+			if db.Sites[i].ID == siteID {
+				st = &db.Sites[i]
+				break
+			}
+		}
+		if st == nil {
+			return &AIDeployIssue{Error: "SITE_CHANGED", Msg: "站点不存在，可能已经被删了"}
+		}
+		if !canTouchSite(r, st) {
+			return &AIDeployIssue{
+				Error:  "SITE_FORBIDDEN",
+				Msg:    "这个站不归你管，不能往这儿发网页",
+				Action: "在自己名下的站上发，或者找管理员把这个站分给你",
+			}
+		}
 		return nil
 	}
 	if tok.SiteID == 0 {

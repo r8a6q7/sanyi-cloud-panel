@@ -5,8 +5,10 @@
 //   - 部署令牌：只能申请、只能查自己提的那一条；不能确认、不能回滚。
 //   - 管理员会话：能确认、能回滚、能改开关。
 //
-// 部署令牌在 apiAuth 里会被包成管理员会话，所以判断“是不是人”必须看
-// currentAPIToken(r) == nil，不能只靠 adminOnly。
+// 部署令牌在 apiAuth 里会被包成管理员会话，所以判断“是不是管理员本人”
+// 必须两个条件一起看：currentAPIToken(r) == nil（是人，不是令牌）
+// 且 isAdmin(r)（角色真是管理员，站点管理员登录也没有令牌）。
+// 只判前者会把站点管理员当成管理员，那就是越权。
 package main
 
 import (
@@ -16,9 +18,11 @@ import (
 	"time"
 )
 
-// aiIsAdminHuman 当前请求是不是管理员本人（不是任何令牌）。
+// aiIsAdminHuman 当前请求是不是管理员本人。
+// 两个条件都要：不是令牌（是登录进来的人），而且角色确实是管理员。
+// 只看「不是令牌」不够——站点管理员登录也没有令牌，那样会被当成管理员。
 func aiIsAdminHuman(r *http.Request) bool {
-	return currentAPIToken(r) == nil
+	return currentAPIToken(r) == nil && isAdmin(r)
 }
 
 // apiAIDeployCreate 申请发布。只收 check_id 和 request_id。

@@ -16,6 +16,9 @@ func aiDeployEnv(t *testing.T) Site {
 	t.Helper()
 	aiTestEnv(t)
 	guardStore(t, map[string]string{})
+	// 这些测试直接调 handler，不经过 apiAuth 中间件，得自己备一个真账号，
+	// 不然 currentUser 查不到人，归属判断会把管理员也一起拦掉。
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
 	site := aiTestSite(t, 1, "s1")
 	db.Sites = []Site{site}
 	db.AIDeploy = []AIDeploySetting{{SiteID: 1, Enabled: true, Mode: aiModeConfirm, RulesVersion: aiContractVersion}}
@@ -24,6 +27,11 @@ func aiDeployEnv(t *testing.T) Site {
 	aiVerifyHook = aiVerifySiteLocal
 	aiSiteUnlock(1)
 	return site
+}
+
+// asAdmin 给请求挂上管理员登录态（和真实会话一样带 UID）。
+func asAdmin(r *http.Request) *http.Request {
+	return withSession(r, &Session{UID: 1, Username: "admin", Role: RoleAdmin})
 }
 
 // aiFakeCheck 造一条已通过的预检记录，包真解到隔离目录。
@@ -369,7 +377,7 @@ func TestAIDeployRollbackStaleGuard(t *testing.T) {
 		strings.NewReader(`{"backup_id":"`+entry.ID+`","expected_current_deployment_id":"old-one"}`))
 	req.SetPathValue("id", "1")
 	w := httptest.NewRecorder()
-	apiAIDeployRollback(w, req)
+	apiAIDeployRollback(w, asAdmin(req))
 
 	var body map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
@@ -423,7 +431,7 @@ func TestAIDeployCancelRules(t *testing.T) {
 	req.SetPathValue("id", "1")
 	req.SetPathValue("deployment_id", rec.ID)
 	w := httptest.NewRecorder()
-	apiAIDeployCancel(w, req)
+	apiAIDeployCancel(w, asAdmin(req))
 	got, _ := aiDeploys.get(rec.ID)
 	if got.Status != aiStCancelled {
 		t.Fatalf("等待确认的应该能取消，实际 %s", got.Status)
@@ -435,7 +443,7 @@ func TestAIDeployCancelRules(t *testing.T) {
 	req2.SetPathValue("id", "1")
 	req2.SetPathValue("deployment_id", moving.ID)
 	w2 := httptest.NewRecorder()
-	apiAIDeployCancel(w2, req2)
+	apiAIDeployCancel(w2, asAdmin(req2))
 	after, _ := aiDeploys.get(moving.ID)
 	if after.Status != aiStSwitching {
 		t.Fatal("正在换文件的不能取消")
@@ -456,7 +464,7 @@ func TestAIDeployIdempotentSameRequest(t *testing.T) {
 		strings.NewReader(`{"check_id":"`+c.ID+`","request_id":"same-req"}`))
 	req.SetPathValue("id", "1")
 	w := httptest.NewRecorder()
-	apiAIDeployCreate(w, req)
+	apiAIDeployCreate(w, asAdmin(req))
 
 	var body map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
@@ -566,7 +574,7 @@ func TestAISettingsRejectAutoWithoutHTTPS(t *testing.T) {
 		strings.NewReader(`{"enabled":true,"mode":"auto"}`))
 	req.SetPathValue("id", "1")
 	w := httptest.NewRecorder()
-	apiAISettingsSet(w, req)
+	apiAISettingsSet(w, asAdmin(req))
 
 	var body map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
@@ -596,7 +604,7 @@ func TestAIDeployFullFlowConfirmMode(t *testing.T) {
 		strings.NewReader(`{"check_id":"`+c.ID+`","request_id":"flow-1"}`))
 	req.SetPathValue("id", "1")
 	w := httptest.NewRecorder()
-	apiAIDeployCreate(w, req)
+	apiAIDeployCreate(w, asAdmin(req))
 	var body map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
 	data, _ := body["data"].(map[string]any)
@@ -616,7 +624,7 @@ func TestAIDeployFullFlowConfirmMode(t *testing.T) {
 		strings.NewReader(`{"check_id":"`+c.ID+`","request_id":"flow-2"}`))
 	again.SetPathValue("id", "1")
 	w2 := httptest.NewRecorder()
-	apiAIDeployCreate(w2, again)
+	apiAIDeployCreate(w2, asAdmin(again))
 	var b2 map[string]any
 	_ = json.Unmarshal(w2.Body.Bytes(), &b2)
 	d2, _ := b2["data"].(map[string]any)
@@ -628,7 +636,7 @@ func TestAIDeployFullFlowConfirmMode(t *testing.T) {
 	creq := httptest.NewRequest(http.MethodPost, "/api/sites/1/ai/deployments/"+depID+"/confirm", nil)
 	creq.SetPathValue("id", "1")
 	creq.SetPathValue("deployment_id", depID)
-	creq = withSession(creq, &Session{Username: "admin", Role: RoleAdmin})
+	creq = withSession(creq, &Session{UID: 1, Username: "admin", Role: RoleAdmin})
 	cw := httptest.NewRecorder()
 	apiAIDeployConfirm(cw, creq)
 	var cb map[string]any

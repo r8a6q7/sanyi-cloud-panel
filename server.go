@@ -588,8 +588,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/sites/{id}/ai/rules", apiAuth(apiAIRules))
 	mux.HandleFunc("POST /api/sites/{id}/ai/checks", apiAuth(apiAICheck))
 	// 第二段：申请发布、查进度、确认、取消、回滚、版本列表、站点开关。
-	// 确认和回滚只能管理员本人点，handler 里用 currentAPIToken(r)==nil 判定——
-	// 部署令牌会被包装成管理员会话，光靠 adminOnly 拦不住。
+	// 确认和回滚只能管理员本人点，handler 里用 aiIsAdminHuman 判定——
+	// 既要是登录进来的人（不是令牌，部署令牌会被包装成管理员会话），
+	// 角色还得确实是管理员（站点管理员登录同样没有令牌，光看「不是令牌」会放错人）。
 	mux.HandleFunc("POST /api/sites/{id}/ai/deployments", apiAuth(apiAIDeployCreate))
 	mux.HandleFunc("GET /api/sites/{id}/ai/deployments", apiAuth(apiAIDeployList))
 	mux.HandleFunc("GET /api/sites/{id}/ai/deployments/{deployment_id}", apiAuth(apiAIDeployGet))
