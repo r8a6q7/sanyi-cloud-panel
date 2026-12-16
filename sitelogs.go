@@ -13,6 +13,7 @@ package main
 // 所以目录本身 0755、属主 root 就够用，不需要给 www 用户写权限。
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net/http"
@@ -27,6 +28,12 @@ const (
 	logTailMaxBytes = 256 * 1024
 	// 页面上最多给这么多行，再多也看不清
 	logTailMaxLines = 2000
+	// 下载默认给最近这么多 MB，最多给到 logDownloadMaxMB
+	logDownloadMB    = 20
+	logDownloadMaxMB = 100
+	// 一个站最多留几份轮转文件、每份多大：改这里要同步改 logrotate 配置文本
+	logrotateKeep  = 7
+	logrotateSizeM = 100
 )
 
 var (
@@ -247,10 +254,131 @@ func handleLogs(w http.ResponseWriter, r *http.Request) {
 
 // siteTokenExists 台账里有没有这个站（日志接口只认台账里的站名）。
 func siteTokenExists(name string) bool {
+	if db == nil {
+		return false
+	}
 	for _, s := range db.Sites {
 		if s.Name == name {
 			return true
 		}
 	}
 	return false
+}
+
+// ---------- 日志轮转 ----------
+//
+// 不轮转的日志是会咬人的：nginx 一天写几百 MB，半年后把磁盘撑满，
+// 数据库写不进、证书续不了、网站全挂，而且最难查——凶手就是日志自己。
+// 这里写一份系统 logrotate 规则，交给机器每天自己转，面板不用常驻盯着。
+
+const logrotateMarker = "# 三亿控云自动生成：站点日志轮转（改了会被覆盖）"
+
+func logrotateConfPath() string { return "/etc/logrotate.d/sanyi-panel-sites" }
+
+// logrotateConfText 生成轮转规则。目录跟着 SANYI_SITE_LOG_DIR 走。
+func logrotateConfText() string {
+	return logrotateMarker + "\n" +
+		siteLogDirPath() + "/*.log {\n" +
+		"    daily\n" +
+		"    size " + itoa(logrotateSizeM) + "M\n" +
+		"    rotate " + itoa(logrotateKeep) + "\n" +
+		"    missingok\n" +
+		"    notifempty\n" +
+		"    compress\n" +
+		"    delaycompress\n" +
+		"    copytruncate\n" +
+		"}\n"
+}
+
+// ensureLogrotateConf 把规则摆到位。写不进去不算错（非 root、只读系统目录
+// 都可能失败），只记一笔日志，站点该开还开。
+func ensureLogrotateConf() error {
+	p := logrotateConfPath()
+	want := logrotateConfText()
+	if b, err := os.ReadFile(p); err == nil && string(b) == want { // #nosec G304 -- 固定系统路径
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, []byte(want), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// ---------- 下载 ----------
+
+// apiLogDownload 把日志下下来。只给最近这么多 MB，不让人一不小心拖一个
+// 几个 G 的文件。不用打成压缩包：传输本身是压缩的，浏览器拿到手还是
+// .log，双击就能看、能发给别人，少一道解压的麻烦。
+func apiLogDownload(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("site"))
+	kind := strings.TrimSpace(r.URL.Query().Get("type"))
+	if kind == "" {
+		kind = "access"
+	}
+	if name == "" {
+		failJSON(w, "先选一个网站", 1)
+		return
+	}
+	if !siteTokenExists(name) {
+		failJSON(w, "台账里没有这个站", 1)
+		return
+	}
+	path, err := siteLogFile(name, kind)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	f, err := os.Open(path) // #nosec G304 -- 路径由 siteLogFile 拼出，只在日志目录里
+	if err != nil {
+		if os.IsNotExist(err) {
+			failJSON(w, "这个站的日志文件还没生成，等有访问进来了再下", 1)
+			return
+		}
+		failJSON(w, "日志打不开："+err.Error(), 1)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		failJSON(w, "这个路径不是日志文件", 1)
+		return
+	}
+	mb := atoiSafe(r.URL.Query().Get("mb"), logDownloadMB)
+	if mb < 1 {
+		mb = 1
+	}
+	if mb > logDownloadMaxMB {
+		mb = logDownloadMaxMB
+	}
+	limit := int64(mb) << 20
+	start := st.Size() - limit
+	if start < 0 {
+		start = 0
+	}
+	var reader io.Reader = f
+	if start > 0 {
+		if _, err := f.Seek(start, 0); err != nil {
+			failJSON(w, "日志读不动："+err.Error(), 1)
+			return
+		}
+		// 从半行切进来的那段扔掉，别让文件第一行是个残句
+		br := bufio.NewReaderSize(f, 64<<10)
+		if _, err := br.ReadString('\n'); err != nil && err != io.EOF {
+			failJSON(w, "日志读不动："+err.Error(), 1)
+			return
+		}
+		reader = br
+	}
+	// 文件名只用英文：HTTP 头里放中文会乱码，浏览器认不出扩展名。
+	// 站名本身已经过 safeToken，是纯 ASCII。
+	fname := name + "-" + kind + "-" + strings.ReplaceAll(now()[:10], "-", "") + ".log"
+	fname = strings.ReplaceAll(fname, " ", "")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+fname+"\"")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.Copy(w, reader)
 }

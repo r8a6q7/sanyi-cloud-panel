@@ -735,6 +735,7 @@ func newServer() *http.ServeMux {
 	// 网站日志：只读。日志里带访客 IP 和请求地址，先只给管理员
 	mux.HandleFunc("GET /api/logs", apiAuth(adminOnly(apiLogFiles)))
 	mux.HandleFunc("GET /api/logs/read", apiAuth(adminOnly(apiLogRead)))
+	mux.HandleFunc("GET /api/logs/download", apiAuth(adminOnly(apiLogDownload)))
 
 	// 静态资源
 	// 升级面板时 css/js 的文件名不变，浏览器要是死抱着旧缓存不放，界面就会花。

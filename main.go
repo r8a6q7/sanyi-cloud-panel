@@ -56,6 +56,12 @@ func main() {
 	}
 	// 清掉回收站里过期的东西
 	purgeExpiredTrash()
+	// 站点日志的轮转规则：升级上来的老机器也要补齐，不然日志会一直长到撑满盘
+	if err := ensureLogrotateConf(); err != nil {
+		log.Printf("站点日志轮转规则没摆上（%v），日志会一直长，建议手动看一眼 %s", err, logrotateConfPath())
+	} else {
+		log.Printf("站点日志轮转已就位：单文件超 %dM 或每天换新，最多留 %d 份", logrotateSizeM, logrotateKeep)
+	}
 
 	// 上次 AI 部署要是赶上重启、断电，目录可能停在“旧的挪走了、新的没就位”
 	// 这种半天吊状态。趁还没接请求，先按恢复记录收尾。

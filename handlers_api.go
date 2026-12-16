@@ -687,7 +687,7 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 		}
 	}
 	storeMu.RUnlock()
-	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name))
+	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name), nginxOpts{PreferWWW: preferWWWForSite(name)})
 	if cerr != nil {
 		return cerr
 	}
@@ -882,6 +882,19 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				s.ForceHTTPS = want
 			}
+			// 「让 www 当主地址」：开之前先看有没有能覆盖两个名字的证书。
+			// 只覆盖一个名字就开，跳到 www 那边浏览器报不安全，比不开还糟。
+			if v, ok := m["prefer_www"]; ok {
+				want := intFromAny(v, s.PreferWWW)
+				if want > 1 {
+					want = 1
+				}
+				if why := checkPreferWWW(*s, want); why != "" {
+					failJSON(w, why, 1)
+					return
+				}
+				s.PreferWWW = want
+			}
 			// 改归属：把站点分给某个站点管理员，或者收回自己名下（传 0）。
 			// 只管台账里的归属关系，不碰网站本身，改完对方刷新就能看见。
 			if v, ok := m["owner_id"]; ok {
@@ -920,7 +933,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
+			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), s.Port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
 			if cerr != nil {
 				failJSON(w, cerr.Error(), 1)
 				return
@@ -1026,10 +1039,81 @@ func forceHTTPSForSite(name string) bool {
 	return false
 }
 
+// checkPreferWWW 能不能开「让 www 当主地址」。空串表示能开，
+// 否则是一句人话的拦人理由。
+func checkPreferWWW(s Site, want int) string {
+	if want != 1 {
+		return ""
+	}
+	d := strings.ToLower(strings.TrimSpace(s.Domain))
+	if d == "" {
+		return "这个站还没绑域名，靠端口访问，用不上自动跳转。先绑个域名再来开"
+	}
+	if sitePortOf(s) != 80 {
+		return "这个站走的是 " + itoa(sitePortOf(s)) + " 端口，别人是带端口号访问它的，自动跳转用不上"
+	}
+	apex := strings.TrimPrefix(d, "www.")
+	canon := "www." + apex
+	if !certCoversHost(apex) && !certCoversHost(canon) {
+		return "这个站还没有 https 证书。先去「网站加密锁」申请一张，申请时选「要：一张证书管两个名字」，再回来开这个开关"
+	}
+	if !certCoversHost(apex) || !certCoversHost(canon) {
+		return "现在这张证书只管一个名字。要让 www 当主地址，得有一张同时管 " + apex + " 和 " + canon +
+			" 的证书，不然跳到 www 会提示不安全。去「网站加密锁」再申请一次，选「要：一张证书管两个名字」"
+	}
+	return ""
+}
+
+// certCoversHost 台账里有没有一张证书能覆盖这个域名，而且文件真在盘上。
+// 文件不在的不算——配置里写一个不存在的证书路径，nginx 当场起不来。
+func certCoversHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || db == nil {
+		return false
+	}
+	for _, c := range db.Certs {
+		if !certCoversDomain(c, host) {
+			continue
+		}
+		if c.CertPath == "" || c.KeyPath == "" {
+			continue
+		}
+		if _, err := os.Stat(c.CertPath); err != nil {
+			continue
+		}
+		if _, err := os.Stat(c.KeyPath); err != nil {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// preferWWWForSite 同上，查"是不是让 www 当主地址"。拿不到就当没开。
+func preferWWWForSite(name string) bool {
+	if db == nil {
+		return false
+	}
+	for _, s := range db.Sites {
+		if s.Name == name {
+			return s.PreferWWW == 1
+		}
+	}
+	return false
+}
+
 // renderNginxConf 生成一个站点的 nginx 配置。
 // forceHTTPS 只在"这个域名真有证书"时才生效：没证书硬跳 https，用户点开就是
 // 一串安全警告，比不跳还糟。
-func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool) (string, error) {
+// nginxOpts 是配置生成的额外选项。用可变参数是为了不惊动一大票老调用点：
+// 不传就是以前的行为，传了才多出对应能力。
+type nginxOpts struct {
+	// PreferWWW 让 www 当唯一主地址，裸域 301 过去。
+	PreferWWW bool
+}
+
+func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
+	preferWWW := len(opts) > 0 && opts[0].PreferWWW
 	// 域名写成中文 nginx 认不出来（server_name 里放中文，等于谁都不匹配）。
 	// 台账里存的本来就是 ASCII，这里再兜一次：从备份导入的旧数据可能带中文。
 	domain = strings.TrimSpace(domain)
@@ -1067,6 +1151,23 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if strings.HasPrefix(domain, "www.") {
 		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
 	}
+
+	// 「让 www 当主地址」：主 server 只认 www，裸域另开一个 server 专门挪过去。
+	// 只对绑了域名、走 80 的站有意义——靠端口访问的站没人用域名找它。
+	canonHost, apexHost := "", ""
+	if preferWWW && domain != "" && port == 80 {
+		if strings.HasPrefix(domain, "www.") && len(domain) > 4 {
+			canonHost, apexHost = domain, strings.TrimPrefix(domain, "www.")
+		} else {
+			canonHost, apexHost = "www."+domain, domain
+		}
+		if apexHost == "" || canonHost == apexHost {
+			canonHost, apexHost = "", ""
+		}
+	}
+	if canonHost != "" {
+		serverName = canonHost
+	}
 	listen := "    listen " + itoa(port) + ";\n"
 	// 没有域名的小白站：靠 server_name _ 吃掉所有 Host，再用 80 的默认位
 	// 让"直接输 IP"也能打开。台账里第一个无域名 80 站占默认位，后来的站走独立端口。
@@ -1092,6 +1193,42 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	if php == 0 && strings.TrimSpace(root) != "" {
 		if fi, statErr := os.Stat(filepath.Join(root, "404.html")); statErr == nil && !fi.IsDir() {
 			notFound = "    error_page 404 /404.html;\n"
+		}
+	}
+
+	// 裸域那一个 server：只干两件事——放行证书续期验证、把访问挪到 www。
+	// 验证路径一定要留：acme 是往站点根写文件再从 80 取回来，裸域这边
+	// 全跳走，续期就抓不到文件，三个月后证书到期全站打不开。
+	jump80, jump443 := "", ""
+	if canonHost != "" {
+		scheme := "http"
+		if forceHTTPS && useHTTPS {
+			scheme = "https"
+		}
+		jump80 = "# 三亿控云生成 - 站点 " + name + "（裸域挪到 www）\n" +
+			"server {\n" +
+			"    listen 80;\n" +
+			"    server_name " + apexHost + ";\n" +
+			"    location ^~ /.well-known/acme-challenge/ {\n" +
+			"        root " + root + ";\n" +
+			"        default_type text/plain;\n" +
+			"        try_files $uri =404;\n" +
+			"    }\n" +
+			"    location / {\n" +
+			"        return 301 " + scheme + "://" + canonHost + "$request_uri;\n" +
+			"    }\n" +
+			"}\n"
+		if useHTTPS {
+			jump443 = "# 三亿控云生成 - 站点 " + name + "（裸域 https 也挪到 www）\n" +
+				"server {\n" +
+				"    listen 443 ssl;\n" +
+				"    server_name " + apexHost + ";\n" +
+				"    ssl_certificate     " + cp + ";\n" +
+				"    ssl_certificate_key " + kp + ";\n" +
+				"    ssl_protocols TLSv1.2 TLSv1.3;\n" +
+				"    ssl_session_cache shared:SSL:10m;\n" +
+				"    return 301 https://" + canonHost + "$request_uri;\n" +
+				"}\n"
 		}
 	}
 
@@ -1153,7 +1290,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			phpBlock +
 			"}\n"
 	}
-	return out, nil
+	return jump80 + jump443 + out, nil
 }
 
 // certCoversDomain 这张证书管不管这个域名。老记录没有 Domains 字段，

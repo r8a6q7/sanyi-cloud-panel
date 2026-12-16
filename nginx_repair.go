@@ -69,7 +69,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
 		if err != nil {
 			failed++
 			continue
@@ -157,7 +157,7 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1)
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
 		if err != nil {
 			failed++
 			continue

@@ -39,8 +39,12 @@ type Site struct {
 	Status     int    `json:"status"`
 	// ForceHTTPS 只让 https 访问：80 上的请求 301 过去。
 	// 没证书的站这个开关不生效——硬跳过去只会给用户一串安全警告。
-	ForceHTTPS int    `json:"force_https,omitempty"`
-	Remark     string `json:"remark"`
+	ForceHTTPS int `json:"force_https,omitempty"`
+	// PreferWWW 让 www 当唯一主地址：访问不带 www 的那个自动 301 过去，
+	// 内页路径一起带过去。0 表示两个地址各开各的（默认）。
+	// 只有绑了域名、走 80、并且证书同时管这两个名字的站才允许开。
+	PreferWWW int    `json:"prefer_www,omitempty"`
+	Remark    string `json:"remark"`
 	// OwnerID 站点归谁管。0 表示没分配，只有管理员能碰。
 	// 站点管理员只能看见、只能操作 OwnerID 等于自己的站。
 	OwnerID   int    `json:"owner_id"`
