@@ -70,7 +70,9 @@ rm -f "$OUT/sanyi-cloud-panel-source.zip"
   zip -qr "$OUT/sanyi-cloud-panel-source.zip" . \
     -x ".git/*" -x "data/*" -x "logs/*" -x "*.log" \
     -x "sanyi-panel-linux-*" -x "*.zip" -x "push-github.sh" \
-    -x "sanyi-test-bin" -x "sanyi-cloud-panel" -x "__pycache__/*"
+    -x "sanyi-test-bin" -x "sanyi-cloud-panel" -x "sanyi-live" \
+    -x "待办清单.md" -x "ROADMAP.md" \
+    -x "__pycache__/*"
 )
 
 echo "== 校验值（自更新靠它认文件）=="

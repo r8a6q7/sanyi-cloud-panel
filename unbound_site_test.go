@@ -87,14 +87,14 @@ func TestStoppedUnboundSiteDoesNotBlock(t *testing.T) {
 
 // 访问地址：有域名走域名；没域名用请求主机 + 端口，80 不带端口。
 func TestAccessURLFor(t *testing.T) {
-	r := mustReq(t, "http://测试机:8888/api/sites")
+	r := mustReq(t, "http://203.0.113.9:8888/api/sites")
 	if got := accessURLFor(r, "a.com", 80); got != "http://a.com/" {
 		t.Fatalf("域名站地址不对：%s", got)
 	}
-	if got := accessURLFor(r, "", 80); got != "http://测试机/" {
+	if got := accessURLFor(r, "", 80); got != "http://203.0.113.9/" {
 		t.Fatalf("80 端口不该带端口号：%s", got)
 	}
-	if got := accessURLFor(r, "", 8081); got != "http://测试机:8081/" {
+	if got := accessURLFor(r, "", 8081); got != "http://203.0.113.9:8081/" {
 		t.Fatalf("独立端口地址不对：%s", got)
 	}
 }
