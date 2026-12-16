@@ -592,6 +592,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))
 	// 站点体检：装完当场查一遍，修好之后回来再查一遍
 	mux.HandleFunc("GET /api/sites/{id}/health", apiAuth(adminOnly(apiSiteHealth)))
+	// 排障问诊：站打不开时，把该看的看一遍，用人话给结论（不联网、不调模型）
+	mux.HandleFunc("GET /api/sites/{id}/diagnose", apiAuth(adminOnly(apiSiteDiagnose)))
 	mux.HandleFunc("POST /api/sites/{id}/health/fix", apiAuth(adminOnly(apiSiteHealthFix)))
 
 	// API - AI 整站部署（第一段：读规则 + 上传预检）

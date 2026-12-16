@@ -11,6 +11,10 @@
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
     粘贴网页建站
   </button>
+  <button class="btn" onclick="openDiagnose()" title="网站打不开、白屏、报 502 的时候，点这儿让面板把该看的都看一遍，用人话告诉你哪儿不对">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    打不开了？查一下
+  </button>
   {{end}}
 {{end}}
 
@@ -278,6 +282,96 @@ async function openPasteSite() {
   mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
   mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
   mask.querySelector("#ps-html").focus();
+}
+
+// 排障问诊：把该看的看一遍，用人话给一句结论。
+// 不接大模型——这台机器本来就看得到自己的 nginx、端口、文件，比猜更准。
+async function openDiagnose() {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:720px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>打不开了？让面板自己查一遍</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        <div class="form-desc">面板会挨个看：网站开关、服务器上的网站程序、配置、端口、文件、PHP、证书、磁盘，最后从服务器里真打开一次。<br>
+        不联网、不花钱，几秒钟出结果，直接告诉你最可能是哪儿不对。</div>
+        <div class="field">
+          <label>查哪个网站</label>
+          <select id="dg-site"></select>
+        </div>
+        <div id="dg-out"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>关掉</button>
+        <button class="btn btn-primary" id="dg-go">开始查</button>
+      </div>
+    </div>`
+  );
+
+  const sel = mask.querySelector("#dg-site");
+  const out = mask.querySelector("#dg-out");
+  const go = mask.querySelector("#dg-go");
+
+  // 站点列表：直接读页面上的站点表，不再请求一次接口
+  try {
+    const d = await Sanyi.api("/api/sites");
+    const sites = Array.isArray(d) ? d : ((d && d.items) || []);
+    if (!sites.length) {
+      sel.innerHTML = '<option value="">还没有网站</option>';
+    } else {
+      sel.innerHTML = sites.map((s) => `<option value="${s.id}">${Sanyi.esc(s.name)}${s.domain ? "（" + Sanyi.esc(s.domain_cn || s.domain) + "）" : ""}</option>`).join("");
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">站点列表读不出来</option>';
+  }
+
+  const render = (r) => {
+    const tone = { ok: "#0f766e", warn: "#b45309", bad: "#b91c1c" }[r.level] || "#0f766e";
+    const bg = { ok: "#ecfdf5", warn: "#fffbeb", bad: "#fef2f2" }[r.level] || "#ecfdf5";
+    const steps = (r.steps || []).map((t, i) => `<li style="margin:6px 0">${Sanyi.esc(t)}</li>`).join("");
+    const rows = (r.signals || []).map((it) => `
+      <div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--border)">
+        <span style="flex:0 0 18px;color:${it.ok ? "#0f766e" : "#b91c1c"};font-weight:700">${it.ok ? "✓" : "×"}</span>
+        <span style="flex:0 0 150px;color:var(--text-2)">${Sanyi.esc(it.label)}</span>
+        <span style="flex:1">${Sanyi.esc(it.value)}</span>
+      </div>`).join("");
+    out.innerHTML = `
+      <div style="margin-top:14px;padding:14px 16px;border-radius:10px;background:${bg};border-left:4px solid ${tone}">
+        <div style="font-weight:700;color:${tone};margin-bottom:6px">${r.level === "ok" ? "从里面看是好的" : r.level === "warn" ? "有个隐患" : "问题找到了"}</div>
+        <div style="line-height:1.7">${Sanyi.esc(r.verdict)}</div>
+      </div>
+      <div style="margin-top:12px">
+        <div style="font-weight:600;margin-bottom:4px">接下来这么做</div>
+        <ol style="margin:0;padding-left:20px">${steps}</ol>
+      </div>
+      <details style="margin-top:12px">
+        <summary style="cursor:pointer;color:var(--text-2)">看看面板具体查到了什么（${(r.signals || []).length} 项，用时 ${r.elapsed_ms} 毫秒）</summary>
+        <div style="margin-top:8px">${rows}</div>
+      </details>`;
+  };
+
+  const run = async () => {
+    const id = sel.value;
+    if (!id) { Sanyi.toast("先挑一个网站", "error"); return; }
+    const old = go.textContent;
+    go.disabled = true;
+    go.textContent = "正在看…";
+    try {
+      const r = await Sanyi.api(`/api/sites/${id}/diagnose`);
+      render(r);
+      go.textContent = "再查一次";
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+    } finally {
+      go.disabled = false;
+      if (go.textContent === "正在看…") go.textContent = old;
+    }
+  };
+
+  go.onclick = run;
+  sel.onchange = () => { out.innerHTML = ""; };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  // 只有一个站就直接查，省一次点击
+  if (sel.value) run();
 }
 
 async function toggleSite(id) {
