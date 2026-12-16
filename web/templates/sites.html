@@ -120,7 +120,7 @@ async function editSite(id) {
     title: "修改网站 · " + Sanyi.esc(s.name),
     submitText: "保存修改",
     fields: [
-      { name: "domain", label: "访问用的域名", value: s.domain_cn || s.domain, hint: "只填一个域名，多个域名请分多个网站。中文域名（比如 王强.中国）也能填，面板自己会处理" },
+      { name: "domain", label: "访问用的域名", value: s.domain_cn || s.domain, hint: "只填一个域名，多个域名请分多个网站。中文域名（比如 王强.中国）也能填，面板自己会处理。想取消绑定就把这里清空保存" },
       { name: "remark", label: "备注（给自己看的）", value: s.remark || "" },
       { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80。原来没域名、被自动分到别的端口的，绑上域名后会自动回到 80，不用管" },
       { name: "root_path", label: "网站文件在哪个目录", value: s.root_path, advanced: true, readonly: true,

@@ -659,19 +659,26 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			s := &db.Sites[i]
 			oldDomain := strings.TrimSpace(s.Domain)
 			oldPort := sitePortOf(*s)
-			if v := strings.TrimSpace(strVal(m, "domain")); v != "" {
-				// 中文域名先转成 ASCII 再比、再存：这样「王强.中国」和之后
-				// 有人填的 xn--41t256b.xn--fiqs8s 会被认成同一个，不会重复绑定。
-				ascii, derr := domainToASCII(v)
-				if derr != nil || !validDomain(ascii) {
-					failJSON(w, "域名看着不太对："+v+"。只填域名本身，别带 http:// 和斜杠", 1)
-					return
+			// 域名留空 = 取消绑定，改回用 IP 打开。以前只在"非空才写"，
+			// 用户把域名删干净保存，域名又冒出来了（跟备注那个坑一模一样）。
+			if _, ok := m["domain"]; ok {
+				raw := strings.TrimSpace(strVal(m, "domain"))
+				if raw == "" {
+					s.Domain = ""
+				} else {
+					// 中文域名先转成 ASCII 再比、再存：这样「王强.中国」和之后
+					// 有人填的 xn--41t256b.xn--fiqs8s 会被认成同一个，不会重复绑定。
+					ascii, derr := domainToASCII(raw)
+					if derr != nil || !validDomain(ascii) {
+						failJSON(w, "域名看着不太对："+raw+"。只填域名本身，别带 http:// 和斜杠", 1)
+						return
+					}
+					if why := domainTaken(ascii, s.ID); why != "" {
+						failJSON(w, why, 1)
+						return
+					}
+					s.Domain = ascii
 				}
-				if why := domainTaken(ascii, s.ID); why != "" {
-					failJSON(w, why, 1)
-					return
-				}
-				s.Domain = ascii
 			}
 			if v := strings.TrimSpace(strVal(m, "root_path")); v != "" {
 				if !strings.HasPrefix(v, "/") || strings.Contains(v, "..") || !underWebRoot(v) {
@@ -739,8 +746,16 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				sitePortOf(*s) >= 8081 && sitePortOf(*s) == oldPort {
 				s.Port = 80
 			}
-			// 没域名的站全靠端口区分。两个都没域名、还用同一个端口，
-			// 后改的那个会把先来的顶掉，页面看着在跑其实打不开——直接拦下说清楚。
+			// 没域名的站全靠端口区分。80 的默认位被别的"没域名"站占着时，
+			// 这里自动挑个空端口：两个 server_name _ 撞在一起，nginx 会报警告，
+			// 后改的那个"看着在跑、其实不生效"，是这套东西里最难查的毛病之一。
+			if strings.TrimSpace(s.Domain) == "" && sitePortOf(*s) == 80 && !shouldBeDefault80(s.Name) {
+				if p := pickFreeSitePort(); p > 0 {
+					s.Port = p
+				}
+			}
+			// 两个都没域名、还用同一个端口，后改的那个会把先来的顶掉，
+			// 页面看着在跑其实打不开——直接拦下说清楚。
 			if strings.TrimSpace(s.Domain) == "" {
 				for _, other := range db.Sites {
 					if other.ID == s.ID || other.Status != 1 || strings.TrimSpace(other.Domain) != "" {
@@ -776,6 +791,19 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			db.save()
 			_, _ = ensureDefaultServer()
 			db.logOp(sessionOf(r).Username, "更新站点", itoa(id))
+			// 解绑域名这种事得说清楚"现在怎么打开"，不然用户以为把站改坏了
+			if oldDomain != "" && strings.TrimSpace(s.Domain) == "" {
+				now := sitePortOf(*s)
+				switch {
+				case now != 80 && now != oldPort:
+					okJSON(w, nil, "域名已解绑。80 端口已经被别的网站占着，这个站自动换到 "+itoa(now)+" 了，用 IP:"+itoa(now)+" 打开")
+				case now == 80:
+					okJSON(w, nil, "域名已解绑，这个站现在用服务器 IP 直接打开")
+				default:
+					okJSON(w, nil, "域名已解绑，这个站现在用 IP:"+itoa(now)+" 打开")
+				}
+				return
+			}
 			okJSON(w, nil, "站点已更新")
 			return
 		}

@@ -89,3 +89,94 @@ func TestSiteRemarkCanBeCleared(t *testing.T) {
 		}
 	})
 }
+
+// 域名要能解绑：以前走「非空才写」，用户把域名删干净保存，域名又冒出来了
+// （跟备注那个老毛病一模一样），结果想改成纯 IP 访问只能删站重建。
+func TestSiteDomainCanBeCleared(t *testing.T) {
+	withTestDB(t, func() {
+		db.Users = []User{mkUser(1, "admin", RoleAdmin)}
+		s := mkSite(21, 0, "web21")
+		s.Domain = "a.example.com"
+		s.Port = 80
+		s.RootPath = NginxWebRoot + "/web21"
+		s.Status = 0 // 停用：只验台账，不碰系统 nginx
+		db.Sites = []Site{s}
+
+		body := `{"domain":"","port":80}`
+		r := httptest.NewRequest("PUT", "/api/sites/21", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("id", "21")
+		r = withAdminSession(r)
+		w := httptest.NewRecorder()
+		apiSitesUpdate(w, r)
+
+		if got := db.Sites[0].Domain; got != "" {
+			t.Fatalf("域名没解绑，还是 %q", got)
+		}
+		// 得告诉用户"现在怎么打开"，不然以为站被改坏了
+		if !strings.Contains(w.Body.String(), "解绑") {
+			t.Fatalf("解绑后要说清楚现在怎么打开，实际：%s", w.Body.String())
+		}
+	})
+}
+
+// 没传 domain 字段的请求（比如只改备注）不许动域名——改空和没提是两回事。
+func TestSiteDomainKeptWhenFieldOmitted(t *testing.T) {
+	withTestDB(t, func() {
+		db.Users = []User{mkUser(1, "admin", RoleAdmin)}
+		s := mkSite(22, 0, "web22")
+		s.Domain = "keep.example.com"
+		s.Port = 80
+		s.RootPath = NginxWebRoot + "/web22"
+		s.Status = 0
+		db.Sites = []Site{s}
+
+		body := `{"remark":"只改备注"}`
+		r := httptest.NewRequest("PUT", "/api/sites/22", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("id", "22")
+		r = withAdminSession(r)
+		w := httptest.NewRecorder()
+		apiSitesUpdate(w, r)
+
+		if db.Sites[0].Domain != "keep.example.com" {
+			t.Fatalf("没传 domain 却把域名改了：%q", db.Sites[0].Domain)
+		}
+	})
+}
+
+// 解绑后这个站得靠端口区分。80 的默认位已经有别的"没域名"站在用，
+// 就得自动让开端口——两个 server_name _ 撞在一起，后改的那个看着在跑其实不生效。
+func TestSiteDomainClearYields80ToExisting(t *testing.T) {
+	withTestDB(t, func() {
+		db.Users = []User{mkUser(1, "admin", RoleAdmin)}
+		// 邻居：没域名、运行中、占着 80 的默认位
+		a := mkSite(23, 0, "iponly")
+		a.Domain = ""
+		a.Port = 80
+		a.Status = 1
+		a.RootPath = NginxWebRoot + "/iponly"
+		// 本站：有域名，要解绑
+		b := mkSite(24, 0, "web24")
+		b.Domain = "b.example.com"
+		b.Port = 80
+		b.Status = 0
+		b.RootPath = NginxWebRoot + "/web24"
+		db.Sites = []Site{a, b}
+
+		body := `{"domain":"","port":80}`
+		r := httptest.NewRequest("PUT", "/api/sites/24", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("id", "24")
+		r = withAdminSession(r)
+		w := httptest.NewRecorder()
+		apiSitesUpdate(w, r)
+
+		if !strings.Contains(w.Body.String(), `"code":0`) {
+			t.Fatalf("解绑被拦了：%s", w.Body.String())
+		}
+		if got := db.Sites[1].Port; got == 80 {
+			t.Fatal("80 已经被别的没域名站占着，还留在 80 上会撞车")
+		}
+	})
+}
