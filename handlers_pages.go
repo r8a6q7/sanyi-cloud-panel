@@ -219,6 +219,9 @@ func handleDatabases(w http.ResponseWriter, r *http.Request) {
 			pd.RealDbs = names
 		}
 		for _, d := range db.Dbs {
+			if d.External {
+				continue
+			}
 			if s := realDatabaseSize(d.Name); s != "" {
 				pd.DbSizes[d.Name] = s
 			}

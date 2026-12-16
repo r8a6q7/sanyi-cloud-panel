@@ -5,12 +5,13 @@
 <div class="hint-box">
   <b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
   <b>两种建法：</b>在「我的网站」给站点点「装 WordPress」，会自动建好独立的库；
-  也可以在这一页点右上角「新建数据库」手动建。所有账号都只允许本机连接，外面摸不到 3306 端口。
+  也可以在这一页点右上角「新建数据库」手动建。自己建的库只允许本机连接，外面摸不到 3306 端口。库要是在别的服务器上（云数据库、另一台机器），点右上角「连一个外部库」。
 </div>
 
 <div class="hint-box" id="db-external" style="display:none;border-color:#f59e0b55;background:#f59e0b14;font-size:13px"></div>
 
-<div class="page-actions" style="display:flex;justify-content:flex-end;margin-bottom:12px">
+<div class="page-actions" style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
+  <button class="btn" onclick="newExtDb()" title="库在别的服务器或云数据库上，面板只记住它、连得上、能给网站用；建库删库备份都不管">＋ 连一个外部库</button>
   <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
 </div>
 
@@ -37,17 +38,22 @@
         {{range .Databases}}
         <tr>
           <td class="mono"><b>{{.Name}}</b></td>
-          <td>{{if index $.RealDbs .Name}}<span class="tag tag-green">正常</span>{{else}}<span class="tag tag-red">库里没找到</span>{{end}}</td>
-          <td class="mono">{{if index $.DbSizes .Name}}{{index $.DbSizes .Name}} MB{{else}}-{{end}}</td>
+          <td>{{if .External}}<span class="tag tag-blue" title="库在别的机器上，面板只管连得上、能给站用">外部库</span>{{else if index $.RealDbs .Name}}<span class="tag tag-green">正常</span>{{else}}<span class="tag tag-red">库里没找到</span>{{end}}</td>
+          <td class="mono">{{if .External}}—{{else if index $.DbSizes .Name}}{{index $.DbSizes .Name}} MB{{else}}-{{end}}</td>
           <td>{{if .SiteName}}{{.SiteName}}{{else}}<span style="color:var(--text-2)">未关联</span>{{end}}</td>
           <td class="mono">{{if .Account}}{{.Account}}{{else}}-{{end}}</td>
-          <td class="mono"><span class="tag tag-green">仅本机</span></td>
+          <td class="mono">{{if .External}}<span class="tag tag-blue">{{.Host}}{{if .Port}}:{{.Port}}{{end}}</span>{{else}}<span class="tag tag-green">仅本机</span>{{end}}</td>
           <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
               <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">改绑站</button>
+              {{if .External}}
+              <button class="btn btn-sm" onclick="testExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">测一下</button>
+              <button class="btn btn-sm btn-danger" onclick="forgetExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">忘掉</button>
+              {{else}}
               <button class="btn btn-sm" onclick="passDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">改密码</button>
               <button class="btn btn-sm btn-danger" onclick="delDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+              {{end}}
             </div>
           </td>
         </tr>
@@ -107,6 +113,61 @@ async function newDb() {
       } catch (e) { Sanyi.toast(e.message, "error"); }
     },
   });
+}
+
+// 连一个外部库：库在别的服务器或云数据库上。
+// 面板只做三件事——记住它、连一下确认通、给网站用。建库删库备份一概不管。
+async function newExtDb() {
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const siteOpts = [{ value: "", label: "先不绑网站" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain || "没绑域名"}）` })));
+  Sanyi.formDialog({
+    title: "连一个外部数据库",
+    desc: "库和账号得先在那台机器上建好，面板这边只负责连上去。建库、删库、备份面板都不做，那些要在那台机器上操作。",
+    fields: [
+      { name: "host", label: "数据库地址", placeholder: "例如 db.example.com 或 10.0.0.8",
+        hint: "只填域名或 IP，不要带 http:// 和端口号" },
+      { name: "port", label: "端口", placeholder: "3306", advanced: true, hint: "MySQL / MariaDB 默认 3306，不填就是它" },
+      { name: "name", label: "库名", placeholder: "那台机器上已经建好的库名" },
+      { name: "account", label: "账号", placeholder: "能连这个库的账号" },
+      { name: "password", label: "密码", type: "password" },
+      { name: "site_name", label: "给哪个网站用（可以先不选）", type: "select", options: siteOpts,
+        hint: "选了以后，给这个站装 WordPress 时会问你要不要用这个库" },
+      { name: "remark", label: "备注（给自己看的）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.host || !data.name || !data.account) return Sanyi.toast("地址、库名、账号都得填", "error");
+      try {
+        await Sanyi.api("/api/databases/external", "POST", data);
+        Sanyi.toast("连上了，已经记下来");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function testExtDb(id, name) {
+  Sanyi.toast("正在连，稍等…");
+  try {
+    const d = await Sanyi.api(`/api/databases/${id}/test`, "POST");
+    Sanyi.toast(`「${name}」还通，用了 ${d && d.ms != null ? d.ms : "几"} 毫秒`);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function forgetExtDb(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "不再记着这个外部库",
+    message: `面板只是把「${Sanyi.esc(name)}」这条记录忘掉。<br><b>那台机器上的库和数据一点都不会动</b>，正在用它的网站也照常能开（地址写在站里的配置文件里）。只是面板以后不再替它记着，也查不了这一项通不通了。`,
+    okText: "忘掉，不动库",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/databases/${id}`, "DELETE");
+    Sanyi.toast("忘掉了，那台机器上的库还在");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
 async function bindDb(id, name, curSite) {

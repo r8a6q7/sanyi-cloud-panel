@@ -118,6 +118,9 @@ func externalDatabases() []string {
 	}
 	known := map[string]bool{}
 	for _, d := range db.Dbs {
+		if d.External {
+			continue
+		}
 		known[d.Name] = true
 	}
 	out := []string{}

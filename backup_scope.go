@@ -133,6 +133,10 @@ func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 	dbSet := map[string]bool{}
 	for _, s := range p.Sites {
 		for _, d := range db.Dbs {
+			// 外部库在本机上没有对应文件，塞进备份清单只会在打包时炸
+			if d.External {
+				continue
+			}
 			if d.SiteName == s.Name {
 				dbSet[d.Name] = true
 			}
@@ -143,6 +147,9 @@ func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 		dbSet[n] = true
 	}
 	for _, d := range db.Dbs {
+		if d.External {
+			continue
+		}
 		if dbSet[d.Name] {
 			p.Dbs = append(p.Dbs, d)
 		}
@@ -346,6 +353,9 @@ func apiBackupOptions(w http.ResponseWriter, r *http.Request) {
 	for _, s := range db.Sites {
 		dbN, certN, cronN := 0, 0, 0
 		for _, d := range db.Dbs {
+			if d.External {
+				continue
+			}
 			if d.SiteName == s.Name {
 				dbN++
 			}
@@ -368,6 +378,10 @@ func apiBackupOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	dbs := []map[string]any{}
 	for _, d := range db.Dbs {
+		// 外部库不列进备份勾选：选了也备不了，让人白高兴一场比不显示更糟
+		if d.External {
+			continue
+		}
 		dbs = append(dbs, map[string]any{
 			"name": d.Name, "site_name": d.SiteName, "size": d.Size,
 		})

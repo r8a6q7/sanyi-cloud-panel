@@ -660,6 +660,10 @@ func knownDBNames() map[string]bool {
 	defer storeMu.RUnlock()
 	m := map[string]bool{}
 	for _, d := range db.Dbs {
+		// 外部库同名不算"本机已纳管"：那台机器上的库，跟眼前这台机器没关系
+		if d.External {
+			continue
+		}
 		m[d.Name] = true
 	}
 	return m
@@ -837,6 +841,9 @@ func adoptOneDB(name string, creds map[string]adoptItem) (bool, string) {
 		return false, "库名不合法，跳过"
 	}
 	for _, d := range db.Dbs {
+		if d.External {
+			continue
+		}
 		if d.Name == name {
 			return false, "台账里已经有同名库了，跳过"
 		}

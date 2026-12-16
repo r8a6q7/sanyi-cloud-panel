@@ -71,6 +71,12 @@ type Database struct {
 	Size      string `json:"size"`
 	Remark    string `json:"remark"`
 	CreatedAt string `json:"created_at"`
+	// External 这个库在别的机器上（云数据库、另一台服务器）。
+	// 面板只记住它、连得上、能给站点用；建库、删库、备份、改密码一概不管——
+	// 那是人家的库，动了就是事故。
+	External bool `json:"external,omitempty"`
+	// Port 外部库的端口，空的按 3306；本机库不用它（走 socket）。
+	Port int `json:"port,omitempty"`
 }
 
 type CronJob struct {

@@ -435,10 +435,20 @@ type WordPressOptions struct {
 	SiteRoot   string
 	SiteDomain string
 	DB         *Database
+	// DBHost 数据库地址，空 = 本机 127.0.0.1。外部库传 "主机:端口"。
+	DBHost     string
 	Title      string
 	AdminUser  string
 	AdminPass  string
 	AdminEmail string
+}
+
+// dbHostOf 这次装到哪个数据库地址：外部库用台账里的主机:端口，本机用固定值。
+func dbHostOf(opts WordPressOptions) string {
+	if h := strings.TrimSpace(opts.DBHost); h != "" {
+		return h
+	}
+	return dbHost
 }
 
 // deployWordPress 下载、配置、安装 WordPress，并设好中文和伪静态。
@@ -470,7 +480,7 @@ func deployWordPress(opts WordPressOptions) error {
 		"--dbname="+opts.DB.Name,
 		"--dbuser="+opts.DB.Account,
 		"--dbpass="+opts.DB.Password,
-		"--dbhost="+dbHost,
+		"--dbhost="+dbHostOf(opts),
 		"--dbcharset=utf8mb4", "--force"); err != nil && code != 0 {
 		return fmt.Errorf("数据库配置没生成成功")
 	}

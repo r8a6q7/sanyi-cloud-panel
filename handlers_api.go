@@ -498,6 +498,32 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "正在装，别急。装完页面会自己弹出来告诉你账号密码", 1)
 		return
 	}
+	// 用哪个库：0 = 本机自动建一个；>0 = 用登记过的外部库，库和账号都在那台机器上
+	extDBID := 0
+	if m := jsonBody(r); m != nil {
+		extDBID = intFromAny(m["db_id"], 0)
+	}
+	if extDBID > 0 {
+		var ext *Database
+		for i := range db.Dbs {
+			if db.Dbs[i].ID == extDBID && db.Dbs[i].External {
+				ext = &db.Dbs[i]
+				break
+			}
+		}
+		if ext == nil {
+			failJSON(w, "选的那个外部数据库不在台账里了，刷新页面重新选", 1)
+			return
+		}
+		// 一个库只能伺候一个站：两个 WordPress 挤同一个库，表名一样，
+		// 后装的会把先装的整站数据冲掉，这种"装完了"比没装更可怕。
+		for _, other := range db.Sites {
+			if other.Name == ext.SiteName && other.Name != name {
+				failJSON(w, "这个外部库已经在给网站「"+other.Name+"」用了。一个库只能装一个网站，换个库或者新建一个", 1)
+				return
+			}
+		}
+	}
 	wpJobSet(id, func(j *wpJob) { *j = wpJob{Running: true} })
 	user := sessionOf(r).Username
 	// 哪怕部署中途 panic，也保证 wpJob 复位、不卡死
@@ -515,19 +541,43 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 				}
 			})
 		}()
-		err = doWPDeploy(id, name, domain, user)
+		err = doWPDeploy(id, name, domain, user, extDBID)
 	})
 	okJSON(w, map[string]any{"started": true},
 		"开始装了，别关面板。装完会自己弹出来告诉你后台账号密码")
 }
 
 // doWPDeploy 真正的安装流程，跑在后台协程里。
-func doWPDeploy(id int, name, domain, user string) error {
-	// 1) 建独立库和用户
-	rec, err := provisionDatabase(name)
-	if err != nil {
-		db.logOp(user, "装WordPress失败", name)
-		return err
+func doWPDeploy(id int, name, domain, user string, extDBID int) error {
+	// 1) 拿库：本机就建一个，外部就连一下用现成的
+	var rec *Database
+	var err error
+	if extDBID > 0 {
+		var ext *Database
+		storeMu.RLock()
+		for i := range db.Dbs {
+			if db.Dbs[i].ID == extDBID && db.Dbs[i].External {
+				cp := db.Dbs[i]
+				ext = &cp
+				break
+			}
+		}
+		storeMu.RUnlock()
+		if ext == nil {
+			return fmt.Errorf("选的外部数据库不见了，刷新页面重新选")
+		}
+		// 连一下再动手：装到一半才发现连不上，留下的是"半个站"，用户得自己收拾
+		if err := pingExternalDB(*ext); err != nil {
+			db.logOp(user, "装WordPress失败", name)
+			return fmt.Errorf("外部数据库连不上：%s", err)
+		}
+		rec = ext
+	} else {
+		rec, err = provisionDatabase(name)
+		if err != nil {
+			db.logOp(user, "装WordPress失败", name)
+			return err
+		}
 	}
 	// 2) 打开 PHP 并重写 nginx 配置
 	// 探测 PHP 版本要跑外部命令（最多几秒），先在锁外算好——持着全局写锁跑命令，
@@ -599,6 +649,10 @@ func doWPDeploy(id int, name, domain, user string) error {
 		AdminPass:  wpPass,
 		AdminEmail: "admin@" + mailHost,
 	}
+	// 外部库要连 host:port；本机库留空，按原来的 127.0.0.1 走
+	if rec.External {
+		opts.DBHost = dbAddrOf(*rec)
+	}
 	if err := deployWordPress(opts); err != nil {
 		db.logOp(user, "装WordPress失败", name)
 		return err
@@ -615,6 +669,18 @@ func doWPDeploy(id int, name, domain, user string) error {
 	}
 	db.save()
 	storeMu.Unlock()
+	// 外部库要标上归属：一个库只伺候一个站，列表里也得看得出它给谁用
+	if rec.External {
+		storeMu.Lock()
+		for i := range db.Dbs {
+			if db.Dbs[i].ID == rec.ID {
+				db.Dbs[i].SiteName = name
+				break
+			}
+		}
+		db.save()
+		storeMu.Unlock()
+	}
 	db.logOp(user, "装WordPress", name)
 	return nil
 }
@@ -1127,6 +1193,15 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 	for i := range db.Dbs {
 		if db.Dbs[i].ID == id {
 			rec := db.Dbs[i]
+			// 外部库：只把这条记录忘掉，人家的库一根手指都不碰。
+			// 文案必须说透，不然用户会以为面板把云上的库删了，吓得不敢用。
+			if rec.External {
+				db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
+				db.save()
+				db.logOp(sessionOf(r).Username, "忘掉外部数据库", rec.Host+"/"+rec.Name)
+				okJSON(w, nil, "已经忘掉了。那台机器上的库还在，面板只是不再记着它")
+				return
+			}
 			// 第一步先导出一份放回收站。导不出来就到此为止——
 			// 宁可这次删不掉，也不能删完发现没备份。这一步可能要跑几十秒，
 			// 大库慢一点是正常的，前端得给个"正在删"的状态。

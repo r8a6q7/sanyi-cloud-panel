@@ -190,9 +190,48 @@ func TestWPInstalled(t *testing.T) {
 
 func TestHealthDBNil(t *testing.T) {
 	// 没配库要直说，不能拿 nil 去连然后报一个看不懂的错
-	it := healthDB(nil)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "wp-config.php"),
+		[]byte(`<?php define( 'DB_HOST', 'localhost' );`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it := healthDB(nil, dir)
 	if it.Status != healthBad || !strings.Contains(it.Detail, "数据库") {
 		t.Fatalf("没配库应该 bad 并说清，实际 %s：%s", it.Status, it.Detail)
+	}
+}
+
+// 台账里没这条、但 wp-config 指着别人那台机器：这是用户把外部库「忘掉」了。
+// 站其实跑得好好的，不能喊"没有配数据库、去重装 WordPress"。
+func TestHealthDBForgottenExternal(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "wp-config.php"),
+		[]byte(`<?php define( 'DB_HOST', '10.1.0.9:3306' );`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it := healthDB(nil, dir)
+	if it.Status == healthBad {
+		t.Fatalf("站还在用外部库，不该报坏：%s", it.Detail)
+	}
+	if !strings.Contains(it.Detail, "10.1.0.9") {
+		t.Fatalf("该把库地址说出来，实际：%s", it.Detail)
+	}
+	if strings.Contains(it.Fix, "重装") {
+		t.Fatalf("不该劝人重装：%s", it.Fix)
+	}
+}
+
+func TestIsLocalDBHost(t *testing.T) {
+	local := []string{"localhost", "127.0.0.1", "127.0.0.1:3306", "localhost:/tmp/mysql.sock", "::1"}
+	for _, h := range local {
+		if !isLocalDBHost(h) {
+			t.Fatalf("「%s」该算本机", h)
+		}
+	}
+	for _, h := range []string{"10.1.0.9", "db.example.com", "10.1.0.9:3307", ""} {
+		if isLocalDBHost(h) {
+			t.Fatalf("「%s」不该算本机", h)
+		}
 	}
 }
 

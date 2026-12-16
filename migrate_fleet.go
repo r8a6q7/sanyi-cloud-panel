@@ -157,6 +157,9 @@ func fleetDBSkip(name string, real map[string]bool) string {
 
 func fleetDBTaken(name string) bool {
 	for _, d := range db.Dbs {
+		if d.External {
+			continue
+		}
 		if strings.EqualFold(d.Name, name) {
 			return true
 		}

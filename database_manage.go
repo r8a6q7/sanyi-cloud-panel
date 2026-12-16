@@ -276,6 +276,11 @@ func changeDatabasePassword(id int, newPass string) error {
 		return fmt.Errorf("数据库不存在")
 	}
 	rec := db.Dbs[idx]
+	// 外部库的密码在人家那台机器上改，面板改不了——我这边没有那台机器的 root，
+	// 就算有也不该伸手。让用户去云控制台改，改完回来重登记一次。
+	if rec.External {
+		return fmt.Errorf("这是外部数据库，密码得到那台机器上（或云控制台）改。改完把这条记录删掉，重新连一次就行")
+	}
 	if !mariadbReady() {
 		return fmt.Errorf("MariaDB 连不上，先确认它在运行")
 	}

@@ -3,8 +3,10 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -110,5 +112,49 @@ func TestWPSiteAddrKeepsNonStandardPort(t *testing.T) {
 	addr, _ = wpSiteAddr("demo.example.com:9090", 8081)
 	if addr != "demo.example.com:9090" {
 		t.Fatalf("域名自带端口时不该叠第二层，返回 %q", addr)
+	}
+}
+
+// 端口站的 Host 头必须带端口。少了端口 WordPress 会 301 跳回带端口的地址，
+// 体检就把"301 + 空页面"说成"返回 200，但页面是空的"，把人往查 PHP 日志上带。
+// 这个假警报在真机上真出现过：用外部库装的 WP 站，其实好好的。
+func TestProbeHomeKeepsPortInHost(t *testing.T) {
+	var gotHost string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		w.Write([]byte("<html>wp-content</html>"))
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	portNum, _ := strconv.Atoi(u.Port())
+	if portNum == 80 {
+		t.Skip("端口刚好是 80，测不到这件事")
+	}
+
+	it := probeHome(Site{ID: 1, Name: "extwp", Port: portNum, Status: 1})
+	if it.Status != healthOK {
+		t.Fatalf("站是好的，体检却说「%s」", it.Detail)
+	}
+	if !strings.Contains(gotHost, ":") {
+		t.Fatalf("Host 头没带端口：%q", gotHost)
+	}
+}
+
+// 3xx 不许再说成"返回 200"，必须报真实状态码。
+func TestJudgeHomeReportsRealCode(t *testing.T) {
+	it := judgeHome(301, "", nil, "127.0.0.1:8081")
+	if it.Status != healthWarn {
+		t.Fatalf("301 该给提醒，实际 %s", it.Status)
+	}
+	if strings.Contains(it.Detail, "200") {
+		t.Fatalf("301 却写成「%s」", it.Detail)
+	}
+	it = judgeHome(500, "", nil, "x")
+	if it.Status != healthBad || !strings.Contains(it.Detail, "500") {
+		t.Fatalf("500 该说 500，实际「%s」", it.Detail)
 	}
 }

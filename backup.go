@@ -13,6 +13,10 @@ import (
 // findDatabaseByName 按库名找纳管记录，找不到返回 nil。
 func findDatabaseByName(name string) *Database {
 	for i := range db.Dbs {
+		// 外部库的东西不往本机导：备份包里就算有同名 .sql，那也是人家那台机器上的数据
+		if db.Dbs[i].External {
+			continue
+		}
 		if db.Dbs[i].Name == name {
 			return &db.Dbs[i]
 		}

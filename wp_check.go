@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ func checkSite(s Site, rec *Database) WPHealth {
 	items = append(items, healthPHPMem(s))
 	if isWP {
 		items = append(items, healthUploads(root))
-		items = append(items, healthDB(rec))
+		items = append(items, healthDB(rec, root))
 	} else {
 		// 纯网页站不碰上传目录：这里查一次会顺手建出 wp-content/uploads，
 		// 在一个静态站里凭空多出一层空目录，纯属污染。
@@ -227,9 +228,13 @@ func judgeHome(code int, body string, err error, addr string) WPHealthItem {
 		it.Status = healthWarn
 		it.Detail = fmt.Sprintf("返回 %d，页面打不开。", code)
 		it.Fix = "到「我的网站」看这个站的根目录和伪静态对不对。"
+	case code >= 300 && code < 400:
+		it.Status = healthWarn
+		it.Detail = fmt.Sprintf("返回 %d，被跳到别的地址去了。", code)
+		it.Fix = "多半是这个站的地址跟实际访问的对不上（比如带不带端口）。到「我的网站」看站点地址那一栏。"
 	case strings.TrimSpace(body) == "":
 		it.Status = healthWarn
-		it.Detail = "返回 200，但页面是空的。"
+		it.Detail = fmt.Sprintf("返回 %d，但页面是空的。", code)
 		it.Fix = "多半是 PHP 报错被吞了，到「网站日志」看最近的错误。"
 	case !strings.Contains(body, "wp-content") && !strings.Contains(body, "wp-includes") && !strings.Contains(strings.ToLower(body), "wordpress"):
 		it.Status = healthWarn
@@ -449,12 +454,34 @@ func healthUploads(root string) WPHealthItem {
 // healthDB 用站点自己的账号连一次库。
 // 为什么不用 root：root 连得上不代表站点账号密码对，而站点连不上的表现
 // 就是首页一片"数据库连接错误"，用户完全看不懂。
-func healthDB(rec *Database) WPHealthItem {
+func healthDB(rec *Database, root string) WPHealthItem {
 	it := WPHealthItem{Key: "db", Label: "数据库连不连得上", Page: "/database"}
 	if rec == nil {
+		// 台账里没这条，不代表这站没库：用户可能把外部库的记录「忘掉」了，
+		// wp-config 里照样指着人家那台机器，站跑得好好的。这时候喊"没有配数据库、
+		// 去重装 WordPress"是错的动作，会把人往重装这种大坑里带。
+		if h := wpConfigDBHost(root); h != "" && !isLocalDBHost(h) {
+			it.Status = healthWarn
+			it.Detail = "这站用的是外部数据库 " + h + "，面板现在不记着它了，所以查不了通不通。"
+			it.Fix = "想让它重新受管，到「数据库」点「连一个外部库」把它登记回来；不想管也行，站照样能跑。"
+			return it
+		}
 		it.Status = healthBad
 		it.Detail = "这个站没有配数据库，WordPress 存不了东西。"
 		it.Fix = "到「数据库」里给这个站建一个库，然后重装 WordPress。"
+		return it
+	}
+	// 外部库走它自己那台机器；本机库走 socket（比 TCP 快，也不受 bind-address 影响）。
+	// 不分开的话，用云数据库的站体检查永远是红的，用户天天看着一个红点没法关掉。
+	if rec.External {
+		if err := pingExternalDB(*rec); err != nil {
+			it.Status = healthBad
+			it.Detail = "外部数据库连不上：" + err.Error()
+			it.Fix = "去「数据库」点这条的「测一下」看具体原因。密码或白名单变了，要到那台机器上改"
+			return it
+		}
+		it.Status = healthOK
+		it.Detail = "连的是外部数据库 " + dbAddrOf(*rec) + "，通的"
 		return it
 	}
 	cfg := mysql.NewConfig()
@@ -511,6 +538,12 @@ func probeHome(s Site) WPHealthItem {
 	scheme := "http"
 	if port == 443 {
 		scheme = "https"
+	}
+	// 端口不是 80/443 的站，Host 头必须带上端口。少了端口，WordPress 就认为
+	// 来的不是自己的地址，回一个 301 跳回带端口的地址——体检看到 301 加空页面，
+	// 会误报"返回 200，但页面是空的"，把人往查 PHP 日志上带。
+	if (scheme == "http" && port != 80) || (scheme == "https" && port != 443) {
+		host = fmt.Sprintf("%s:%d", host, port)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	url := scheme + "://" + addr + "/"
@@ -631,4 +664,36 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 	default:
 		failJSON(w, "不认识的修法："+body.Action, 1)
 	}
+}
+
+// wpConfigDBHost 从 wp-config.php 里读 DB_HOST。读不出来回空串，不猜。
+var wpHostRe = regexp.MustCompile(`define\(\s*['"]DB_HOST['"]\s*,\s*['"]([^'"]*)['"]\s*\)`)
+
+func wpConfigDBHost(root string) string {
+	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php"))
+	if err != nil {
+		return ""
+	}
+	m := wpHostRe.FindSubmatch(raw)
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(string(m[1]))
+}
+
+// isLocalDBHost 判断 wp-config 里的库地址是不是"就在这台机器上"。
+// 带端口的 127.0.0.1:3306、socket 写法（localhost:/tmp/x.sock）都算本机。
+func isLocalDBHost(h string) bool {
+	h = strings.ToLower(strings.TrimSpace(h))
+	if h == "" {
+		return false
+	}
+	if i := strings.Index(h, ":"); i > 0 {
+		h = h[:i]
+	}
+	switch h {
+	case "localhost", "127.0.0.1", "::1", "[::1]":
+		return true
+	}
+	return false
 }

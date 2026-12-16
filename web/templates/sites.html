@@ -74,6 +74,10 @@
 
 {{define "scripts"}}
 <script>
+// 连好还用着空的外部数据库。装 WordPress 前拿来问一句，省得用户以为只能用本机库。
+window.SanyiExtDbs = [
+  {{range .Databases}}{{if and .External (not .SiteName)}}{"id":{{.ID}},"name":"{{.Name}}","host":"{{.Host}}","port":{{if .Port}}{{.Port}}{{else}}3306{{end}}},{{end}}{{end}}
+];
 // 修改网站：域名/端口/PHP/备注都能改；网站名字和文件目录不动
 // （名字是目录名+配置文件名，改了会让已有文件对不上号，要改就删了重建）
 // 本机 PHP 版本：页面一打开就取一次，建站/改站的版本下拉直接拿它渲染。
@@ -210,14 +214,35 @@ async function toggleSite(id) {
 // 一键装 WordPress：后台慢慢装，页面隔几秒问一次进度。
 // 不能干等着——补包、下载程序、装库加起来常常要三五分钟，浏览器早断了。
 async function installWP(id, name) {
+  // 连好了外部库的，先问一句用哪个：默认本机建新的，也可以直接用云上那个
+  const ext = window.SanyiExtDbs || [];
+  if (ext.length) {
+    const opts = [{ value: "0", label: "用这台机器上的库（自动建一个）" }]
+      .concat(ext.map((d) => ({ value: String(d.id), label: `用外部库 ${d.host} / ${d.name}` })));
+    Sanyi.formDialog({
+      title: `「${name}」用哪个数据库`,
+      fields: [{ name: "db_id", label: "数据库", type: "select", value: "0", options: opts,
+        hint: "外部库的库和账号得在那台机器上先建好；一个库只能装一个网站，装两个会把数据冲掉" }],
+      submitText: "下一步",
+      onSubmit: async (data) => { await installWPConfirm(id, name, Number(data.db_id || 0)); },
+    });
+    return;
+  }
+  await installWPConfirm(id, name, 0);
+}
+
+async function installWPConfirm(id, name, dbId) {
+  const dbLine = dbId > 0
+    ? "<br>数据库用你已经连好的那个<b>外部库</b>，不再在本机建库。"
+    : "";
   const ok = await Sanyi.confirmDialog({
     title: "给这个网站装 WordPress",
-    message: `将自动给「${Sanyi.esc(name)}」建好数据库、下载中文版 WordPress 并装好。<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
+    message: `将自动给「${Sanyi.esc(name)}」建好数据库、下载中文版 WordPress 并装好。${dbLine}<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
     okText: "开始安装",
   });
   if (!ok) return;
   try {
-    await Sanyi.api(`/api/sites/${id}/wordpress`, "POST");
+    await Sanyi.api(`/api/sites/${id}/wordpress`, "POST", dbId > 0 ? { db_id: dbId } : null);
   } catch (e) { Sanyi.toast(e.message, "error"); return; }
 
   Sanyi.toast("开始装了，你可以先干别的，装完会弹出来");

@@ -1259,7 +1259,8 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 				}
 			})
 		}()
-		err = doWPDeploy(id, name, domain, user)
+		// 这条是「建站时顺手装 WordPress」，库一律在本机建（0）
+		err = doWPDeploy(id, name, domain, user, 0)
 	})
 	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true,
 		"access_url": accessURLFor(r, domain, port), "port": port},
