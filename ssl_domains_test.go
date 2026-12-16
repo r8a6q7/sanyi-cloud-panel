@@ -23,7 +23,8 @@ func TestServerNameUsable(t *testing.T) {
 			t.Fatalf("serverNameUsable(%q) = %q，期望 %q", in, got, want)
 		}
 	}
-	for _, bad := range []string{"_", "*", "*.a.com", "~^www", "127.0.0.1", "localhost", "", "a b", "http://a.com"} {
+	for _, bad := range []string{"_", "*", "*.a.com", "~^www", "127.0.0.1", "localhost", "", "a b", "http://a.com",
+		"sanyi-unbound.invalid", "box.local", "db.internal"} {
 		if got := serverNameUsable(bad); got != "" {
 			t.Fatalf("serverNameUsable(%q) = %q，应该挡掉", bad, got)
 		}
@@ -59,17 +60,17 @@ func TestCollectConfDomains(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("a.conf", "server {\n  listen 80;\n  server_name a.test www.a.test;\n}\n")
-	write("b.conf", "server {\n  listen 80;\n  server_name a.test _ 1.2.3.4;\n}\n")
+	write("a.conf", "server {\n  listen 80;\n  server_name a.com www.a.com;\n}\n")
+	write("b.conf", "server {\n  listen 80;\n  server_name a.com _ 1.2.3.4 sanyi-unbound.invalid;\n}\n")
 	write("c.txt", "server_name ignored.test;") // 不是 .conf，不读
 
 	got := collectConfDomains()
-	for _, want := range []string{"a.test", "www.a.test"} {
+	for _, want := range []string{"a.com", "www.a.com"} {
 		if _, ok := got[want]; !ok {
 			t.Fatalf("没捞到 %s，实际 %v", want, got)
 		}
 	}
-	for _, bad := range []string{"_", "1.2.3.4", "ignored.test"} {
+	for _, bad := range []string{"_", "1.2.3.4", "ignored.test", "sanyi-unbound.invalid"} {
 		if _, ok := got[bad]; ok {
 			t.Fatalf("不该出现 %s，实际 %v", bad, got)
 		}

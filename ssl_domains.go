@@ -79,6 +79,13 @@ func serverNameUsable(raw string) string {
 	if !validDomain(s) {
 		return ""
 	}
+	// 保留域名（.invalid / .local / .internal）是面板和系统自己用的占位，
+	// 拿它申请证书永远签不下来，只会让下拉框多一行看不懂的东西。
+	for _, suf := range []string{".invalid", ".local", ".localhost", ".internal", ".test"} {
+		if strings.HasSuffix(s, suf) {
+			return ""
+		}
+	}
 	return s
 }
 
