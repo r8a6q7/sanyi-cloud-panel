@@ -269,20 +269,27 @@ table.table { width: 100%; border-collapse: collapse; }
 .modal-mask {
   position: fixed; inset: 0; background: rgba(5,8,12,.68);
   display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  overflow: hidden; /* 弹窗自己滚，别让手指把背后的页面带着滑 */
 }
 .modal-mask.show { display: flex; }
 .modal {
   background: var(--panel); border: 1px solid var(--border);
-  border-radius: 14px; width: 480px; max-width: 100%; max-height: 90vh;
+  border-radius: 14px; width: 480px; max-width: 100%;
+  /* dvh 是"手机上看得到的高度"：浏览器地址栏一收一放它跟着变，
+     老写法 100vh 是含地址栏的，底部按钮会被顶到看不见的地方。
+     先写 vh 让老浏览器有个数，再用 dvh 覆盖。 */
+  max-height: 90vh; max-height: 90dvh;
   display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0,0,0,.5);
 }
 .modal-lg { width: 640px; }
-.modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; }
+.modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; flex: 0 0 auto; }
 .modal-head h3 { font-size: 15px; }
 .modal-head .close { background: none; border: none; color: var(--text-3); font-size: 20px; cursor: pointer; line-height: 1; }
 .modal-head .close:hover { color: var(--text); }
-.modal-body { padding: 20px; overflow-y: auto; }
-.modal-foot { padding: 14px 20px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 10px; }
+/* min-height:0 是关键：不加它，中间这块会按内容撑开，
+   头尾被挤出可视区，手机上就"按钮不见了、也滚不到"。 */
+.modal-body { padding: 20px; overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+.modal-foot { padding: 14px 20px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 10px; flex: 0 0 auto; }
 
 /* 提示 toast */
 /* 往下让一让：原来贴着顶边，正好压住右上的「传压缩包」那几个按钮，
@@ -521,14 +528,16 @@ table.table { width: 100%; border-collapse: collapse; }
   .stat-card { padding: 14px; }
   .stat-card .value { font-size: 22px; }
 
-  /* 弹窗几乎占满屏，手指好点 */
-  .modal-mask { padding: 0; }
+  /* 手机上弹窗贴着底部像抽屉：上圆角、占满宽度，中间的表格外可以滚，
+     底部按钮永远看得见、点得到 */
+  .modal-mask { padding: 0; align-items: flex-end; }
   .modal, .modal-lg {
     width: 100%;
-    max-height: 100vh;
-    border-radius: 0;
+    max-height: 100vh; max-height: 100dvh;
+    border-radius: 14px 14px 0 0;
   }
-  .modal-foot { flex-wrap: wrap; }
+  /* 刘海屏底下那条横杠会压住按钮，给它让出位置 */
+  .modal-foot { flex-wrap: wrap; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .modal-foot .btn { flex: 1; justify-content: center; }
 
   /* toast 不顶到边，宽度自适应 */
@@ -537,6 +546,17 @@ table.table { width: 100%; border-collapse: collapse; }
 
   /* 表格内边距收紧，仍可左右滑动 */
   .table th, .table td { padding: 10px 10px; }
+  /* 操作按钮一律横着排：窄屏里一旦允许换行，六七个按钮就竖成一列，
+     把一行撑到三四百像素高，表格看着像坏了，滑起来也找不着北 */
+  .ops { flex-wrap: nowrap; }
+  /* 表格横着滑的时候，第一列钉在左边：不然滑到操作按钮那儿，
+     根本不知道这一行管的是哪个网站 */
+  .table th:first-child, .table td:first-child {
+    position: sticky; left: 0; z-index: 2;
+    background: var(--panel);
+    box-shadow: 1px 0 0 var(--border-soft), 6px 0 10px -8px rgba(0,0,0,.4);
+  }
+  .table thead th:first-child { z-index: 3; background: var(--panel-2); }
 
   /* 白话说明条纵向排列 */
   .plain-note { gap: 4px; }
