@@ -7,6 +7,10 @@
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     我要建一个网站
   </button>
+  <button class="btn" onclick="openPasteSite()" title="手里已经有网页代码（比如 AI 给你生成的），整段粘进来就能上线，不用打包、不用传文件">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+    粘贴网页建站
+  </button>
   {{end}}
 {{end}}
 
@@ -14,7 +18,8 @@
 <div class="hint-box">
   {{if .IsAdmin}}
   <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
-  别的都不用管，默认设置是对的。
+  别的都不用管，默认设置是对的。<br>
+  <b>手上已经有一整页网页代码？</b>（比如 AI 给你生成的）点右上角「粘贴网页建站」，整段粘进去，起个名，网站当场就能打开，不用打包也不用传文件。
   {{else}}
   <b>这里是你负责的网站。</b> 能看运行状态、能开关。要改域名、改配置、传文件，找管理员。
   列表里没有的网站，是没分给你的，或者说不用你管。
@@ -201,6 +206,78 @@ async function openAddSite() {
       } catch (e) { Sanyi.toast(e.message, "error"); return false; }
     },
   });
+}
+
+// 粘贴网页建站：手上已经有一整页网页代码（比如 AI 生成的），粘进来就能上线。
+// 单独写弹窗而不是用通用表单：要一个够高的代码框，整页网页几百行，普通输入框看不全。
+async function openPasteSite() {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:860px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>把网页代码粘进来，直接建站</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        <div class="form-desc">整段粘进来 → 起个英文名字 → 点下面的按钮，网站当场就能打开。不用打包，也不用传文件。<br>
+        整页（开头带 &lt;!doctype html&gt; 那种）或者只粘中间一段都行，面板会自己补上头尾。</div>
+        <div class="field">
+          <label>网站名字（英文或数字，别用中文）</label>
+          <input id="ps-name" placeholder="比如 mypage" autocomplete="off" />
+          <span class="hint">只是个代号，面板用它建文件夹，建好后不能重名</span>
+        </div>
+        <div class="field">
+          <label>访问用的域名（没有就空着，直接用 IP 打开）</label>
+          <input id="ps-domain" placeholder="没有域名不用填" autocomplete="off" />
+          <span class="hint">已经在域名商那里指向这台服务器的域名才能填。中文域名（比如 王强.中国）也能填</span>
+        </div>
+        <div class="field">
+          <label>网页代码</label>
+          <textarea id="ps-html" spellcheck="false" style="height:300px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre" placeholder="把 HTML 整段粘在这里（Ctrl+V），比如 &lt;!doctype html&gt; …"></textarea>
+          <span class="hint">上限 5 MB。图片别转成代码往里塞——把图片传上去拿到网址（https:// 开头），用网址引用它</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>先不</button>
+        <button class="btn btn-primary" id="ps-go">建好，立刻上线</button>
+      </div>
+    </div>`
+  );
+
+  const go = mask.querySelector("#ps-go");
+  const submit = async () => {
+    const name = (mask.querySelector("#ps-name").value || "").trim();
+    const domain = (mask.querySelector("#ps-domain").value || "").trim();
+    const html = mask.querySelector("#ps-html").value || "";
+    if (!name) { Sanyi.toast("先给网站起个名字，英文或数字都行", "error"); mask.querySelector("#ps-name").focus(); return; }
+    if (!html.trim()) { Sanyi.toast("网页代码还没粘进来", "error"); mask.querySelector("#ps-html").focus(); return; }
+    const old = go.textContent;
+    go.disabled = true;
+    go.textContent = "正在建站…";
+    try {
+      const d = await Sanyi.api("/api/sites/paste", "POST", { name, domain, html });
+      const url = (d && d.access_url) || "";
+      const portNote = (d && d.port && d.port !== 80)
+        ? `<br><br><b>注意：</b>这台机器 80 端口已经给另一个网站用了，这个站走 <b>${d.port}</b> 端口。<br>如果打不开，去云服务器控制台（腾讯云/阿里云）的<b>安全组</b>里放行 ${d.port} 端口。`
+        : "";
+      mask.remove();
+      await Sanyi.confirmDialog({
+        title: "网站建好了，已经上线",
+        message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>点开就能看到你粘的那一页。要改内容，点「修改」或者再粘一次都行。${portNote}`,
+        okText: "知道了",
+        hideCancel: true,
+      });
+      location.reload();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      go.disabled = false;
+      go.textContent = old;
+    }
+  };
+  go.onclick = submit;
+  // 代码框里按 Ctrl+Enter 直接提交，不用来回点
+  mask.querySelector("#ps-html").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submit(); }
+  });
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  mask.querySelector("#ps-html").focus();
 }
 
 async function toggleSite(id) {

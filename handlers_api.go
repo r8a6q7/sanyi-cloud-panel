@@ -119,7 +119,54 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
-	m := jsonBody(r)
+	createSite(w, r, jsonBody(r), "")
+}
+
+// maxPasteHTML 粘贴建站的上限 5MB。一般的整页网页几十到几百 KB，5MB 很够了；
+// 再大基本是把图片转成 base64 塞进去，写进首页既慢又没法让浏览器缓存。
+const maxPasteHTML = 5 << 20
+
+// apiSitesPaste 把一整个网页的 HTML 整段粘进来，当场建站上线。
+// 手上没有文件、也不会传文件的用户走这条路：粘 → 起个名 → 网址就有了。
+func apiSitesPaste(w http.ResponseWriter, r *http.Request) {
+	// 这个接口收的是一整页 HTML，比别的接口大得多，所以不能走 jsonBody：
+	// jsonBody 只读 1MB，超了就被截断，解析出来是空的，用户只会看到
+	// "还没粘内容"这种莫名其妙的话。这里单独放宽到 6MB（5MB 内容 + 表单其它字段的余量）。
+	r.Body = http.MaxBytesReader(w, r.Body, maxPasteHTML+1<<20)
+	var m map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+		failJSON(w, fmt.Sprintf("内容没读全（最多 %d MB），或者格式不对。看看粘的是不是完整网页，太大的话拆小一点", maxPasteHTML>>20), 1)
+		return
+	}
+	html := strings.TrimSpace(strVal(m, "html"))
+	if html == "" {
+		failJSON(w, "还没粘内容：把网页的 HTML 整段粘进那个大框里，再来一次", 1)
+		return
+	}
+	if len(html) > maxPasteHTML {
+		failJSON(w, fmt.Sprintf("粘的内容有 %d MB，超过上限 %d MB。图片别往里塞，用外链地址，或者单独传文件", len(html)>>20, maxPasteHTML>>20), 1)
+		return
+	}
+	createSite(w, r, m, html)
+}
+
+// wrapPastedHTML 粘进来的可能是一整页（开头带 <!doctype html> 或 <html>），
+// 也可能只是中间一段内容。整页就原样写；只有片段就套个壳，
+// 否则中文会乱码、手机上也会被缩得很小。
+func wrapPastedHTML(s string) string {
+	l := strings.ToLower(s)
+	if strings.Contains(l, "<html") || strings.Contains(l, "<!doctype") {
+		return s
+	}
+	return "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n" +
+		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
+		"<title>网站</title>\n</head>\n<body>\n" + s + "\n</body>\n</html>\n"
+}
+
+// createSite 建站的全流程：校验表单 → 落盘建目录 → 发布 nginx → 记台账。
+// 建站和「粘贴网页建站」都走这里，免得两条路行为不一致。
+// pasteHTML 非空时，把用户粘的网页写进首页，替掉默认那张"建好了"占位页。
+func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteHTML string) {
 	name := strings.TrimSpace(strVal(m, "name"))
 	if name == "" {
 		failJSON(w, "站点名称不能为空", 1)
@@ -211,13 +258,29 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
+	if pasteHTML != "" {
+		// 站已经建好、nginx 也发布了，这一步只是把首页换成用户粘的那页。
+		// 写不进去不能让整个站作废——台账照记，跟他说清去哪儿补。
+		idx := filepath.Join(root, "index.html")
+		if werr := os.WriteFile(idx, []byte(wrapPastedHTML(pasteHTML)), 0o644); werr != nil {
+			db.save()
+			db.logOp(sessionOf(r).Username, "新增站点", name)
+			failJSON(w, fmt.Sprintf("网站已经建好了，但网页内容没写进去（%v）。去「网站文件」重新放一次 index.html 就行", werr), 1)
+			return
+		}
+		chownWeb(idx)
+	}
 	db.save()
 	db.logOp(sessionOf(r).Username, "新增站点", name)
+	msg := "站点创建成功"
+	if pasteHTML != "" {
+		msg = "网站建好了，网页已经上线"
+	}
 	okJSON(w, map[string]any{
 		"id":         id,
 		"port":       port,
 		"access_url": accessURLFor(r, domain, port),
-	}, "站点创建成功")
+	}, msg)
 }
 
 // provisionSite 落盘建站：建目录、写配置、发布到系统 nginx、记台账。

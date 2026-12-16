@@ -583,6 +583,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/php/extensions", apiAuth(adminOnly(apiPHPExtInstall)))
 	mux.HandleFunc("GET /api/sites", apiAuth(anyRole(apiSitesList)))
 	mux.HandleFunc("POST /api/sites", apiAuth(adminOnly(apiSitesAdd)))
+	// 粘贴网页建站：粘一整页 HTML，建站和上线一步做完
+	mux.HandleFunc("POST /api/sites/paste", apiAuth(adminOnly(apiSitesPaste)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))
 	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
