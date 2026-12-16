@@ -7,8 +7,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/mail"
 	"os"
@@ -383,56 +385,170 @@ func apiFilesDownload(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, fname, fi.ModTime(), f)
 }
 
+// 一次最多传多大：单个文件 256MB，一次请求合计 1GB。
+// 整站的源码包经常几十上百 MB，原来一次只能 300MB，多传几个就传不动了。
+const (
+	uploadPartMax  = 256 << 20
+	uploadTotalMax = 1 << 30
+)
+
+// countReader 只数有多少字节流过去，用来判断单个文件有没有超限。
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// validRelPath 校验"文件夹里的相对路径"，比如 assets/css/a.css。
+// 上传文件夹时浏览器会带上这种带斜杠的路径，必须逐段过白名单——
+// 否则一个 "../../etc/cron.d/x" 就能以 root 身份写到站外去。
+func validRelPath(rel string) bool {
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	rel = strings.TrimPrefix(rel, "./")
+	if rel == "" || len(rel) > 400 {
+		return false
+	}
+	segs := strings.Split(rel, "/")
+	if len(segs) > 12 { // 网站用不到这么深，太深的多半是构造出来的
+		return false
+	}
+	for _, seg := range segs {
+		if !validName(seg) {
+			return false
+		}
+	}
+	return true
+}
+
+// apiFilesUpload 一次能传多个文件，也能把整个文件夹拖进来。
+//
+// 老写法用 r.FormFile，只认第一个 part；而且 multipart 解析超过 32MB 会先
+// 落到 /tmp 再复制一遍——传一个几百兆的整站，等于占双倍磁盘、走两遍 IO。
+// 现在改边读边写：请求体直接流进站点目录里的临时文件，改名顶上，一次到位。
+//
+// 前端按 "rels" 字段顺序给出每个文件的相对路径（文件夹上传时是 a/b/c.css），
+// 没有 rels 就退回用 filename，老调用方不受影响。
 func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 300<<20) // 上传上限 300MB
-	rel := r.FormValue("path")
-	file, header, err := r.FormFile("file")
-	if err != nil || header == nil || header.Filename == "" {
-		failJSON(w, "未选择文件", 1)
-		return
-	}
-	defer file.Close()
-	if header.Size > 256<<20 {
-		failJSON(w, "文件过大（上限 256MB）", 1)
-		return
-	}
-	// 文件名必须过白名单：形如 "../../etc/cron.d/x" 的文件名，配合
-	// filepath.Base 会让写入目标跳回上级目录，以 root 身份写任意位置。
-	name := header.Filename
-	if !validName(name) {
-		failJSON(w, "文件名不合法（不能含 / \\ 或 ..），请改名后再传", 1)
-		return
-	}
-	p, err := safePath(rel)
+	r.Body = http.MaxBytesReader(w, r.Body, uploadTotalMax)
+	mr, err := r.MultipartReader()
 	if err != nil {
-		failJSON(w, "无权访问", 1)
+		failJSON(w, "没收到文件内容（浏览器可能太旧），换个浏览器或把文件拖进来试试", 1)
 		return
 	}
-	dst := filepath.Join(p, name)
-	// 最终目标再确认一次没越界（防软链/边界写法）
+	var (
+		baseRel string
+		rels    []string
+		saved   []string
+		skipped []string
+	)
+	for {
+		part, perr := mr.NextPart()
+		if perr == io.EOF {
+			break
+		}
+		if perr != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(perr, &tooBig) {
+				failJSON(w, "一次传得太多了（合计上限 1GB）。分几批传，或者先打成压缩包再传", 1)
+				return
+			}
+			failJSON(w, "传到一半断了（网络不稳？）。已经传上去的文件都还在，重传没传完的就行", 1)
+			return
+		}
+		switch part.FormName() {
+		case "path":
+			b, _ := io.ReadAll(io.LimitReader(part, 4096))
+			baseRel = strings.TrimSpace(string(b))
+		case "rels":
+			b, _ := io.ReadAll(io.LimitReader(part, 4096))
+			rels = append(rels, string(b))
+		case "file":
+			if name, why := saveOneUpload(part, baseRel, &rels); why != "" {
+				skipped = append(skipped, why)
+			} else if name != "" {
+				saved = append(saved, name)
+			}
+		}
+		_ = part.Close()
+	}
+
+	switch {
+	case len(saved) == 0 && len(skipped) == 0:
+		failJSON(w, "未选择文件", 1)
+	case len(saved) == 0:
+		failJSON(w, "都没传成："+strings.Join(skipped, "；"), 1)
+	case len(skipped) > 0:
+		okJSON(w, map[string]any{"saved": saved, "skipped": skipped},
+			"传好 "+itoa(len(saved))+" 个，另有 "+itoa(len(skipped))+" 个没传成："+strings.Join(skipped, "；"))
+	default:
+		db.logOp(sessionOf(r).Username, "上传", strings.Join(saved, "、"))
+		msg := "传好了"
+		if len(saved) == 1 {
+			msg = "传好了：" + saved[0]
+		} else {
+			msg = "传好了 " + itoa(len(saved)) + " 个文件"
+		}
+		okJSON(w, map[string]any{"saved": saved, "skipped": skipped}, msg)
+	}
+}
+
+// saveOneUpload 落一个文件。返回 (写进去的相对路径, 没传成的原因)。
+// 两者都空表示这个 part 根本不是文件，不用管。
+func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string) (string, string) {
+	name := part.FileName()
+	if name == "" {
+		return "", ""
+	}
+	rel := ""
+	if len(*rels) > 0 {
+		rel, *rels = (*rels)[0], (*rels)[1:]
+	}
+	rel = strings.TrimSpace(rel)
+	if rel == "" {
+		rel = name
+	}
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	rel = strings.TrimPrefix(rel, "./")
+	if !validRelPath(rel) {
+		return "", name + "（名字里带了 .. 或乱七八糟的字符）"
+	}
+	parent, err := safePath(baseRel)
+	if err != nil {
+		return "", name + "（要传到的目录不在网站范围内）"
+	}
+	// 目录被删了还停在旧页面，是最常见的一种"传不上去"，
+	// 底层会报一个含糊的错，页面只能说"磁盘满了"——纯误导，先讲清楚。
+	if fi, serr := os.Stat(parent); serr != nil || !fi.IsDir() {
+		return "", name + "（要传到的目录不在了，刷新页面回到存在的目录再传）"
+	}
+	dst := filepath.Join(parent, filepath.FromSlash(rel))
 	if !withinBase(dst) {
-		failJSON(w, "无权访问", 1)
-		return
+		return "", name + "（目标位置跑到网站外面去了）"
 	}
-	if aiRejectIfPathBusy(w, dst) {
-		return
+	if _, busy := aiBusySiteOfPath(dst); busy {
+		return "", name + "（这个站正在发布新版本，等它跑完再传）"
 	}
-	// 目录不存在时，底层会报一个含糊的错，页面只会说"多半是磁盘满了"——纯误导。
-	// 这种事最常见的原因是浏览器停在一个已经删掉的目录里刷新，先说清楚。
-	if fi, serr := os.Stat(p); serr != nil || !fi.IsDir() {
-		failJSON(w, "这个目录不在了（可能刚被删或改名），刷新页面回到存在的目录再传", 1)
-		return
+	if dir := filepath.Dir(dst); dir != filepath.Clean(parent) {
+		if err := siteMkdirAll(dir, 0o755); err != nil {
+			return "", name + "（子文件夹建不出来，多半是磁盘满了）"
+		}
 	}
-	// 先往同目录的临时文件里写，写完整了再改名字顶上去。
-	// 直接往目标写的话，中途出错（磁盘满最常见）会把原来那个文件毁成半截：
-	// 用户只看到一句"写入失败"，以为没动，其实站已经白了。
-	// siteCopyIn 内部全程走站点根句柄，落点不可能跳出去。
-	if err := siteCopyIn(dst, file, 0o644); err != nil {
-		failJSON(w, "写入失败，原来那个文件没动（多半是磁盘满了）", 1)
-		return
+	// 先写同目录临时文件再改名顶上：中途出错（磁盘满最常见）不会把原来那个
+	// 文件毁成半截。siteCopyIn 全程走站点根句柄，落点不可能跳出去。
+	cr := &countReader{r: io.LimitReader(part, uploadPartMax+1)}
+	if err := siteCopyIn(dst, cr, 0o644); err != nil {
+		return "", name + "（写入失败，原来那个文件没动，多半是磁盘满了）"
 	}
-	db.logOp(sessionOf(r).Username, "上传", header.Filename)
-	okJSON(w, nil, "上传成功")
+	if cr.n > uploadPartMax {
+		_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
+		return "", name + "（单个文件不能超过 256MB）"
+	}
+	return rel, ""
 }
 
 // fileCopy 抽成变量，测试才能模拟"写到一半磁盘满了"。

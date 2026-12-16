@@ -4,15 +4,22 @@
 {{define "tools"}}
   <button class="btn" onclick="openMkdir()">新建目录</button>
   <button class="btn" onclick="openMkfile()">新建文件</button>
-  <button class="btn btn-primary" onclick="openUpload()">上传文件</button>
+  <button class="btn" onclick="pickFiles(false)">上传文件</button>
+  <button class="btn" onclick="pickFiles(true)">上传文件夹</button>
+  <button class="btn btn-primary" onclick="openUpload()">传压缩包</button>
 {{end}}
 
 {{define "content"}}
+<input type="file" id="pick-file" multiple hidden onchange="onPicked(this, false)"/>
+<input type="file" id="pick-dir" webkitdirectory directory multiple hidden onchange="onPicked(this, true)"/>
+
 <div class="hint-box">
-  <b>这里就是网站的文件夹。</b> 左边选目录，右边看文件；想改网页就点「编辑」，「上传文件」把做好的网页传上来。
+  <b>这里就是网站的文件夹。</b> 左边选目录，右边看文件；想改网页就点「编辑」。
+  做好的网站可以直接<b>整包传上来</b>（zip / tar.gz），传完点一下「解压」就行；
+  也可以把文件和整个文件夹<b>直接拖进这个页面</b>，松手就开始传。
   改错了别慌，删掉重传就行。<b>别动不认识的系统文件</b>。
 </div>
-<div class="card">
+<div class="card fz-card" id="files-card">
   <div class="card-body">
     <div class="path-bar" id="path-bar"></div>
     <div class="table-wrap">
@@ -22,20 +29,34 @@
         </thead>
         <tbody id="file-body"></tbody>
       </table>
+      <div class="fz-empty-tip" id="empty-tip">这里空着。把文件拖进来，或者点右上角「上 传 文 件」。</div>
     </div>
   </div>
+  <div class="fz-mask" id="drop-mask"><div class="fz-mask-in">松手就传<b id="drop-hint">到当前目录</b></div></div>
+</div>
+<div class="fz-queue" id="upload-queue" hidden>
+  <div class="fz-queue-head"><span id="uq-title">正在上传</span><b id="uq-count">0/0</b></div>
+  <div class="fz-queue-bar"><i id="uq-bar"></i></div>
+  <div class="fz-queue-name" id="uq-name"></div>
 </div>
 {{end}}
 
 {{define "scripts"}}
 <script>
 let curPath = "";
+const ARCHIVE_EXT = [".zip", ".tar.gz", ".tgz"];
+
+function isArchive(name) {
+  const n = (name || "").toLowerCase();
+  return ARCHIVE_EXT.some((e) => n.endsWith(e));
+}
 
 function icons(name, isDir) {
   if (isDir) return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#eab308" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
   const ext = (name.split(".").pop() || "").toLowerCase();
   const img = ["png", "jpg", "jpeg", "gif", "svg", "webp", "ico"];
   if (img.includes(ext)) return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>`;
+  if (isArchive(name)) return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v4M10 8h4M12 12v2M10 14h4"/></svg>`;
   return `<svg class="f-icon" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/></svg>`;
 }
 
@@ -71,6 +92,7 @@ function bindFileEvents() {
     else if (el.dataset.act === "edit") editFile(rel);
     else if (el.dataset.act === "del") delFile(rel, name);
     else if (el.dataset.act === "ren") renFile(rel, name);
+    else if (el.dataset.act === "unzip") openUnzip(rel, name);
   });
 }
 
@@ -87,9 +109,14 @@ async function goPath(p) {
     d.entries.forEach((f) => {
       const rel = Sanyi.escAttr(f.rel);
       const name = Sanyi.escAttr(f.name);
-      const ops = f.is_dir
-        ? `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`
-        : `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+      let ops;
+      if (f.is_dir) {
+        ops = `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+      } else if (isArchive(f.name)) {
+        ops = `<button class="btn btn-sm btn-primary" data-act="unzip" data-rel="${rel}" data-name="${name}">解压</button> <button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+      } else {
+        ops = `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
+      }
       tbody.innerHTML += `<tr>
         <td><a href="javascript:void(0)" data-act="${f.is_dir ? "open" : "edit"}" data-rel="${rel}">${icons(f.name, f.is_dir)}${Sanyi.esc(f.name)}</a></td>
         <td>${f.is_dir ? '-' : f.size_str}</td>
@@ -97,7 +124,7 @@ async function goPath(p) {
         <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
       </tr>`;
     });
-    if (!d.entries.length) tbody.innerHTML += `<tr><td colspan="4"><div class="empty"><p>此目录为空</p></div></td></tr>`;
+    document.getElementById("empty-tip").style.display = d.entries.length ? "none" : "block";
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
@@ -123,23 +150,268 @@ function openMkfile() {
   });
 }
 
+// ---------------------------------------------------------------- 上传
+
+/* 「传压缩包」和「上传文件」走同一条路：选完文件统统进队列 */
 function openUpload() {
-  Sanyi.formDialog({
-    title: "上传文件",
-    fields: [
-      { name: "file", label: "选择文件", type: "file" },
-    ],
-    onSubmit: async (data) => {
-      const input = document.querySelector('#f-dialog input[type="file"]');
-      if (!input || !input.files.length) return Sanyi.toast("请选择文件", "error");
-      const fd = new FormData();
-      fd.append("file", input.files[0]);
-      fd.append("path", curPath);
-      await Sanyi.api("/api/files/upload", "POST", fd);
-      Sanyi.toast("上传成功"); goPath(curPath);
-    },
+  const input = document.getElementById("pick-file");
+  input.value = "";
+  input.click();
+}
+
+function pickFiles(isDir) {
+  const input = document.getElementById(isDir ? "pick-dir" : "pick-file");
+  input.value = "";
+  input.click();
+}
+
+function onPicked(input, isDir) {
+  const files = Array.from(input.files || []);
+  if (!files.length) return;
+  // 文件夹上传时浏览器会给 webkitRelativePath（含选了的那层文件夹名），
+  // 单文件上传就只取文件名——跟以前一样。
+  const items = files.map((f) => ({
+    file: f,
+    rel: isDir && f.webkitRelativePath ? f.webkitRelativePath : f.name,
+  }));
+  input.value = "";
+  startQueue(items);
+}
+
+/* 拖拽：整张卡片都是投放区。鼠标一动就判断，别等松手才亮 */
+function bindDrag() {
+  const card = document.getElementById("files-card");
+  const mask = document.getElementById("drop-mask");
+  let depth = 0;
+  const show = (on) => {
+    mask.classList.toggle("on", on);
+    document.getElementById("drop-hint").textContent = curPath ? `到「${curPath}/」` : "到根目录";
+  };
+  ["dragenter", "dragover"].forEach((t) => card.addEventListener(t, (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (t === "dragenter") depth++;
+    show(true);
+  }));
+  card.addEventListener("dragleave", (ev) => {
+    ev.preventDefault();
+    depth = Math.max(0, depth - 1);
+    if (!depth) show(false);
+  });
+  card.addEventListener("drop", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    depth = 0; show(false);
+    const dt = ev.dataTransfer;
+    if (!dt) return;
+    const items = [];
+    // 新版浏览器：能拿到文件夹，递归进去
+    const entries = Array.from(dt.items || [])
+      .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null))
+      .filter(Boolean);
+    if (entries.length) {
+      for (const en of entries) await walkEntry(en, "", items);
+    } else {
+      // 老浏览器：只能拿到文件，文件夹会丢
+      Array.from(dt.files || []).forEach((f) => items.push({ file: f, rel: f.name }));
+    }
+    if (!items.length) return Sanyi.toast("没识别到文件，换个浏览器试试，或者点「上 传 文 件」", "error");
+    startQueue(items);
   });
 }
+
+/* 递归读一个拖进来的条目。浏览器一次最多给 100 个子项，要反复读到空为止。 */
+function walkEntry(entry, prefix, out) {
+  return new Promise((resolve) => {
+    if (!entry) return resolve();
+    if (entry.isFile) {
+      entry.file((f) => { out.push({ file: f, rel: prefix + entry.name }); resolve(); }, () => resolve());
+      return;
+    }
+    if (!entry.isDirectory) return resolve();
+    const reader = entry.createReader();
+    const kids = [];
+    const readMore = () => {
+      reader.readEntries(async (batch) => {
+        if (!batch.length) {
+          for (const k of kids) await walkEntry(k, prefix + entry.name + "/", out);
+          resolve();
+          return;
+        }
+        kids.push(...batch);
+        readMore();
+      }, () => resolve());
+    };
+    readMore();
+  });
+}
+
+/* 一批一次请求，别一个一个发：几十个小文件逐个发，请求开销比内容还大 */
+const BATCH_MAX_FILES = 40;
+const BATCH_MAX_BYTES = 120 * 1024 * 1024;
+
+function startQueue(items) {
+  if (!items.length) return;
+  const q = items.slice();
+  let done = 0;
+  const total = q.length;
+  const box = document.getElementById("upload-queue");
+  const bar = document.getElementById("uq-bar");
+  const cnt = document.getElementById("uq-count");
+  const nm = document.getElementById("uq-name");
+  const ttl = document.getElementById("uq-title");
+  box.hidden = false;
+  ttl.textContent = "正在上传";
+  cnt.textContent = `0/${total}`;
+  bar.style.width = "0%";
+  nm.textContent = "";
+  let failed = [];
+
+  (async () => {
+    while (q.length) {
+      const batch = [];
+      let bytes = 0;
+      while (q.length && batch.length < BATCH_MAX_FILES && (bytes === 0 || bytes + q[0].file.size < BATCH_MAX_BYTES)) {
+        const it = q.shift();
+        bytes += it.file.size;
+        batch.push(it);
+      }
+      const names = batch.map((b) => b.rel);
+      nm.textContent = batch.length === 1 ? names[0] : `${names[0]} 等 ${batch.length} 个`;
+      try {
+        await postBatch(batch, (frac) => {
+          bar.style.width = Math.round(((done + frac * batch.length) / total) * 100) + "%";
+        });
+      } catch (e) {
+        failed.push(e.message || "上传失败");
+      }
+      done += batch.length;
+      cnt.textContent = `${done}/${total}`;
+      bar.style.width = Math.round((done / total) * 100) + "%";
+    }
+    ttl.textContent = failed.length ? "传完了，部分没成功" : "传好了";
+    nm.textContent = failed.length ? failed[0] : "";
+    setTimeout(() => { box.hidden = true; }, failed.length ? 6000 : 1500);
+
+    // 传的是压缩包就问一句要不要解压，省得他自己找
+    const archives = items.filter((it) => isArchive(it.file.name));
+    goPath(curPath);
+    if (archives.length === 1 && failed.length === 0) {
+      const a = archives[0];
+      const rel = curPath ? `${curPath}/${a.file.name}` : a.file.name;
+      setTimeout(() => openUnzip(rel, a.file.name), 400);
+    } else if (archives.length > 1) {
+      Sanyi.toast("压缩包传好了，在列表里点「解压」就能展开");
+    }
+  })();
+}
+
+/* 真的发出去。用 XHR 不是为了炫技——fetch 拿不到上传进度，
+   传一个几十兆的包，页面一直不动，人会以为卡死了去点第二遍。 */
+function postBatch(batch, onProgress, confirmed) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("path", curPath);
+    batch.forEach((it) => {
+      fd.append("rels", it.rel);
+      fd.append("file", it.file, it.file.name);
+    });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/files/upload");
+    if (confirmed) xhr.setRequestHeader("X-Sanyi-Confirm", "1");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new Error("连不上服务器，检查网络后重试"));
+    xhr.onload = async () => {
+      let data;
+      try { data = JSON.parse(xhr.responseText); } catch (e) { return reject(new Error("服务器返回的内容看不懂")); }
+      if (data.code === 2 && !confirmed) {
+        const ok = await Sanyi.confirmDialog({
+          title: "这一步会动系统", message: Sanyi.esc(data.msg || "确定继续？"),
+          danger: false, okText: "确认，动手", cancelText: "算了",
+        });
+        if (!ok) return reject(new Error("已取消"));
+        try { resolve(await postBatch(batch, onProgress, true)); } catch (e) { reject(e); }
+        return;
+      }
+      if (data.code !== 0) return reject(new Error(Sanyi.friendly(data.msg || "上传失败")));
+      const skipped = (data.data && data.data.skipped) || [];
+      if (skipped.length) Sanyi.toast(skipped.join("；"), "error");
+      resolve();
+    };
+    xhr.send(fd);
+  });
+}
+
+// ---------------------------------------------------------------- 解压
+
+function fmtTop(tops) {
+  if (!tops || !tops.length) return "";
+  const show = tops.slice(0, 8).map((t) => `<code>${Sanyi.esc(t)}</code>`).join("、");
+  return tops.length > 8 ? show + ` 等 ${tops.length} 项` : show;
+}
+
+function openUnzip(rel, name) {
+  const stem = name.replace(/\.(tar\.gz|tgz|zip)$/i, "");
+  const modal = Sanyi._createModal(`
+    <div class="modal" style="width:560px">
+      <div class="modal-head"><h3>解压 · ${Sanyi.esc(name)}</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body">
+        <div class="field"><label>解到哪里</label>
+          <label class="fz-radio"><input type="radio" name="fz-dest" value="here" checked/> <span>就解在当前目录${curPath ? `（${Sanyi.esc(curPath)}/）` : "（网站根目录）"}</span></label>
+          <label class="fz-radio"><input type="radio" name="fz-dest" value="folder"/> <span>新建一个 <code>${Sanyi.esc(stem)}/</code> 文件夹，解到里面</span></label>
+          <div class="fz-note">整站源码一般选第一个；只想先看看包里是什么，选第二个。</div>
+        </div>
+        <div class="fz-note" id="fz-unzip-msg">同名文件会被覆盖。真覆盖之前会再问你一次。</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>先不</button>
+        <button class="btn btn-primary" id="fz-unzip-go">开始解压</button>
+      </div>
+    </div>`);
+
+  const btn = modal.querySelector("#fz-unzip-go");
+  const msg = modal.querySelector("#fz-unzip-msg");
+  modal.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => modal.remove(); });
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  btn.onclick = async () => {
+    const mode = modal.querySelector('input[name="fz-dest"]:checked').value;
+    btn.disabled = true;
+    btn.textContent = "正在解…";
+    msg.textContent = "正在解压，包大的话要等一会儿，别关页面。";
+    try {
+      let d = await Sanyi.api("/api/files/unzip", "POST", { path: rel, mode, to: curPath, overwrite: false });
+      if (d && d.need_confirm) {
+        const list = fmtTop(d.sample);
+        const ok = await Sanyi.confirmDialog({
+          title: "这些会被覆盖",
+          message: `这个目录里已经有 ${d.count} 个同名文件/文件夹：<br><br>${list}<br><br>
+            继续的话，里面的同名文件会被压缩包里的版本<b>盖掉</b>（原来的不备份）。确定解压吗？`,
+          danger: true, okText: "覆盖并解压", cancelText: "算了",
+        });
+        if (!ok) {
+          btn.disabled = false; btn.textContent = "开始解压";
+          msg.textContent = "已取消，什么都没动。";
+          return;
+        }
+        btn.textContent = "正在解…";
+        msg.textContent = "正在解压，包大的话要等一会儿，别关页面。";
+        d = await Sanyi.api("/api/files/unzip", "POST", { path: rel, mode, to: curPath, overwrite: true });
+      }
+      Sanyi.toast(d.moved > 0 ? `解好了，共放进去 ${d.moved} 项` : "解好了");
+      modal.remove();
+      goPath(curPath);
+      if (d.hint) {
+        setTimeout(() => Sanyi.confirmDialog({ title: "解开了，但有个事要说", message: Sanyi.esc(d.hint), danger: false, okText: "知道了", hideCancel: true }), 300);
+      }
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      msg.textContent = e.message;
+      btn.disabled = false; btn.textContent = "重试";
+    }
+  };
+}
+
+// ---------------------------------------------------------------- 其它
 
 async function editFile(rel) {
   try {
@@ -178,6 +450,7 @@ async function delFile(rel, name) {
 }
 
 bindFileEvents();
+bindDrag();
 goPath("");
 </script>
 {{end}}
