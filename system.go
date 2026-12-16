@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -310,11 +311,26 @@ func osRelease() string {
 
 func kernelVersion() string { return runCmd("uname -r") }
 
+// publicIP 本机公网 IP。判断"域名有没有指到这台机器"全靠它，所以不能只试一个源：
+// 国内机器连上面这些国外站点经常三秒超时，一个不通就整条判断失灵。
+// 先国内源，再通用源，能拿到一个正规 IP 就收工。
 func publicIP() string {
-	if v := runCmd("curl -s --max-time 3 ifconfig.me"); v != "" {
-		return v
+	for _, u := range []string{
+		"http://ip.3322.net",
+		"https://api.ipify.org",
+		"http://ifconfig.me/ip",
+		"http://icanhazip.com",
+	} {
+		if v := strings.TrimSpace(runCmd("curl -s --max-time 3 -L " + u)); v != "" {
+			if i := strings.IndexAny(v, " \r\n"); i > 0 {
+				v = v[:i]
+			}
+			if ip := net.ParseIP(v); ip != nil {
+				return v
+			}
+		}
 	}
-	return runCmd("curl -s --max-time 3 icanhazip.com")
+	return ""
 }
 
 // ---------- 进程 ----------

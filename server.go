@@ -691,6 +691,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(adminOnly(apiSSLDelete)))
 	mux.HandleFunc("POST /api/ssl/apply", apiAuth(adminOnly(apiSSLApply)))
 	mux.HandleFunc("GET /api/ssl/status", apiAuth(anyRole(apiSSLStatus)))
+	// 申请证书时的域名候选池：把 nginx 里写着、DNS 又真指向本机的域名捞出来，
+	// 省得用户对着一串空下拉框自己敲。只读，管理员才看得到站点归属。
+	mux.HandleFunc("GET /api/ssl/domains", apiAuth(adminOnly(apiSSLDomains)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 
 	// API - Docker

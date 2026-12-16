@@ -128,53 +128,103 @@ function pollSSL() {
   }, 2000);
 }
 
-// 申请证书：域名不用手敲。先把名下网站列出来，选一个它自己带出域名——
-// 小白最容易错的就是多敲个 www. 或少敲一个字母，然后等十分钟看它失败。
-let _applySites = null;
-async function loadApplySites() {
-  if (_applySites) return _applySites;
-  try { _applySites = (await Sanyi.api("/api/sites")) || []; } catch (e) { _applySites = []; }
-  return _applySites;
+// 申请证书：域名尽量不让用户手敲。
+//
+// 以前只从台账里读"站绑了什么域名"，结果很多人是从宝塔搬过来的站、
+// 或者自己传了个网站包——台账里 domain 是空的，可 nginx 里明明写着域名、
+// DNS 也早指到这台机器了。下拉框一片空，只能自己敲，敲错一个字母白等十分钟。
+//
+// 现在打开弹窗先问后端 /api/ssl/domains：它把 nginx 里的 server_name 全捞出来、
+// 挨个查 DNS，指向本机的排最前面打勾。用户要做的只是"选一个"。
+let _domPool = null;
+async function loadDomainPool(force) {
+  if (_domPool && !force) return _domPool;
+  try { _domPool = await Sanyi.api("/api/ssl/domains"); } catch (e) { _domPool = { local_ip: "", items: [] }; }
+  return _domPool;
+}
+
+function dnsBadge(it) {
+  if (it.points_me) return "已指向本机 ✓";
+  const ips = (it.ips || []).join("、");
+  if (!ips) return "还没解析";
+  return "解析到 " + ips + "（不是本机）";
 }
 
 async function openApply(preferID) {
-  const sites = (await loadApplySites()).filter((s) => (s.domain || "").trim());
-  const opts = sites.map((s) => {
-    const locked = s.cert_state === "ok" || s.cert_state === "soon";
-    return { value: String(s.id), label: s.name + "（" + (s.domain_cn || s.domain) + "）" + (locked ? " · 已有证书" : "") };
+  const pool = await loadDomainPool(true);
+  const myIP = pool.local_ip || "";
+  const items = (pool.items || []).slice();
+  const bySite = {};
+  items.forEach((it) => { if (it.site_id) bySite[it.site_id] = it; });
+
+  const opts = items.map((it) => {
+    const shown = it.domain_cn || it.domain;
+    // 绑了站点的写成「网站名（域名）」，只从 nginx 配置里捞出来的就直接显示域名，
+    // 别把 nginx：gw.conf 这种内部文件名摆到用户面前。
+    let label = it.site_id && it.from ? (it.from + "（" + shown + "）") : shown;
+    label += " · " + dnsBadge(it);
+    return { value: it.site_id ? ("site:" + it.site_id) : ("d:" + it.domain), label: label };
   });
-  opts.push({ value: "0", label: "不是这些，我自己填域名" });
-  // 默认选中：从网站列表点「去申请」过来的就选那一个；否则挑第一个还没加锁的
-  let def = "0";
-  if (preferID && opts.some((o) => o.value === String(preferID))) {
-    def = String(preferID);
+  opts.push({ value: "manual", label: "都不对，我自己填域名" });
+
+  // 默认选谁：从网站列表点「去申请」过来的就选那一个；
+  // 否则选第一个"指向本机、还没锁"的；再不行选第一个指向本机的。
+  let def = "manual";
+  if (preferID && items.some((it) => String(it.site_id) === String(preferID))) {
+    def = "site:" + preferID;
   } else {
-    const need = sites.find((s) => s.cert_state !== "ok" && s.cert_state !== "soon");
-    if (need) def = String(need.id);
-    else if (sites.length) def = String(sites[0].id);
+    const usable = items.filter((it) => it.points_me);
+    if (usable.length) def = usable[0].site_id ? ("site:" + usable[0].site_id) : ("d:" + usable[0].domain);
   }
+
+  const tip = myIP
+    ? "这台服务器的公网 IP 是 " + myIP + "。域名后台的 A 记录指到这个 IP，才签得下来。"
+    : "这台服务器的公网 IP 没读出来（可能连不上外网），先确认域名 A 记录指向本机。";
+  const noHit = !items.some((it) => it.points_me);
+
   const lastEmail = localStorage.getItem("sanyi.ssl.email") || "";
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
     submitText: "开始申请",
     fields: [
-      { name: "site_id", label: "给哪个网站申请", type: "select", value: def, options: opts,
-        hint: "选好网站，域名它自己带出来，不用再敲一遍" },
+      { name: "pick", label: "给哪个网站申请", type: "select", value: def, options: opts,
+        hint: noHit ? (tip + " 现在下面这些域名没有一个指向本机，先把它指过来再申请。") : tip },
       { name: "domain", label: "域名（只有上面选了「自己填」才用这里）",
         placeholder: "example.com 或 王强.中国",
-        hint: "上面选好网站的话，这一栏留空就行" },
+        hint: "上面选好就不用管这一栏" },
       { name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
         options: [
           { value: "1", label: "要：一张证书管两个名字（推荐）" },
           { value: "0", label: "不要：只申请这一个域名" },
         ],
-        hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字，不用申请两次" },
+        hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字" },
       { name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail },
     ],
     onSubmit: async (data) => {
-      const sid = parseInt(data.site_id || "0", 10) || 0;
-      const domain = (data.domain || "").trim();
-      if (!sid && !domain) return Sanyi.toast("选一个网站，或者把域名填上", "error");
+      const pick = data.pick || "manual";
+      let sid = 0;
+      let domain = (data.domain || "").trim();
+      if (pick.indexOf("site:") === 0) sid = parseInt(pick.slice(5), 10) || 0;
+      else if (pick.indexOf("d:") === 0) domain = pick.slice(2);
+      if (!sid && !domain) return Sanyi.toast("先选一个域名，或者把域名填上", "error");
+
+      // 手填的域名先当场查一遍：不指向本机就明说，别让人干等十分钟才看见失败。
+      if (domain) {
+        try {
+          const chk = await Sanyi.api("/api/ssl/domains?domain=" + encodeURIComponent(domain));
+          if (!chk.points_me) {
+            const where = (chk.ips || []).length ? ("现在指向 " + chk.ips.join("、")) : "现在还没解析出来";
+            const go = await Sanyi.confirmDialog({
+              title: "这个域名没指到本机",
+              message: Sanyi.esc(domain) + " " + where + "，本机是 " + (chk.local_ip || "（没读到）") +
+                "。<br><br>这样申请多半签不下来。要先去域名后台把 A 记录改到本机，等生效（几分钟到几小时）再申请。<br><br>还是要硬着头皮试一次吗？",
+              okText: "试一次", cancelText: "先不申请",
+            });
+            if (!go) return false;
+          }
+        } catch (e) { /* 查不了就按原来的路走，别卡住用户 */ }
+      }
+
       try {
         await Sanyi.api("/api/ssl/apply", "POST", {
           site_id: sid, domain: domain, with_www: data.with_www, email: data.email || "",
