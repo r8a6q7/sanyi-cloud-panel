@@ -89,11 +89,28 @@
       "</div></div></div>";
 
     if (d.fpm && d.fpm.length) {
+      var cap = d.capacity || null;
+      var capLine = "";
+      if (cap && cap.available_mb > 0) {
+        capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
+          "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
+          (cap.estimated
+            ? "现在没有 PHP 进程在跑，按配置估每个吃 <b>约 " + cap.per_worker_mb + "M</b>"
+            : (cap.idle_mb && cap.idle_mb < cap.per_worker_mb
+                ? "每个 PHP 进程空着占 " + cap.idle_mb + "M，真跑起网站按 <b>约 " + cap.per_worker_mb + "M</b> 算"
+                : "实测每个 PHP 进程吃 <b>约 " + cap.per_worker_mb + "M</b>") +
+              (cap.workers ? "（现在开着 " + cap.workers + " 个）" : "")) + "。<br>" +
+          "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
+          "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。" +
+          "填太大页面会拦下来，不让这台机器被自己压死。" +
+          "</div>";
+      }
       html += '<div class="card" style="margin-bottom:16px">' +
         '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
         '<div class="card-body">' +
         '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
         "网站一忙就白屏或报 502，就是这一块给的数太小。1 核 1G 的小机器，最多开 5 到 10 个就够，开多了会把内存吃光。</p>" +
+        capLine +
         gridHtml(d.fpm, "fpm") +
         '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
         '<button class="btn btn-primary" id="save-fpm">保存进程数</button>' +
@@ -199,7 +216,17 @@
       var res = await Sanyi.api("/api/php/settings", "POST", body);
       state = await Sanyi.api("/api/php/settings?version=" + encodeURIComponent(state.version));
       render();
-      Sanyi.toast((res && res.message) || "改好了", res && res.reloaded === false ? "error" : "success");
+      var warns = (res && res.warnings) || [];
+      if (warns.length) {
+        // 这种"改了但得注意"的话，toast 一闪就没了，看不清。用弹窗说完。
+        await Sanyi.confirmDialog({
+          title: "改好了，但有句话得提醒你",
+          danger: false, okText: "知道了", cancelText: "",
+          message: esc(warns[0]),
+        });
+      } else {
+        Sanyi.toast((res && res.message) || "改好了", res && res.reloaded === false ? "error" : "success");
+      }
     } catch (e) {
       btn.disabled = false;
       btn.textContent = old;

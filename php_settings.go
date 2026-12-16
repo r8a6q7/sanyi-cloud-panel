@@ -313,6 +313,11 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 顺手把"这台机器养得起几个进程"算出来给页面：用户填 200 之前就该看见账
+	if iniRaw, ierr := readTextFile(iniPath); ierr == nil {
+		resp["capacity"] = measureCapacity(parseIniSize(iniValue(iniRaw, "memory_limit")))
+	}
+
 	resp["extensions"] = phpExtensions(ver)
 	resp["versions"] = listPHPVersions()
 	okJSON(w, resp, "ok")
@@ -374,6 +379,7 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 
 	// 2) 写 php.ini（先备份）
 	changed := []string{}
+	var bakPaths []string // 改了哪些文件、备份在哪，后面 PHP 起不来时靠它回滚
 	if len(iniChanges) > 0 {
 		raw, err := readTextFile(iniPath)
 		if err != nil {
@@ -388,6 +394,7 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 		if next != raw {
 			// 备份只留一份，别每次保存都堆一个文件出来
 			_, _, _ = runRoot("cp", []string{"-f", iniPath, iniPath + ".sanyi-bak"}, 10*time.Second)
+			bakPaths = append(bakPaths, iniPath)
 			if err := writeTextFile(iniPath, next); err != nil {
 				failJSON(w, err.Error(), 1)
 				return
@@ -395,7 +402,8 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 3) 写进程池
+	// 3) 写进程池。写之前先算账：这么设，这台机器养得起吗
+	var warnings []string
 	if len(fpmChanges) > 0 {
 		poolPath := phpFpmPoolFor(ver)
 		if poolPath == "" {
@@ -407,6 +415,48 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, err.Error(), 1)
 			return
 		}
+		// 拿"改完以后的样子"去算，不是拿现在的样子算
+		nums := fpmNumbers(raw)
+		for _, c := range fpmChanges {
+			switch c.key {
+			case "pm":
+				nums.PM = strings.ToLower(c.value)
+			case "pm.max_children":
+				nums.Children = atoiDefault(c.value, nums.Children)
+			case "pm.start_servers":
+				nums.Start = atoiDefault(c.value, nums.Start)
+			case "pm.min_spare_servers":
+				nums.Spare = atoiDefault(c.value, nums.Spare)
+			case "pm.max_spare_servers":
+				nums.MaxSpare = atoiDefault(c.value, nums.MaxSpare)
+			}
+		}
+		// 先看这几个数之间讲不讲得通，再算内存
+		if why := checkFpmRelations(nums); why != "" {
+			failJSON(w, why+" 这次没保存。", 1)
+			return
+		}
+		memLimit := int64(0)
+		if ir, e := readTextFile(iniPath); e == nil {
+			memLimit = parseIniSize(iniValue(ir, "memory_limit"))
+		}
+		for _, c := range iniChanges { // 这次顺手改了内存上限，就按新值算
+			if c.key == "memory_limit" {
+				memLimit = parseIniSize(c.value)
+			}
+		}
+		before := fpmNumbers(raw)
+		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, measureCapacity(memLimit)); v.Level == "block" {
+			failJSON(w, v.Message+" 这次没保存，配置文件一个字节都没动。", 1)
+			return
+		} else if v.Level == "warn" {
+			// "上限比机器能撑的大"这种毛病，出厂默认值就常常如此。
+			// 用户没往上调还唠叨一遍，只会让人觉得这面板爱管事。
+			if !(v.Kind == "peak" && nums.Children <= before.Children) {
+				warnings = append(warnings, v.Message)
+			}
+		}
+
 		next := raw
 		for _, c := range fpmChanges {
 			next = setIniValue(next, c.key, c.value)
@@ -414,6 +464,7 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 		if next != raw {
 			_, _, _ = runRoot("cp", []string{"-f", poolPath, poolPath + ".sanyi-bak"}, 10*time.Second)
+			bakPaths = append(bakPaths, poolPath)
 			if err := writeTextFile(poolPath, next); err != nil {
 				failJSON(w, err.Error(), 1)
 				return
@@ -429,11 +480,26 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, code, err := runRoot("systemctl", []string{"reload", svc}, 20*time.Second); err != nil || code != 0 {
-		okJSON(w, map[string]any{"changed": changed, "reloaded": false,
-			"message": "改好了，但 " + svc + " 没重载成功（是不是没在运行？）。重启它之后才会生效"}, "")
+		rollbackFiles(bakPaths)
+		okJSON(w, map[string]any{"changed": changed, "reloaded": false, "warnings": warnings,
+			"message": "改好了，但 " + svc + " 没重载成功（是不是没在运行？）。配置文件已经退回原样，先把这个服务起起来再来改"}, "")
+		return
+	}
+	// 5) reload 不报错，不等于进程真起来了。撑不住内存的配置常常表现为
+	//    reload 成功、进程一个个接着死。所以直接看它还活着吗，不活就退回去。
+	time.Sleep(1200 * time.Millisecond)
+	if !fpmAlive(svc) {
+		rollbackFiles(bakPaths)
+		_, _, _ = runRoot("systemctl", []string{"restart", svc}, 30*time.Second)
+		failJSON(w, "改完 "+svc+" 起不来了（多半是进程数太大，内存撑不住）。配置已经自动退回原来的，网站照常跑着。"+
+			"要调的话按页面上的建议值来，别一次拉太大。", 1)
 		return
 	}
 	db.logOp(sessionOf(r).Username, "改PHP设置", "PHP "+ver+"："+strings.Join(changed, "，"))
-	okJSON(w, map[string]any{"changed": changed, "reloaded": true,
-		"message": "改好了，已经生效"}, "")
+	msg := "改好了，已经生效"
+	if len(warnings) > 0 {
+		msg = "改好了，已经生效。但有一句得提醒你：" + warnings[0]
+	}
+	okJSON(w, map[string]any{"changed": changed, "reloaded": true, "warnings": warnings,
+		"message": msg}, "")
 }
