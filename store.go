@@ -50,6 +50,10 @@ type Site struct {
 	WPPass  string `json:"wp_password,omitempty"`
 	// AccessURL 是给前端直接点开的访问地址，按请求现场算，不进台账。
 	AccessURL string `json:"access_url,omitempty"`
+	// DomainCN 是 domain 的中文写法，专给页面看。台账里存的是 ASCII（xn--），
+	// 因为 nginx、证书、比较都只认 ASCII；这里在返回前转一次，别让用户对着
+	// 一串 xn--41t256b 发愣。不落盘，save 之前会清掉。
+	DomainCN string `json:"domain_cn,omitempty"`
 }
 
 type Database struct {
@@ -110,6 +114,8 @@ type SSLCert struct {
 	KeyPath   string `json:"key_path"`
 	Remark    string `json:"remark"`
 	CreatedAt string `json:"created_at"`
+	// DomainCN 同站点那边：台账存 ASCII，页面上显示中文。不落盘。
+	DomainCN string `json:"domain_cn,omitempty"`
 }
 
 type LoginLog struct {
@@ -231,6 +237,15 @@ func loadStore() *Store {
 // 落盘失败一律记进 lastSaveErr：只打日志的话，用户看到的是"操作成功"，
 // 重启之后改动凭空消失，最难查。
 func (s *Store) save() {
+	// DomainCN 是给页面看的临时字段，存进台账就变成一份会过期的副本：
+	// 域名改了、它没跟着改，下次启动读回来还是老的。
+	for i := range s.Sites {
+		s.Sites[i].DomainCN = ""
+		s.Sites[i].AccessURL = ""
+	}
+	for i := range s.Certs {
+		s.Certs[i].DomainCN = ""
+	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		noteSaveFail("数据整理失败，这次改动没存进去：" + err.Error())

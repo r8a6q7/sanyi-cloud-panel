@@ -170,6 +170,11 @@ func sslDirFor(domain string) string {
 // 全局锁外面，不然申请证书期间整个面板都转圈。记账由调用方持锁做。
 func issueCertificateFiles(domain, email string) (*SSLCert, error) {
 	domain = strings.TrimSpace(domain)
+	// 中文域名先转 ASCII：acme.sh 和证书里都只认 xn-- 形态。
+	// 转不了就原样往下走，让 validDomain 去报错，别在这儿改错误措辞。
+	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+		domain = ascii
+	}
 	if !validDomain(domain) {
 		return nil, fmt.Errorf("域名不合法：%s", domain)
 	}
@@ -272,6 +277,9 @@ func upsertRenewedCert(domain string) error {
 // renewCertificateFiles 只跑 acme 续期和装文件，不记账——慢的一半放在锁外。
 func renewCertificateFiles(domain string, force bool) error {
 	domain = strings.TrimSpace(domain)
+	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+		domain = ascii
+	}
 	if !validDomain(domain) {
 		return fmt.Errorf("域名不合法：%s", domain)
 	}

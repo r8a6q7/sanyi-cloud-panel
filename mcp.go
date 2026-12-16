@@ -364,6 +364,10 @@ var mcpTools = []mcpTool{
 			if domain == "" {
 				return nil, errors.New("要填 domain（域名）")
 			}
+			// 中文域名先转 ASCII，跟面板里走同一套口径
+			if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+				domain = ascii
+			}
 			if !validDomain(domain) {
 				return nil, fmt.Errorf("域名不合法：%s", domain)
 			}

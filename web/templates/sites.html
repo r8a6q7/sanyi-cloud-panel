@@ -30,7 +30,7 @@
         {{range .Sites}}
         <tr>
           <td><b>{{.Name}}</b></td>
-          <td>{{if .Domain}}<span class="mono">{{.Domain}}</span>{{else}}<span style="color:var(--text-2)">没绑域名，用 IP 打开</span>{{end}}</td>
+          <td>{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}<span style="color:var(--text-2)">没绑域名，用 IP 打开</span>{{end}}</td>
           <td class="mono" style="color:var(--text-2)">{{.RootPath}}</td>
           <td class="mono">{{.Port}}</td>
           <td class="mono" style="color:var(--text-2)">{{if .PHPEnabled}}{{if .PHPVersion}}{{.PHPVersion}}{{else}}<span style="color:#c0392b">未设</span>{{end}}{{else}}—{{end}}</td>
@@ -120,7 +120,7 @@ async function editSite(id) {
     title: "修改网站 · " + Sanyi.esc(s.name),
     submitText: "保存修改",
     fields: [
-      { name: "domain", label: "访问用的域名", value: s.domain, hint: "只填一个域名，多个域名请分多个网站" },
+      { name: "domain", label: "访问用的域名", value: s.domain_cn || s.domain, hint: "只填一个域名，多个域名请分多个网站。中文域名（比如 王强.中国）也能填，面板自己会处理" },
       { name: "remark", label: "备注（给自己看的）", value: s.remark || "" },
       { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80。原来没域名、被自动分到别的端口的，绑上域名后会自动回到 80，不用管" },
       { name: "root_path", label: "网站文件在哪个目录", value: s.root_path, advanced: true, readonly: true,
@@ -166,7 +166,7 @@ async function openAddSite() {
     submitText: "建好，下一步",
     fields: [
       { name: "name", label: "网站名字（英文或数字，别用中文）", placeholder: "比如 myweb", hint: "必填。只是个代号，面板会用它建好文件夹" },
-      { name: "domain", label: "访问用的域名（没有就空着，直接用 IP 打开）", placeholder: "没有域名不用填", hint: "有域名才填：已经在域名商那里指向这台服务器的那个。没有域名？空着就行，建好后面板直接给你能点开的网址" },
+      { name: "domain", label: "访问用的域名（没有就空着，直接用 IP 打开）", placeholder: "没有域名不用填", hint: "有域名才填：已经在域名商那里指向这台服务器的那个。中文域名（比如 王强.中国）也能填，面板会自己转成浏览器认的样子。没有域名？空着就行，建好后面板直接给你能点开的网址" },
       { name: "port", label: "访问端口", type: "number", value: "80", advanced: true, hint: "默认 80。80 已经被别的没域名网站占了，会自动换一个，不用你操心" },
       { name: "root_path", label: "网站文件放哪", advanced: true, placeholder: "默认自动生成", hint: "不懂别填，留空就行" },
       { name: "php_enabled", label: "要不要 PHP", type: "select", value: "0", advanced: true, options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（装 WordPress 这类程序才需要）" }] },

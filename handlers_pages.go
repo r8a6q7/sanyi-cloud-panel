@@ -198,6 +198,8 @@ func handleSites(w http.ResponseWriter, r *http.Request) {
 	// 每个站都算一个能直接点开的地址：没域名的用 IP + 端口，小白不用自己拼
 	for i := range pd.Sites {
 		pd.Sites[i].AccessURL = accessURLFor(r, pd.Sites[i].Domain, pd.Sites[i].Port)
+		// 中文域名在台账里存的是 xn--，页面上要给回中文
+		pd.Sites[i].DomainCN = domainDisplay(pd.Sites[i].Domain)
 	}
 	// 数据库台账里有库账号和密码，站点管理员不需要，一点都别往下发
 	if pd.IsAdmin {
@@ -297,6 +299,10 @@ func handleFirewall(w http.ResponseWriter, r *http.Request) {
 func handleSSL(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "ssl")
 	pd.Certs = visibleCerts(r)
+	// 中文域名的证书在台账里是 xn-- 形态，列表上给回中文
+	for i := range pd.Certs {
+		pd.Certs[i].DomainCN = domainDisplay(pd.Certs[i].Domain)
+	}
 	valid, expired := 0, 0
 	for _, c := range pd.Certs {
 		switch c.Status {

@@ -897,6 +897,11 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "域名不能为空", 1)
 		return
 	}
+	// 填中文也认：后台统一用 ASCII（xn--）形态去跑 acme.sh、存证书目录，
+	// 这样「王强.中国」和 xn--41t256b.xn--fiqs8s 不会变成两份证书。
+	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+		domain = ascii
+	}
 	if !validDomain(domain) {
 		failJSON(w, "域名不合法："+domain, 1)
 		return

@@ -45,7 +45,7 @@
       <tbody>
         {{range .Certs}}
         <tr>
-          <td class="mono"><b>{{.Domain}}</b></td>
+          <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b></td>
           <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
           <td class="mono" style="color:var(--text-2)">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
           <td>
@@ -82,7 +82,7 @@ function openAddCert() {
   Sanyi.formDialog({
     title: "登记证书",
     fields: [
-      { name: "domain", label: "域名", placeholder: "example.com" },
+      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国" },
       { name: "issuer", label: "签发机构", placeholder: "例如 Let's Encrypt" },
       { name: "valid_from", label: "生效日期", type: "date" },
       { name: "valid_to", label: "到期日期", type: "date" },
@@ -130,7 +130,7 @@ function openApply() {
   Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
     fields: [
-      { name: "domain", label: "域名", placeholder: "example.com" },
+      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国" },
       { name: "email", label: "联系邮箱（可选）" },
     ],
     onSubmit: async (data) => {

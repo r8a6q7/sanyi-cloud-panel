@@ -112,6 +112,8 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 		out[i].WPAdmin, out[i].WPPass = "", ""
 		// 直接在列表里给出能点开的地址：小白不用自己拼 IP 和端口
 		out[i].AccessURL = accessURLFor(r, out[i].Domain, out[i].Port)
+		// 中文域名在台账里是 xn-- 形态，给页面一份中文写法
+		out[i].DomainCN = domainDisplay(out[i].Domain)
 	}
 	okJSON(w, paginate(r, out), "ok")
 }
@@ -135,10 +137,16 @@ func apiSitesAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	domain := strVal(m, "domain")
-	if domain != "" && !safeToken(domain) {
-		failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
-		return
+	// 域名可以填中文（王强.中国），台账里统一存 ASCII 形态，nginx 和证书都只认这个。
+	rawDomain := strings.TrimSpace(strVal(m, "domain"))
+	domain := ""
+	if rawDomain != "" {
+		ascii, derr := domainToASCII(rawDomain)
+		if derr != nil || !validDomain(ascii) {
+			failJSON(w, "域名看着不太对："+rawDomain+"。只填域名本身（比如 example.com 或 王强.中国），别带 http:// 和斜杠", 1)
+			return
+		}
+		domain = ascii
 	}
 	// 两个站绑同一个域名：nginx 只认第一个匹配的 server，另一个站从此"看着在跑、其实不生效"，
 	// 而且改了半天没反应，最难查。这里直接拦。
@@ -270,7 +278,13 @@ func domainTaken(domain string, selfID int) string {
 		if site.ID == selfID {
 			continue
 		}
-		if strings.ToLower(site.Domain) == d {
+		// 两边都归一到 ASCII 再比：中文域名和它的 xn-- 写法算同一个，
+		// 老备份里存的可能是中文，新填的可能是编码，不归一化就拦不住重复绑定。
+		other := strings.ToLower(strings.TrimSpace(site.Domain))
+		if ascii, err := domainToASCII(other); err == nil && ascii != "" {
+			other = ascii
+		}
+		if other == d {
 			return "域名 " + domain + " 已经绑在网站「" + site.Name + "」上了。同一个域名只能给一个站用，不然两个站互相抢，谁都打开不正常"
 		}
 	}
@@ -646,15 +660,18 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			oldDomain := strings.TrimSpace(s.Domain)
 			oldPort := sitePortOf(*s)
 			if v := strings.TrimSpace(strVal(m, "domain")); v != "" {
-				if !safeToken(v) {
-					failJSON(w, "绑定域名不合法：仅允许字母、数字、点、横线", 1)
+				// 中文域名先转成 ASCII 再比、再存：这样「王强.中国」和之后
+				// 有人填的 xn--41t256b.xn--fiqs8s 会被认成同一个，不会重复绑定。
+				ascii, derr := domainToASCII(v)
+				if derr != nil || !validDomain(ascii) {
+					failJSON(w, "域名看着不太对："+v+"。只填域名本身，别带 http:// 和斜杠", 1)
 					return
 				}
-				if why := domainTaken(v, s.ID); why != "" {
+				if why := domainTaken(ascii, s.ID); why != "" {
 					failJSON(w, why, 1)
 					return
 				}
-				s.Domain = v
+				s.Domain = ascii
 			}
 			if v := strings.TrimSpace(strVal(m, "root_path")); v != "" {
 				if !strings.HasPrefix(v, "/") || strings.Contains(v, "..") || !underWebRoot(v) {
@@ -815,6 +832,14 @@ func shouldBeDefault80(name string) bool {
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string) (string, error) {
+	// 域名写成中文 nginx 认不出来（server_name 里放中文，等于谁都不匹配）。
+	// 台账里存的本来就是 ASCII，这里再兜一次：从备份导入的旧数据可能带中文。
+	domain = strings.TrimSpace(domain)
+	if domain != "" {
+		if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+			domain = ascii
+		}
+	}
 	phpBlock := ""
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
 	fallback := "=404"

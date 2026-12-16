@@ -389,6 +389,12 @@ func apiPanelHTTPSEnable(w http.ResponseWriter, r *http.Request) {
 	if mode == "" {
 		mode = "acme"
 	}
+	// 面板域名也可以填中文：nginx 的 server_name、证书目录都得用 ASCII 形态
+	if domain != "" {
+		if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+			domain = ascii
+		}
+	}
 
 	if DemoMode {
 		failJSON(w, "演示模式下不动系统 nginx，这个开关只在真实服务器上能用", 1)
@@ -532,6 +538,10 @@ func apiPanelHTTPSDisable(w http.ResponseWriter, r *http.Request) {
 func sameDomain(a, b string) bool {
 	norm := func(x string) string {
 		x = strings.ToLower(strings.TrimSpace(x))
+		// 中文域名和它的 xn-- 写法得算同一个，否则面板会认为自己和自己撞了
+		if ascii, err := domainToASCII(x); err == nil && ascii != "" {
+			x = ascii
+		}
 		return strings.TrimPrefix(x, "www.")
 	}
 	return norm(a) != "" && norm(a) == norm(b)

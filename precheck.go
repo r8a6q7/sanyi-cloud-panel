@@ -505,7 +505,13 @@ func checkDomain(domain string) pcResult {
 	if domain == "" {
 		return pcResult{"PRE-12", "域名", true, "C", "没填域名，先用 IP，以后再绑。"}
 	}
-	ips, err := net.LookupIP(domain)
+	// 查 DNS 只能用 ASCII：中文域名先转一层，不然系统解析器认不出来，
+	// 明明解析好了也会被判成"解析不出来"。
+	lookup := domain
+	if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
+		lookup = ascii
+	}
+	ips, err := net.LookupIP(lookup)
 	if err != nil || len(ips) == 0 {
 		return pcResult{"PRE-12", "域名", false, "C",
 			domain + " 解析不出来，去域名后台加 A 记录。"}
