@@ -141,6 +141,9 @@ type Store struct {
 	Logins  []LoginLog     `json:"login_logs"`
 	Ops     []OperationLog `json:"operation_logs"`
 	Trash   []TrashItem    `json:"trash_items"`
+	// DbTrash 是「删掉的库」：删库前导出的备份台账。跟站点回收站是两回事——
+	// 那个存的是文件目录，这个存的是数据库导出文件。
+	DbTrash []DbTrashItem  `json:"db_trash_items,omitempty"`
 	Backups []BackupItem   `json:"backup_items"`
 	Diags   []DiagItem     `json:"diagnostic_items"`
 	Tokens  []APIToken     `json:"api_tokens,omitempty"`

@@ -608,6 +608,10 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("PUT /api/databases/{id}", apiAuth(adminOnly(apiDatabasesUpdate)))
 	mux.HandleFunc("DELETE /api/databases/{id}", apiAuth(adminOnly(apiDatabasesDelete)))
 	mux.HandleFunc("POST /api/databases/{id}/password", apiAuth(adminOnly(apiDatabasesPassword)))
+	// 「删掉的库」：删之前自动留的备份，30 天内能捞回来。高危，只给管理员。
+	mux.HandleFunc("GET /api/db-trash", apiAuth(adminOnly(apiDbTrashList)))
+	mux.HandleFunc("POST /api/db-trash/{id}/restore", apiAuth(adminOnly(apiDbTrashRestore)))
+	mux.HandleFunc("DELETE /api/db-trash/{id}", apiAuth(adminOnly(apiDbTrashPurge)))
 
 	// API - 文件
 	mux.HandleFunc("GET /api/files", apiAuth(adminOnly(apiFilesList)))

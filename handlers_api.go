@@ -943,7 +943,16 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 	for i := range db.Dbs {
 		if db.Dbs[i].ID == id {
 			rec := db.Dbs[i]
-			// 先在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，避免“看着没了其实还在”。
+			// 第一步先导出一份放回收站。导不出来就到此为止——
+			// 宁可这次删不掉，也不能删完发现没备份。这一步可能要跑几十秒，
+			// 大库慢一点是正常的，前端得给个"正在删"的状态。
+			snap, serr := takeDbSnapshot(rec, sessionOf(r).Username)
+			if serr != nil {
+				failJSON(w, serr.Error(), 1)
+				return
+			}
+			// 第二步才在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，
+			// 避免“看着没了其实还在”。
 			stmts := []string{
 				fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
 				fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
@@ -951,14 +960,18 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, sql := range stmts {
 				if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
+					// 库还在，这份备份就是废的：清掉，别在回收站里留一个"活库的备份"
+					_ = os.Remove(snap.File)
 					failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
 					return
 				}
 			}
 			db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
+			db.DbTrash = append(db.DbTrash, *snap)
 			db.save()
-			db.logOp(sessionOf(r).Username, "删除数据库", rec.Name)
-			okJSON(w, nil, "数据库和用户都已删除")
+			db.logOp(sessionOf(r).Username, "删除数据库", rec.Name+"（备份已放进「删掉的库」）")
+			okJSON(w, map[string]any{"trash_id": snap.ID, "size": snap.Size},
+				"库删了。备份在「删掉的库」里留着，"+itoa(dbTrashKeepDays)+" 天内能捞回来，占 "+humanSize(snap.Size))
 			return
 		}
 	}

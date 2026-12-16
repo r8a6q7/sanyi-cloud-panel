@@ -58,6 +58,26 @@
     </table>
   </div>
 </div>
+
+<div class="card" id="db-trash-card" style="display:none;margin-top:16px">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div>
+      <h3 style="margin:0 0 4px">删掉的库</h3>
+      <div style="font-size:13px;color:var(--text-2)">
+        每次删库，面板会先自动留一份备份，<b id="db-trash-days">30</b> 天之内点「捞回来」就能原样恢复。过了期限自动清掉。
+      </div>
+    </div>
+    <div class="mono" style="font-size:13px;color:var(--text-2)">已占用 <b id="db-trash-used">-</b> / 上限 <span id="db-trash-quota">-</span></div>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>库名</th><th>原来给哪个站</th><th>大小</th><th>什么时候删的</th><th>留到</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody id="db-trash-body"></tbody>
+    </table>
+  </div>
+</div>
 {{end}}
 
 {{define "scripts"}}
@@ -130,15 +150,70 @@ function passDb(id, name) {
 async function delDb(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "删除数据库",
-    message: `确定删除数据库「${Sanyi.esc(name)}」吗？<b>里面的文章和数据会一起永久删除，找不回来</b>。建议先去「备份」做一次完整备份。`,
-    okText: "确认永久删除",
+    message: `确定删掉「${Sanyi.esc(name)}」吗？<br>面板会先自动留一份备份，<b>30 天内还能从下面「删掉的库」里捞回来</b>。过了期限就真没了。`,
+    okText: "删除，留一份备份",
     danger: true,
   });
   if (!ok) return;
   try {
     await Sanyi.api(`/api/databases/${id}`, "DELETE");
-    Sanyi.toast("数据库和账号都已删除");
+    Sanyi.toast("库删了，备份放在下面「删掉的库」里");
     location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// ---------- 删掉的库（删库前自动留的备份） ----------
+async function loadDbTrash() {
+  const card = document.getElementById("db-trash-card");
+  const body = document.getElementById("db-trash-body");
+  if (!card || !body) return;
+  let d = null;
+  try { d = await Sanyi.api("/api/db-trash"); } catch (e) { return; }
+  if (!d || !d.items || !d.items.length) { card.style.display = "none"; return; }
+  card.style.display = "";
+  document.getElementById("db-trash-days").textContent = d.keep_days;
+  document.getElementById("db-trash-used").textContent = d.used_text;
+  document.getElementById("db-trash-quota").textContent = d.quota_text;
+  body.innerHTML = d.items.map((t) => `
+    <tr>
+      <td class="mono"><b>${Sanyi.esc(t.name)}</b></td>
+      <td>${t.site_name ? Sanyi.esc(t.site_name) : '<span style="color:var(--text-2)">未关联</span>'}</td>
+      <td class="mono">${Sanyi.esc(t.size_text)}</td>
+      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}${t.deleted_by ? " · " + Sanyi.esc(t.deleted_by) : ""}</td>
+      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.expire_at)}</td>
+      <td><div class="ops" style="justify-content:flex-end">
+        <button class="btn btn-sm" onclick="restoreDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">捞回来</button>
+        <button class="btn btn-sm btn-danger" onclick="purgeDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">彻底删</button>
+      </div></td>
+    </tr>`).join("");
+}
+
+async function restoreDbTrash(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "把库捞回来",
+    message: `要恢复「${Sanyi.esc(name)}」吗？库和数据会一起重建，原来的账号密码照旧能用。`,
+    okText: "恢复",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/db-trash/${id}/restore`, "POST");
+    Sanyi.toast("库已经捞回来了");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function purgeDbTrash(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "彻底删掉备份",
+    message: `「${Sanyi.esc(name)}」的这份备份要彻底删掉吗？<b>删了就真没了，以后再也捞不回来</b>。`,
+    okText: "彻底删除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/db-trash/${id}`, "DELETE");
+    Sanyi.toast("备份已彻底删掉");
+    loadDbTrash();
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
@@ -157,5 +232,7 @@ async function delDb(id, name) {
       `面板不会动它们，也不会出现在上面的表里；要用请自己手工接过来。`;
   } catch (e) {}
 })();
+
+loadDbTrash();
 </script>
 {{end}}
