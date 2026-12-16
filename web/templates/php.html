@@ -101,15 +101,40 @@
         "</div></div></div>";
     }
 
-    var exts = d.extensions || [];
-    html += '<div class="card"><div class="card-head"><h3>已经装好的功能模块</h3>' +
-      '<span class="sub">共 ' + exts.length + " 个</span></div>" +
+    var exs = d.extList || { items: [] };
+    var catalog = exs.items || [];
+    var missing = catalog.filter(function (i) { return !i.installed; });
+    var have = d.extensions || [];
+
+    html += '<div class="card"><div class="card-head"><h3>功能模块（PHP 扩展）</h3>' +
+      '<span class="sub">已装 ' + have.length + ' 个' + (missing.length ? "，" + missing.length + " 个能装" : "") + "</span></div>" +
       '<div class="card-body">' +
-      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">' +
-      "网站提示“缺少某个模块”（比如 mysqli、gd、curl），就是下面没有那个名字——那说明还没装。" +
-      "装模块要动服务器上的软件包，面板暂时不代劳，免得装错版本把网站搞挂。</p>" +
+      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+      "网站提示“缺少某个模块”，就是下面“没装”里有它。点装上，面板会先问你的软件源里有没有这个包，有才装，没有就告诉你怎么加源——不会硬装，硬装会把整个 PHP 弄坏。</p>";
+
+    if (!exs.pkg_manager && exs.message) {
+      html += '<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14;margin-bottom:12px">' + esc(exs.message) + "</div>";
+    }
+
+    if (missing.length) {
+      html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-bottom:16px">' +
+        missing.map(function (i) {
+          return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">' +
+            '<div style="display:flex;align-items:center;gap:8px">' +
+            '<b style="font-size:13.5px">' + esc(i.name) + "</b>" +
+            '<span class="tag tag-gray">没装</span>' +
+            "</div>" +
+            '<div style="font-size:12px;color:var(--text-2);line-height:1.6;flex:1">' + esc(i.label) + "</div>" +
+            '<div style="display:flex;align-items:center;gap:10px">' +
+            '<button class="btn btn-sm btn-primary" data-install="' + esc(i.name) + '">装上</button>' +
+            '<span style="font-size:11.5px;color:var(--text-3)">包名 ' + esc(i.package) + "</span>" +
+            "</div></div>";
+        }).join("") + "</div>";
+    }
+
+    html += '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">已经装好的：</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
-      exts.map(function (e) { return '<span class="tag tag-gray">' + esc(e.name) + "</span>"; }).join("") +
+      have.map(function (e) { return '<span class="tag tag-green">' + esc(e.name) + "</span>"; }).join("") +
       "</div></div></div>";
 
     root.innerHTML = html;
@@ -120,16 +145,37 @@
     if (b1) b1.onclick = function () { save("items", this); };
     var b2 = document.getElementById("save-fpm");
     if (b2) b2.onclick = function () { save("fpm", this); };
+    root.querySelectorAll("[data-install]").forEach(function (b) {
+      b.onclick = function () { installExt(b); };
+    });
   }
 
   async function load(ver) {
     try {
       var d = await Sanyi.api("/api/php/settings" + (ver ? "?version=" + encodeURIComponent(ver) : ""));
+      // 扩展清单单独问一次：装没装、能装什么，是两件事
+      d.extList = await Sanyi.api("/api/php/extensions?version=" + encodeURIComponent(d.version)).catch(function () { return null; });
       state = d;
       render();
     } catch (e) {
       root.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c;line-height:1.8">' +
         esc(e.message) + "</div></div>";
+    }
+  }
+
+  async function installExt(btn) {
+    var name = btn.getAttribute("data-install");
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "装着呢…";
+    try {
+      var res = await Sanyi.api("/api/php/extensions", "POST", { version: state.version, name: name });
+      await load(state.version);
+      Sanyi.toast((res && res.message) || "装好了", "success");
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
     }
   }
 

@@ -215,6 +215,27 @@ func writeTextFile(path, content string) error {
 	return nil
 }
 
+// parsePHPModules 解析 php -m 的输出。
+// 只跳过空行和小节标题（形如 [PHP Modules]）——千万别因为"带空格"就丢掉，
+// php -m 里加速器叫「Zend OPcache」，丢掉它就会把装着的报成没装。
+func parsePHPModules(raw string) []phpExt {
+	list := []phpExt{}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(raw, "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" || strings.HasPrefix(name, "[") {
+			continue
+		}
+		k := extNormalize(name)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		list = append(list, phpExt{Name: name, Loaded: true})
+	}
+	return list
+}
+
 // phpExtensions 列出某个版本装了哪些扩展。
 func phpExtensions(ver string) []phpExt {
 	bin := firstExisting("/usr/bin/php"+ver, "/usr/local/bin/php"+ver, "/usr/bin/php")
@@ -225,20 +246,7 @@ func phpExtensions(ver string) []phpExt {
 	if err != nil {
 		return nil
 	}
-	list := []phpExt{}
-	seen := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		name := strings.TrimSpace(line)
-		if name == "" || strings.HasPrefix(name, "[") || strings.Contains(name, " ") {
-			continue
-		}
-		if seen[strings.ToLower(name)] {
-			continue
-		}
-		seen[strings.ToLower(name)] = true
-		list = append(list, phpExt{Name: name, Loaded: true})
-	}
-	return list
+	return parsePHPModules(out)
 }
 
 // apiPHPSettings 读一页设置。version 不传就用第一个在跑的版本。
