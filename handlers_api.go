@@ -127,10 +127,18 @@ func strVal(m map[string]any, key string) string {
 
 // ---------- 系统 ----------
 func apiSystemOverview(w http.ResponseWriter, r *http.Request) {
+	if isClient(r) {
+		errJSON(w, http.StatusForbidden, codeForbidden, "客户账号看不到服务器的运行情况")
+		return
+	}
 	okJSON(w, overview(), "ok")
 }
 
 func apiSystemMonitor(w http.ResponseWriter, r *http.Request) {
+	if isClient(r) {
+		errJSON(w, http.StatusForbidden, codeForbidden, "客户账号看不到服务器的运行情况")
+		return
+	}
 	okJSON(w, monitor(), "ok")
 }
 
@@ -519,6 +527,10 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiSitesToggle(w http.ResponseWriter, r *http.Request) {
+	if isClient(r) {
+		failJSON(w, "客户账号只能看，不能停用或启用网站", 1)
+		return
+	}
 	id := pathID(r, "id")
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {

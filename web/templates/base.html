@@ -47,6 +47,10 @@
         我的网站
       </a>
       {{if .IsAdmin}}
+      <a href="/customers" class="nav-item{{if eq .Active "customers"}} active{{end}}" title="客户档案、续费登记、到期自动停站">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        客户
+      </a>
       <a href="/databases" class="nav-item{{if eq .Active "databases"}} active{{end}}" title="可选功能：登记数据库信息">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
         数据库
@@ -109,7 +113,7 @@
     </nav>
 
     <div class="sidebar-maker">
-      <a href="https://www.sishuix.com" target="_blank" rel="noopener" title="泗水县逸宸信息科技工作室 · 官网">泗水县逸宸信息科技工作室</a>
+      <a href="https://www.sishuix.com" target="_blank" rel="noopener" title="泗水县亿晨信息科技工作室 · 官网">泗水县亿晨信息科技工作室</a>
     </div>
 
     <div class="sidebar-foot">

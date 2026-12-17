@@ -210,6 +210,10 @@ func apiAIDeployGet(w http.ResponseWriter, r *http.Request) {
 // apiAIDeployList 最近若干条，面板页用。
 func apiAIDeployList(w http.ResponseWriter, r *http.Request) {
 	siteID := pathID(r, "id")
+	if issue := aiRequireTokenSite(r, siteID); issue != nil {
+		writeAIIssue(w, http.StatusForbidden, *issue)
+		return
+	}
 	list := aiDeploys.listForSite(siteID, 30)
 	out := make([]map[string]any, 0, len(list))
 	storeMu.RLock()
@@ -411,7 +415,12 @@ func boolFromAny(v any, def bool) bool {
 
 // apiAIRollbackVersions 这个站还能回滚到哪几版。
 func apiAIRollbackVersions(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiVersionsPayload(pathID(r, "id"))})
+	siteID := pathID(r, "id")
+	if issue := aiRequireTokenSite(r, siteID); issue != nil {
+		writeAIIssue(w, http.StatusForbidden, *issue)
+		return
+	}
+	writeJSON(w, map[string]any{"code": 0, "msg": "", "data": aiVersionsPayload(siteID)})
 }
 
 // aiVersionsPayload 现在跑的是哪一版、能退回哪几版。接口和 MCP 工具共用。

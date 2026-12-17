@@ -6,6 +6,8 @@
 # 用法：
 #   在线安装（一条命令，推荐）：
 #     curl -fsSL https://raw.githubusercontent.com/r8a6q7/sanyi-cloud-panel/main/install.sh -o /tmp/sanyi-install.sh && sudo bash /tmp/sanyi-install.sh
+#   无人值守安装（脚本/自动化里跑，不用人输 agree）：
+#     ... && sudo bash /tmp/sanyi-install.sh --agree
 #   就地安装（已在源码目录里）：  bash install.sh
 #   指定端口：bash install.sh --port 9000
 #   指定源码包：bash install.sh --url /路径/源码.zip
@@ -32,6 +34,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --port) PANEL_PORT="$2"; shift 2;;
     --url)  SANYI_URL="$2"; shift 2;;
+    --agree) AGREE_FLAG="1"; shift;;
     *) echo "[X] 未知参数: $1"; exit 1;;
   esac
 done
@@ -51,6 +54,41 @@ echo "=============================================="
 if [ "$(id -u)" != "0" ]; then
   err "请用 root 运行（sudo bash install.sh）"
   exit 1
+fi
+
+# ---------- 1.5 开工前，把话说清楚 ----------
+# 四句话，和面板里首次登录那一屏是同一份口径（terms.go）。
+# 交互安装：看完输 agree 才继续；非交互（管道/自动化）：必须显式带 --agree。
+show_terms(){
+  cat <<'TXT'
+
+==============================================
+  开工前，四句话说清楚（就这四句，看完再装）
+==============================================
+  1. 本软件免费提供，按现状给你用。
+  2. 你的网站、数据库、密码全在你自己的服务器上，面板不往外传任何东西。
+  3. 删站、删库、改配置这类操作，面板会先备份，但按下去就是按了，误操作的后果得自己担。
+  4. 网站备案、内容合不合法，是网站主人的事。
+==============================================
+
+TXT
+}
+
+AGREED="${AGREE_FLAG:-0}"
+# 条款一律先打出来给人看，带 --agree 也一样——同意是"看过并同意"，不是"没看见也同意"。
+show_terms
+if [ "$AGREED" != "1" ]; then
+  if [ -t 0 ]; then
+    printf "看完请输入 agree 回车继续，输别的就退出："
+    read -r AGREE_ANS || AGREE_ANS=""
+    case "$AGREE_ANS" in
+      agree|AGREE|Agree) ok "记下了，接着装" ;;
+      *) err "没同意，安装取消。想装就重跑一遍，输入 agree"; exit 1 ;;
+    esac
+  else
+    err "这会儿没人能输入。同意的话重跑，加一个参数：bash install.sh --agree"
+    exit 1
+  fi
 fi
 
 # ---------- 2. 准备源码（就地 或 在线下载） ----------

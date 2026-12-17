@@ -1,0 +1,37 @@
+{{define "page_title"}}续费记录{{end}}
+{{define "crumb"}}我交过的每一笔都在这儿{{end}}
+
+{{define "content"}}
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>网站</th><th>交了多少</th><th>管哪段时间</th><th>登记时间</th><th>备注</th></tr>
+      </thead>
+      <tbody id="my-renewals"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+async function loadRenewals() {
+  const body = document.getElementById("my-renewals");
+  const d = await Sanyi.api("/api/my/renewals");
+  const items = (d.items || []).slice().reverse();
+  if (!items.length) {
+    body.innerHTML = '<tr><td colspan="5"><div class="empty"><p>还没有续费记录。</p></div></td></tr>';
+    return;
+  }
+  body.innerHTML = items.map(function (r) {
+    return '<tr><td><b>' + Sanyi.esc(r.site_name || "") + '</b></td>' +
+      '<td>' + Number(r.amount).toFixed(2) + ' 元</td>' +
+      '<td class="mono" style="font-size:12.5px">' + Sanyi.esc(r.period_from) + ' 至 ' +
+      Sanyi.esc(r.period_to) + '</td><td>' + Sanyi.esc(r.created_at) + '</td>' +
+      '<td>' + (r.note ? Sanyi.esc(r.note) : '<span class="sub">没填</span>') + '</td></tr>';
+  }).join("");
+}
+loadRenewals();
+</script>
+{{end}}

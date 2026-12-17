@@ -97,6 +97,10 @@ func (b *sslJobState) snapshot() map[string]any {
 
 // apiSSLStatus 给前端轮询。
 func apiSSLStatus(w http.ResponseWriter, r *http.Request) {
+	if isClient(r) {
+		errJSON(w, http.StatusForbidden, codeForbidden, "客户账号看不到证书申请的进度")
+		return
+	}
 	okJSON(w, sslJob.snapshot(), "")
 }
 

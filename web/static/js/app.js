@@ -138,8 +138,11 @@ window.Sanyi = {
       const name = Sanyi.escAttr(f.name);
       const ph = Sanyi.escAttr(f.placeholder || "");
       const hint = f.hint ? `<span class="hint">${Sanyi.esc(f.hint)}</span>` : "";
-      if (f.type === "textarea")
-        return `<div class="field"><label>${label}</label><textarea name="${name}" placeholder="${ph}">${Sanyi.esc(f.value || "")}</textarea>${hint}</div>`;
+      if (f.type === "textarea") {
+        // maxlength：像公告这种后端 500 字上限，前端就挡住，别让人写完才被驳回白写一遍
+        const ml = f.maxlength ? ` maxlength="${Number(f.maxlength) || ""}"` : "";
+        return `<div class="field"><label>${label}</label><textarea name="${name}" placeholder="${ph}"${ml}>${Sanyi.esc(f.value || "")}</textarea>${hint}</div>`;
+      }
       if (f.type === "select") {
         const opts = (f.options || [])
           .map((o) => `<option value="${Sanyi.escAttr(o.value)}" ${String(o.value) === String(f.value || "") ? "selected" : ""}>${Sanyi.esc(o.label)}</option>`)

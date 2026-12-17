@@ -1209,6 +1209,10 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 
 // apiSSLRenew 手动续期；force=1 时强制续。
 func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
+	if isClient(r) {
+		failJSON(w, "客户账号只能看，证书的事交给服务你的人处理", 1)
+		return
+	}
 	id := pathID(r, "id")
 	var domain string
 	for _, c := range db.Certs {

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ---------- 响应 ----------
@@ -101,13 +102,21 @@ type PageData struct {
 	AlertsTop   []Alert
 	AlertsMore  int
 	AlertsError bool
+	// Notices 客户后台顶部横幅要显示的公告（只在客户页面填）。
+	Notices []Announcement
+	// IsClient 客户账号（客户后台、同意页的判断用）
+	IsClient bool
+	// Terms 开工前的四条说明（同意页用）
+	Terms []string
 }
 
 var (
-	baseContent   string
-	standaloneSet = map[string]bool{"login": true, "404": true, "500": true}
-	pageTmpls     = map[string]*template.Template{}
-	tmplMu        sync.Mutex
+	baseContent       string
+	clientBaseContent string
+	standaloneSet     = map[string]bool{"login": true, "404": true, "500": true, "agree": true}
+	clientSet         = map[string]bool{"client_sites": true, "client_renewals": true}
+	pageTmpls         = map[string]*template.Template{}
+	tmplMu            sync.Mutex
 )
 
 func readTemplate(name string) string {
@@ -148,6 +157,16 @@ func funcs() template.FuncMap {
 			}
 			return "已删除的账号"
 		},
+		// customerName 站点挂的客户名；0 = 没挂客户。
+		"customerName": func(id int) string {
+			if id == 0 {
+				return "没挂客户"
+			}
+			if c := findCustomer(id); c != nil {
+				return c.Name
+			}
+			return "已删除的客户"
+		},
 		"hasWP": func(dbs []Database, siteName string) bool {
 			for _, d := range dbs {
 				if d.SiteName == siteName {
@@ -172,6 +191,14 @@ func getPageTemplate(page string) *template.Template {
 	if standaloneSet[page] {
 		// 独立整页（登录/404/500）：顶层模板名用页面名
 		t = template.Must(template.New(page).Funcs(funcs()).Parse(readTemplate(page)))
+	} else if clientSet[page] {
+		// 客户后台：client_base 壳 + 该页内容块
+		if clientBaseContent == "" {
+			clientBaseContent = readTemplate("client_base")
+		}
+		t = template.New("sanyi").Funcs(funcs())
+		template.Must(t.Parse(clientBaseContent))
+		template.Must(t.Parse(readTemplate(page)))
 	} else {
 		// 布局页：base 壳 + 该页内容块
 		t = template.New("sanyi").Funcs(funcs())
@@ -248,6 +275,10 @@ func renderPage(w http.ResponseWriter, page string, data PageData) {
 			}
 		}
 	}
+	// 客户后台：把当前该显示的公告塞进页面，顶部横幅直接用，不再多打一次接口。
+	if clientSet[page] {
+		data.Notices = activeNotices(time.Now())
+	}
 	if stale, found := webAssetsStale(); stale {
 		data.WebStale = true
 		data.WebStaleVer = PanelVersion
@@ -272,6 +303,23 @@ func pageAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		r = withSession(r, sess)
+		// 客户账号只能进客户后台，管理区的页面一个都不让他落进来。
+		// /agree 和 /logout 必须放行：客户没同意之前被押到同意页，
+		// 要是这里再把他踢回客户后台，就会和下面的同意拦截互相踢成死循环。
+		if u := currentUser(r); u != nil && u.Role == RoleClient &&
+			!strings.HasPrefix(r.URL.Path, "/client") &&
+			r.URL.Path != "/agree" && r.URL.Path != "/logout" &&
+			!strings.HasPrefix(r.URL.Path, "/static/") {
+			http.Redirect(w, r, "/client/sites", http.StatusFound)
+			return
+		}
+		// 还没看过开工前那四句话：先押到同意页，同意完才让进。
+		if u := currentUser(r); needsTerms(u) &&
+			r.URL.Path != "/agree" && r.URL.Path != "/logout" &&
+			!strings.HasPrefix(r.URL.Path, "/static/") {
+			http.Redirect(w, r, "/agree", http.StatusFound)
+			return
+		}
 		// 还在用初始密码：先押到设置页改掉，别让面板带着初始密码在公网上跑。
 		// 只押管理员：站点管理员的号是管理员开出来的，密码不归他改，押过去只会
 		// 被管理员页闸门弹回仪表盘、再弹回设置页，来回死循环。
@@ -353,6 +401,14 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 		// 把令牌本身也放进 context，handler 才能判断这是不是单站点级令牌
 		if apiTok != nil {
 			r = withAPIToken(r, apiTok)
+		}
+		// 开工前那四句话没点同意的人，接口这边也不放行：
+		// 否则绕开同意页直接调接口，等于条款白写。只放开"同意"这一个接口。
+		if apiTok == nil {
+			if u := currentUser(r); needsTerms(u) && r.URL.Path != "/api/agree" {
+				errJSON(w, http.StatusForbidden, codeForbidden, "还没看完开工前那四句话，回面板点一下同意再来")
+				return
+			}
 		}
 		// 初始密码没改之前，只放开设置相关的接口（改密、看日志），
 		// 其它接口一律拒绝，避免拿着初始密码就能建站、删库。
@@ -533,8 +589,13 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /login", handleLogin)
 	mux.HandleFunc("POST /login", handleLoginPost)
 	mux.HandleFunc("GET /logout", handleLogout)
+	mux.HandleFunc("GET /agree", pageAuth(handleAgree))
+	mux.HandleFunc("POST /api/agree", apiAuth(anyRole(apiTermsAgree)))
 	mux.HandleFunc("GET /dashboard", pageAuth(handleDashboard))
 	mux.HandleFunc("GET /sites", pageAuth(handleSites))
+	mux.HandleFunc("GET /customers", pageAuthAdmin(handleCustomers))
+	mux.HandleFunc("GET /client/sites", pageAuth(handleClientSites))
+	mux.HandleFunc("GET /client/renewals", pageAuth(handleClientRenewals))
 	mux.HandleFunc("GET /databases", pageAuthAdmin(handleDatabases))
 	mux.HandleFunc("GET /files", pageAuthAdmin(handleFiles))
 	mux.HandleFunc("GET /logs", pageAuthAdmin(handleLogs))
@@ -599,6 +660,21 @@ func newServer() *http.ServeMux {
 	// 把问诊结果交给配好的 AI 再讲一遍大白话（没配 AI 时这个接口只回提示）
 	mux.HandleFunc("POST /api/sites/{id}/diagnose/explain", apiAuth(adminOnly(apiDiagnoseExplain)))
 	mux.HandleFunc("POST /api/sites/{id}/health/fix", apiAuth(adminOnly(apiSiteHealthFix)))
+
+	// API - 客户层：客户档案、站点绑客户、续费登记、到期快筛
+	mux.HandleFunc("GET /api/customers", apiAuth(adminOnly(apiCustomersList)))
+	mux.HandleFunc("POST /api/customers", apiAuth(adminOnly(apiCustomersCreate)))
+	mux.HandleFunc("PUT /api/customers/{id}", apiAuth(adminOnly(apiCustomersUpdate)))
+	mux.HandleFunc("DELETE /api/customers/{id}", apiAuth(adminOnly(apiCustomersDelete)))
+	mux.HandleFunc("POST /api/sites/{id}/customer", apiAuth(adminOnly(apiSiteCustomerBind)))
+	mux.HandleFunc("POST /api/sites/{id}/renew", apiAuth(adminOnly(apiSiteRenew)))
+	mux.HandleFunc("GET /api/expiring", apiAuth(anyRole(apiExpiring)))
+	mux.HandleFunc("GET /api/my/renewals", apiAuth(anyRole(apiMyRenewals)))
+	mux.HandleFunc("GET /api/my/notices", apiAuth(anyRole(apiMyNotices)))
+	mux.HandleFunc("GET /api/notices", apiAuth(adminOnly(apiNoticesList)))
+	mux.HandleFunc("POST /api/notices", apiAuth(adminOnly(apiNoticesCreate)))
+	mux.HandleFunc("PUT /api/notices/{id}", apiAuth(adminOnly(apiNoticesUpdate)))
+	mux.HandleFunc("DELETE /api/notices/{id}", apiAuth(adminOnly(apiNoticesDelete)))
 
 	// API - AI 整站部署（第一段：读规则 + 上传预检）
 	// 不走 adminOnly：部署令牌被包装成管理员会话，真正的边界在 apiAuth 的

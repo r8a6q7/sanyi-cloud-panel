@@ -369,6 +369,9 @@ table.table { width: 100%; border-collapse: collapse; }
   border: 1px solid;
 }
 .alert-danger { background: rgba(239,68,68,.1); border-color: rgba(239,68,68,.35); color: #fca5a5; }
+/* 提醒类：到期预警、公告横幅。以前页面里用了 alert-warn 但没这个类，一直没颜色。 */
+.alert-warn { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.38); color: #fcd34d; }
+.alert-success { background: rgba(22,163,74,.12); border-color: rgba(22,163,74,.35); color: #86efac; }
 
 /* 404 / 500 */
 .err-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 20px; text-align: center; }
@@ -665,6 +668,7 @@ table.table { width: 100%; border-collapse: collapse; }
 /* 亮色下告警条 */
 [data-theme="light"] .alert-danger { background: rgba(220,38,38,.07); border-color: rgba(220,38,38,.28); color: #b91c1c; }
 [data-theme="light"] .alert-success { background: rgba(22,163,74,.08); border-color: rgba(22,163,74,.25); color: #15803d; }
+[data-theme="light"] .alert-warn { background: rgba(202,138,4,.09); border-color: rgba(202,138,4,.3); color: #92400e; }
 [data-theme="light"] .hint-box { background: rgba(45,212,191,.07); border-color: rgba(45,212,191,.22); }
 [data-theme="light"] .first-time { background: rgba(45,212,191,.06); }
 [data-theme="light"] .btn-danger { background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.3); color: #b91c1c; }

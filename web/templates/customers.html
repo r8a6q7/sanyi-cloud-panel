@@ -1,0 +1,283 @@
+{{define "page_title"}}客户{{end}}
+{{define "crumb"}}客户档案、续费登记、到期自动停站{{end}}
+
+{{define "tools"}}
+  <button class="btn" onclick="addNotice()">发公告</button>
+  <button class="btn btn-primary" onclick="addCustomer()">新建客户</button>
+{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>这一页怎么用</b>客户、续费、到期三件事</summary>
+  <div class="fold-body">
+  <b>客户</b>就是买单的人，跟"站点管理员"不是一回事：管理员是干活的，客户只看自己的站。<br>
+  给站点挂上客户、设好到期日，到期了面板自动换成"已到期"提示页，<b>网站文件一个不删</b>；登记一笔续费，站点当场恢复。<br>
+  钱在线下收，面板只记账。
+  </div>
+</details>
+
+<div id="expire-box" class="alert alert-warn" style="display:none;margin-bottom:14px"></div>
+
+<div class="card" style="margin-bottom:14px">
+  <div class="card-head">
+    <b>公告</b>
+    <span class="sub">发一条，客户登录后台就在最上面看到。到期自动消失。</span>
+  </div>
+  <div class="card-body" id="notice-list"></div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>客户</th><th>电话 / 微信</th><th>公司</th><th>名下网站</th><th>登录账号</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody id="customer-body"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+let customers = [];
+
+async function loadCustomers() {
+  const d = await Sanyi.api("/api/customers");
+  customers = d.items || [];
+  const body = document.getElementById("customer-body");
+  if (!customers.length) {
+    body.innerHTML = '<tr><td colspan="6"><div class="empty"><p>还没有客户。点右上角「新建客户」，先把第一个客户记上。</p></div></td></tr>';
+    return;
+  }
+  body.innerHTML = customers.map(function (c) {
+    const contact = [c.phone, c.wechat].filter(Boolean).map(Sanyi.esc).join(" / ") || '<span class="sub">没填</span>';
+    const sites = c.sites.length ? c.sites.map(Sanyi.esc).join("、") : '<span class="sub">还没挂站点</span>';
+    const login = c.has_login
+      ? '<span style="color:#0f8f7a">已开</span>'
+      : '<span class="sub">没开</span>';
+    return '<tr><td><b>' + Sanyi.esc(c.name) + '</b>' +
+      (c.note ? '<div class="sub">' + Sanyi.esc(c.note) + '</div>' : '') + '</td>' +
+      '<td>' + contact + '</td>' +
+      '<td>' + (c.company ? Sanyi.esc(c.company) : '<span class="sub">没填</span>') + '</td>' +
+      '<td>' + sites + '</td><td>' + login + '</td>' +
+      '<td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" onclick="editCustomer(' + c.id + ')">改</button> ' +
+      '<button class="btn btn-sm btn-danger" onclick="deleteCustomer(' + c.id + ')">删</button></td></tr>';
+  }).join("");
+}
+
+async function loadExpiring() {
+  const d = await Sanyi.api("/api/expiring");
+  const box = document.getElementById("expire-box");
+  const soon = d.soon || [];
+  const expired = d.expired || [];
+  if (!soon.length && !expired.length) {
+    box.style.display = "none";
+    return;
+  }
+  let html = "";
+  if (expired.length) {
+    html += "<b>已经过期：</b>" + expired.map(function (r) {
+      return Sanyi.esc(r.name) + "（过期 " + Math.abs(r.days) + " 天）";
+    }).join("、") + "　";
+  }
+  if (soon.length) {
+    html += "<b>30 天内到期：</b>" + soon.map(function (r) {
+      return Sanyi.esc(r.name) + "（还剩 " + r.days + " 天）";
+    }).join("、");
+  }
+  html += '。去「我的网站」点「续费」登记一笔，到期停着的站会自动恢复。';
+  box.innerHTML = html;
+  box.style.display = "";
+}
+
+function customerFields(c) {
+  c = c || {};
+  return [
+    { name: "name", label: "客户名字（必填）", value: c.name || "", placeholder: "个人写称呼、公司写公司名",
+      hint: "重名以后对不上账，尽量别重" },
+    { name: "phone", label: "电话", value: c.phone || "" },
+    { name: "wechat", label: "微信", value: c.wechat || "" },
+    { name: "company", label: "公司", value: c.company || "" },
+    { name: "note", label: "备注", type: "textarea", value: c.note || "", advanced: true },
+    { name: "create_login", label: "同时开客户登录账号", type: "select", value: "false",
+      options: [{ value: "false", label: "先不开" }, { value: "true", label: "开一个" }],
+      hint: "开了客户就能自己登录，只看自己的站，动不了配置" },
+    { name: "username", label: "登录用户名（留空自动生成）", value: "", advanced: true },
+  ];
+}
+
+function addCustomer() {
+  Sanyi.formDialog({
+    title: "新建客户",
+    fields: customerFields(),
+    submitText: "建客户",
+    onSubmit: async function (data) {
+      try {
+        const payload = {
+          name: data.name, phone: data.phone, wechat: data.wechat,
+          company: data.company, note: data.note,
+          create_login: data.create_login === "true", username: data.username,
+        };
+        const d = await Sanyi.api("/api/customers", "POST", payload);
+        if (d.login_username) {
+          await Sanyi.confirmDialog({
+            title: "客户和登录账号都建好了",
+            message: "用户名：" + d.login_username + "\n密码：" + d.login_password +
+              "\n\n密码只显示这一次，关了就找不回来，赶紧发给客户或者记下来。",
+            okText: "我记好了", hideCancel: true, danger: false,
+          });
+        }
+        await refreshAll();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+function editCustomer(id) {
+  const c = customers.find(function (x) { return x.id === id; });
+  if (!c) return;
+  Sanyi.formDialog({
+    title: "修改客户：" + c.name,
+    fields: customerFields(c),
+    submitText: "保存",
+    onSubmit: async function (data) {
+      try {
+        await Sanyi.api("/api/customers/" + id, "PUT", {
+          name: data.name, phone: data.phone, wechat: data.wechat,
+          company: data.company, note: data.note,
+          create_login: data.create_login === "true", username: data.username,
+        });
+        await refreshAll();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+async function deleteCustomer(id) {
+  const c = customers.find(function (x) { return x.id === id; });
+  if (!c) return;
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉客户「" + c.name + "」？",
+    message: "客户档案删掉，他名下的站点不会删，只是解绑。" +
+      (c.has_login ? "客户的登录账号也会一起删掉。" : ""),
+    okText: "删掉",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/customers/" + id, "DELETE");
+    await refreshAll();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 公告 ----------
+let notices = [];
+
+function noticeState(n, today) {
+  if (!n.enabled) return { text: "已关", cls: "tag-gray" };
+  if (n.starts_at && today < n.starts_at) return { text: "还没到时间", cls: "tag-gray" };
+  if (n.ends_at && today > n.ends_at) return { text: "已过期", cls: "tag-gray" };
+  return { text: "客户能看到", cls: "tag-green" };
+}
+
+async function loadNotices() {
+  const box = document.getElementById("notice-list");
+  try {
+    const d = await Sanyi.api("/api/notices");
+    notices = d.items || [];
+  } catch (e) {
+    box.innerHTML = '<div class="empty"><p>' + Sanyi.esc(e.message) + '</p></div>';
+    return;
+  }
+  if (!notices.length) {
+    box.innerHTML = '<div class="empty"><p>还没发过公告。要通知客户什么事，点右上角「发公告」。</p></div>';
+    return;
+  }
+  // 必须是本地日期：用 toISOString() 拿到的是 UTC，
+  // 北京时间早上 8 点前它还停在前一天，会让"从今天开始"的公告被误标成"还没到时间"。
+  const d0 = new Date();
+  const pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  const today = d0.getFullYear() + "-" + pad(d0.getMonth() + 1) + "-" + pad(d0.getDate());
+  box.innerHTML = notices.map(function (n) {
+    const st = noticeState(n, today);
+    let when = "立刻生效，一直有效";
+    if (n.starts_at && n.ends_at) when = n.starts_at + " 至 " + n.ends_at;
+    else if (n.starts_at) when = n.starts_at + " 起，一直有效";
+    else if (n.ends_at) when = "从现在起，到 " + n.ends_at + " 止";
+    return '<div style="padding:10px 0;border-bottom:1px solid var(--line,#eee)">' +
+      '<div style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between">' +
+      '<div style="flex:1"><span class="tag ' + st.cls + '">' + Sanyi.esc(st.text) + '</span> ' +
+      '<span class="sub" style="margin-left:6px">' + Sanyi.esc(when) + '</span>' +
+      '<div style="margin-top:6px;line-height:1.7;white-space:pre-wrap">' + Sanyi.esc(n.content) + '</div></div>' +
+      '<div style="white-space:nowrap">' +
+      '<button class="btn btn-sm" onclick="toggleNotice(' + n.id + ',' + (n.enabled ? "false" : "true") + ')">' +
+      (n.enabled ? "关掉" : "打开") + '</button> ' +
+      '<button class="btn btn-sm" onclick="delNotice(' + n.id + ')">删除</button>' +
+      '</div></div></div>';
+  }).join("");
+}
+
+function addNotice() {
+  Sanyi.formDialog({
+    title: "发公告",
+    desc: "客户登录后台，就在最上面看到这一条。写清楚什么事、什么时候，别写代号。",
+    fields: [
+      { name: "content", label: "公告内容", type: "textarea", maxlength: 500, placeholder: "例：12 月 20 日凌晨 1 点到 3 点系统升级，网站可能打不开一会儿，别慌。", hint: "最多 500 字" },
+      { name: "starts_at", label: "从哪天开始显示", type: "date", hint: "不填就立刻显示" },
+      { name: "ends_at", label: "到哪天自动消失", type: "date", hint: "不填就一直显示，直到你手动关掉" },
+    ],
+    submitText: "发出去",
+    onSubmit: async function (data) {
+      try {
+        await Sanyi.api("/api/notices", "POST", {
+          content: data.content, starts_at: data.starts_at, ends_at: data.ends_at,
+        });
+        Sanyi.toast("公告发出去了");
+        await loadNotices();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+async function toggleNotice(id, enabled) {
+  try {
+    await Sanyi.api("/api/notices/" + id, "PUT", { enabled: enabled });
+    await loadNotices();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function delNotice(id) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉这条公告",
+    message: "删了就找不回来了。要是只是暂时不想显示，点「关掉」更稳当。",
+    okText: "删掉",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/notices/" + id, "DELETE");
+    await loadNotices();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function refreshAll() {
+  await Promise.all([loadCustomers(), loadExpiring(), loadNotices()]);
+}
+
+refreshAll();
+</script>
+{{end}}

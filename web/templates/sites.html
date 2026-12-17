@@ -48,7 +48,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管</th>{{end}}<th style="text-align:right">操作</th></tr>
+        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归属 · 到期</th>{{end}}<th style="text-align:right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Sites}}
@@ -79,13 +79,25 @@
             {{if and (not .Domain) (ne .Port 80)}}<div style="font-size:12px;color:#c25e00;margin-top:2px" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
           </td>
           <td>
-            {{if .Status}}
+            {{if eq .SuspendedBy "expired"}}
+              <span class="tag tag-red" title="到期自动停的，文件没删，续费就恢复"><i class="t-dot"></i>已到期</span>
+            {{else if .Status}}
               <span class="tag tag-green"><i class="t-dot"></i>运行中</span>
             {{else}}
               <span class="tag tag-gray"><i class="t-dot"></i>已停用</span>
             {{end}}
           </td>
-          {{if $.IsAdmin}}<td style="white-space:nowrap">{{userName .OwnerID}}</td>{{end}}
+          {{if $.IsAdmin}}
+          <td style="white-space:nowrap;font-size:12.5px">
+            <div><b>{{customerName .CustomerID}}</b></div>
+            {{if .ExpiresAt}}
+              <div style="margin-top:2px;{{if eq .SuspendedBy "expired"}}color:#c0392b{{else}}color:var(--text-2){{end}}">到期 {{.ExpiresAt}}</div>
+            {{else}}
+              <div class="sub" style="margin-top:2px">没设到期</div>
+            {{end}}
+            <div class="sub" style="margin-top:2px">管理员：{{userName .OwnerID}}</div>
+          </td>
+          {{end}}
           <td>
             <div class="ops" style="justify-content:flex-end">
               {{if .Status}}<a class="btn btn-sm" href="{{.AccessURL}}" target="_blank" rel="noopener">打开</a>{{end}}
@@ -98,6 +110,8 @@
               {{end}}
               <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
               <button class="btn btn-sm" onclick="editSite({{.ID}})">设置</button>
+              <button class="btn btn-sm" title="把站点挂到客户名下，或解绑" onclick="bindCustomer({{.ID}}, {{.CustomerID}})">客户</button>
+              <button class="btn btn-sm" title="线下收了钱，在这儿登记一笔，到期自动后推" onclick="renewSite({{.ID}})">续费</button>
               {{end}}
               <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
               {{if $.IsAdmin}}
@@ -915,6 +929,73 @@ async function delSite(id, name) {
     Sanyi.toast("网站已移除");
     location.reload();
   } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 绑客户：选一个客户挂上去，选 0 就是解绑
+async function bindCustomer(id, currentCustomerID) {
+  let customers = [];
+  try {
+    const d = await Sanyi.api("/api/customers");
+    customers = d.items || [];
+  } catch (e) {
+    Sanyi.toast("客户名单没拉下来，刷新再试", "error");
+    return;
+  }
+  const options = [{ value: "0", label: "不挂客户（解绑）" }].concat(
+    customers.map(function (c) { return { value: String(c.id), label: c.name }; }));
+  Sanyi.formDialog({
+    title: "站点挂到哪个客户名下",
+    fields: [{
+      name: "customer_id", type: "select", label: "客户",
+      value: String(currentCustomerID || "0"), options: options,
+      hint: "客户是买单的人，跟干活的站点管理员不是一回事",
+    }],
+    submitText: "保存",
+    onSubmit: async function (data) {
+      try {
+        await Sanyi.api(`/api/sites/${id}/customer`, "POST", {
+          customer_id: parseInt(data.customer_id, 10) || 0,
+        });
+        Sanyi.toast("归属改好了");
+        location.reload();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+// 续费：线下收了钱，登记一笔，到期日自动后推；到期停着的站自动恢复
+async function renewSite(id) {
+  Sanyi.formDialog({
+    title: "登记一笔续费",
+    desc: "钱在线下收，面板只记账。还没到期就从到期日次日接上，不浪费已买的天数。",
+    fields: [
+      { name: "amount", label: "收了多少钱（元）", type: "number", placeholder: "比如 500" },
+      { name: "months", label: "管多长时间（月）", type: "number", value: "12",
+        hint: "默认 12 个月，按月填数字就行" },
+      { name: "pay_method", label: "收款方式", type: "select", value: "offline",
+        options: [{ value: "offline", label: "线下记账（现在只有这个）" }],
+        hint: "在线支付的位置留好了，以后接微信/支付宝不用改这套流程" },
+      { name: "note", label: "备注", type: "textarea", advanced: true },
+    ],
+    submitText: "登记续费",
+    onSubmit: async function (data) {
+      try {
+        const d = await Sanyi.api(`/api/sites/${id}/renew`, "POST", {
+          amount: parseFloat(data.amount) || 0,
+          months: parseInt(data.months, 10) || 12,
+          pay_method: data.pay_method, note: data.note,
+        });
+        Sanyi.toast(d.msg || "续费登记好了");
+        location.reload();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
 }
 </script>
 {{end}}

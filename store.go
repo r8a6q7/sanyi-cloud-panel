@@ -20,6 +20,8 @@ type User struct {
 	Status    int    `json:"status"`
 	SessToken string `json:"sess_token,omitempty"` // 会话版本令牌：改密后更换使旧会话失效
 	CreatedAt string `json:"created_at"`
+	// AgreedAt 使用者点了"我看完了，同意"的时间。空 = 还没同意，登录后先押到同意页。
+	AgreedAt string `json:"agreed_at,omitempty"`
 }
 
 type Site struct {
@@ -47,8 +49,16 @@ type Site struct {
 	Remark    string `json:"remark"`
 	// OwnerID 站点归谁管。0 表示没分配，只有管理员能碰。
 	// 站点管理员只能看见、只能操作 OwnerID 等于自己的站。
-	OwnerID   int    `json:"owner_id"`
-	CreatedAt string `json:"created_at"`
+	OwnerID int `json:"owner_id"`
+	// CustomerID 这个站是哪个客户的（买单的人）。0 = 没挂客户。
+	// 和 OwnerID 不是一回事：OwnerID 是"哪个站点管理员干活"，CustomerID 是"这是谁的站"。
+	CustomerID int `json:"customer_id,omitempty"`
+	// ExpiresAt 到期日（YYYY-MM-DD）。只是续费记录的缓存，真源是 Renewals 最后一条。
+	ExpiresAt string `json:"expires_at,omitempty"`
+	// SuspendedBy 谁停的："" 正常 / "expired" 到期自动停 / "manual" 手动停。
+	// 续费时只恢复 expired 的，手动停的不会被误开。
+	SuspendedBy string `json:"suspended_by,omitempty"`
+	CreatedAt   string `json:"created_at"`
 	// 装过 WordPress 就记下后台账号。必须跟着台账一起落盘——只在内存里留着，
 	// 面板一重启（升级、改配置、机器重启）账号密码就彻底找不回来了，
 	// 用户只能去数据库里翻。列表接口那边会单独把这俩字段抹掉再返回，
@@ -158,6 +168,47 @@ type OperationLog struct {
 }
 
 // ---------- 存储 ----------
+// Customer 客户档案：谁买的站、怎么联系。
+type Customer struct {
+	ID      int    `json:"id"`
+	Name    string `json:"name"`
+	Phone   string `json:"phone"`
+	Wechat  string `json:"wechat"`
+	Company string `json:"company"`
+	Note    string `json:"note"`
+	// UserID 客户的登录账号（client 角色）。0 = 还没开登录账号。
+	UserID    int    `json:"user_id,omitempty"`
+	Status    int    `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
+// Announcement 一条公告。给客户看的通知，带生效时间窗，到点自动出现、到点自动消失。
+// StartsAt / EndsAt 都是 YYYY-MM-DD，留空表示"立刻生效"/"一直有效"。
+type Announcement struct {
+	ID        int    `json:"id"`
+	Content   string `json:"content"`
+	StartsAt  string `json:"starts_at,omitempty"`
+	EndsAt    string `json:"ends_at,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	CreatedAt string `json:"created_at"`
+}
+
+// Renewal 一笔续费/收款记录。站点到期日以这里最后一条为准。
+type Renewal struct {
+	ID     int     `json:"id"`
+	SiteID int     `json:"site_id"`
+	Amount float64 `json:"amount"`
+	// PayMethod 怎么收的：offline 线下记账（现在只有这个）。
+	// 支付通道预留：以后接微信/支付宝，这里写 wechat/alipay，老数据不冲突。
+	PayMethod string `json:"pay_method"`
+	// PayStatus 支付状态：paid 已收（线下确认）/ pending 待支付（留给在线支付）。
+	PayStatus  string `json:"pay_status"`
+	PeriodFrom string `json:"period_from"`
+	PeriodTo   string `json:"period_to"`
+	Note       string `json:"note"`
+	CreatedAt  string `json:"created_at"`
+}
+
 type Store struct {
 	mu     sync.Mutex
 	Users  []User         `json:"users"`
@@ -176,9 +227,12 @@ type Store struct {
 	Diags   []DiagItem    `json:"diagnostic_items"`
 	Tokens  []APIToken    `json:"api_tokens,omitempty"`
 	// AIDeploy 是每个站的 AI 部署开关和模式。默认没有记录 = 关闭 + 只检查。
-	AIDeploy []AIDeploySetting `json:"ai_deploy,omitempty"`
-	Settings map[string]string `json:"settings"`
-	Seq      map[string]int    `json:"seq"`
+	AIDeploy  []AIDeploySetting `json:"ai_deploy,omitempty"`
+	Customers []Customer        `json:"customers,omitempty"`
+	Renewals  []Renewal         `json:"renewals,omitempty"`
+	Notices   []Announcement    `json:"notices,omitempty"`
+	Settings  map[string]string `json:"settings"`
+	Seq       map[string]int    `json:"seq"`
 }
 
 func now() string { return time.Now().Format("2006-01-02 15:04:05") }

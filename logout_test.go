@@ -131,6 +131,9 @@ func TestSiteAdminCannotOpenSettingsPage(t *testing.T) {
 		withTestDB(t, func() {
 			admin := mkUser(1, "admin", RoleAdmin)
 			siteAdmin := mkUser(2, "siteguy", RoleSite)
+			// 这一条测的是"角色"和"改密码"的先后，协议确认上一轮已经点过了。
+			admin.AgreedAt = "2026-12-17 10:00:00"
+			siteAdmin.AgreedAt = "2026-12-17 10:00:00"
 			db.Users = []User{admin, siteAdmin}
 			db.Settings["multi_user_enabled"] = "1"
 			db.Settings["default_password_in_use"] = "1"

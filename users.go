@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	RoleAdmin = "admin"
-	RoleSite  = "site"
+	RoleAdmin  = "admin"
+	RoleSite   = "site"
+	RoleClient = "client"
 )
 
 var userNameRe = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
@@ -48,6 +49,12 @@ func currentUser(r *http.Request) *User {
 func isAdmin(r *http.Request) bool {
 	u := currentUser(r)
 	return u != nil && u.Role == RoleAdmin
+}
+
+// isClient 判断是不是客户账号。客户是只读身份：能看自己的站，任何写操作都不行。
+func isClient(r *http.Request) bool {
+	u := currentUser(r)
+	return u != nil && u.Role == RoleClient
 }
 
 // adminOnly 只有管理员能过的闸门。
@@ -82,6 +89,11 @@ func canTouchSite(r *http.Request, site *Site) bool {
 	if u.Role == RoleAdmin {
 		return true
 	}
+	// 客户：只能碰挂在自己名下的站（站 → 客户档案 → 客户登录账号）。
+	if u.Role == RoleClient {
+		cid := customerIDForUser(u.ID)
+		return cid != 0 && site.CustomerID == cid
+	}
 	return site.OwnerID != 0 && site.OwnerID == u.ID
 }
 
@@ -105,6 +117,16 @@ func visibleSites(r *http.Request) []Site {
 		return db.Sites
 	}
 	out := make([]Site, 0, len(db.Sites))
+	// 客户看到的是自己客户档案下的站。
+	if u.Role == RoleClient {
+		cid := customerIDForUser(u.ID)
+		for _, s := range db.Sites {
+			if cid != 0 && s.CustomerID == cid {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
 	for _, s := range db.Sites {
 		if s.OwnerID != 0 && s.OwnerID == u.ID {
 			out = append(out, s)
@@ -215,6 +237,9 @@ func apiUsersAdd(w http.ResponseWriter, r *http.Request) {
 func roleCn(role string) string {
 	if role == RoleAdmin {
 		return "管理员"
+	}
+	if role == RoleClient {
+		return "客户"
 	}
 	return "站点管理员"
 }
@@ -375,7 +400,11 @@ func apiMultiUserToggle(w http.ResponseWriter, r *http.Request) {
 func pageAuthAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return pageAuth(func(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin(r) {
-			http.Redirect(w, r, "/dashboard", http.StatusFound)
+			target := "/dashboard"
+			if u := currentUser(r); u != nil && u.Role == RoleClient {
+				target = "/client/sites"
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		next(w, r)

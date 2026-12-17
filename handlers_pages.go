@@ -129,7 +129,15 @@ func handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		failMu.Unlock()
 		db.logLogin(username, ip, "success", "登录成功")
 		issueSession(w, r, user.ID, user.Username, user.Role)
-		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		landing := "/dashboard"
+		if user.Role == RoleClient {
+			landing = "/client/sites"
+		}
+		// 第一回登录的人先把开工前那四句话看完。
+		if needsTerms(user) {
+			landing = "/agree"
+		}
+		http.Redirect(w, r, landing, http.StatusFound)
 		return
 	}
 
@@ -179,8 +187,12 @@ func pageBase(r *http.Request, active string) PageData {
 		isAdmin = true
 		roleName = "管理员"
 	}
+	isClient := false
+	if u := currentUser(r); u != nil && u.Role == RoleClient {
+		isClient = true
+	}
 	return PageData{Active: active, CurrentUsername: username, Avatar: avatar,
-		IsAdmin: isAdmin, RoleName: roleName,
+		IsAdmin: isAdmin, IsClient: isClient, RoleName: roleName,
 		DefaultPassInUse: db.getSetting("default_password_in_use") != "0",
 		SiteCount:        len(visibleSites(r)),
 		CertCount:        len(visibleCerts(r)),
@@ -189,6 +201,18 @@ func pageBase(r *http.Request, active string) PageData {
 
 func handleDashboard(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "dashboard", pageBase(r, "dashboard"))
+}
+
+func handleCustomers(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "customers", pageBase(r, "customers"))
+}
+
+func handleClientSites(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "client_sites", pageBase(r, "client_sites"))
+}
+
+func handleClientRenewals(w http.ResponseWriter, r *http.Request) {
+	renderPage(w, "client_renewals", pageBase(r, "client_renewals"))
 }
 
 // 已迁入真实模板的页面

@@ -159,6 +159,9 @@ func main() {
 	// 回收站"30 天到期自动清"也要真的自动，不能只在重启时才清。
 	startTrashJanitor()
 
+	// 到期巡检：到期自动换提示页、续费自动恢复。
+	startExpiryLoop()
+
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("服务启动失败: %v", err)
 	}

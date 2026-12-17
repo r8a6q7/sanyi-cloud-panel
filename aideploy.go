@@ -356,6 +356,12 @@ func aiDeploySite(id int) (Site, string, string) {
 func aiRequireTokenSite(r *http.Request, siteID int) *AIDeployIssue {
 	tok := currentAPIToken(r)
 	if tok == nil {
+		// 客户账号只读：网页是管理员和站点管理员维护的，客户不能自己推内容。
+		if isClient(r) {
+			return &AIDeployIssue{Error: "CLIENT_READONLY",
+				Msg:    "客户账号只能看，不能往网站上传或发布内容",
+				Action: "要改网页，联系给你服务的人"}
+		}
 		// 登录进来的人：按面板原来的归属规则来。
 		// 管理员随便；站点管理员只能碰自己名下的站，不然谁都能往别人的站上推网页。
 		var st *Site

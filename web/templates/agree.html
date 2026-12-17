@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>开工前 - {{.PanelName}}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script>
+    (function () {
+      try { document.documentElement.setAttribute("data-theme", localStorage.getItem("sanyi-theme") || "light"); }
+      catch (e) { document.documentElement.setAttribute("data-theme", "light"); }
+    })();
+  </script>
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card" style="max-width:560px">
+    <div class="logo">
+      <img src="/static/img/logo.svg" alt="logo">
+      <div>
+        <h2>{{.PanelName}}</h2>
+      </div>
+    </div>
+    <div class="sub">先把话说清楚，就四句，看完就能进</div>
+
+    <ol style="margin:0 0 20px 18px;padding:0;line-height:1.9;font-size:13.5px;color:var(--text-2)">
+      {{range .Terms}}<li style="margin-bottom:8px">{{.}}</li>{{end}}
+    </ol>
+
+    <label class="check-line" style="margin-bottom:18px">
+      <input type="checkbox" id="agree-box"> 我看完了，也同意
+    </label>
+
+    <div id="agree-err" class="alert alert-danger" style="display:none"></div>
+
+    <button class="btn btn-primary" id="agree-btn" style="width:100%;padding:12px;justify-content:center" disabled>同意，进面板</button>
+
+    <div class="foot" style="margin-top:18px">
+      面板版本 v{{.PanelVersion}}
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var box = document.getElementById("agree-box");
+  var btn = document.getElementById("agree-btn");
+  var err = document.getElementById("agree-err");
+
+  box.addEventListener("change", function () { btn.disabled = !box.checked; });
+
+  btn.addEventListener("click", async function () {
+    if (!box.checked) return;
+    btn.disabled = true;
+    btn.textContent = "记一下…";
+    err.style.display = "none";
+    try {
+      var res = await fetch("/api/agree", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      var d = await res.json();
+      if (d.code !== 0) throw new Error(d.msg || "没记上，再点一次");
+      location.href = "{{if .IsClient}}/client/sites{{else}}/dashboard{{end}}";
+    } catch (e) {
+      err.textContent = e.message;
+      err.style.display = "block";
+      btn.disabled = false;
+      btn.textContent = "同意，进面板";
+    }
+  });
+})();
+</script>
+</body>
+</html>

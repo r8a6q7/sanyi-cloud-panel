@@ -71,6 +71,8 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
   -o /tmp/sanyi-install.sh && sudo bash /tmp/sanyi-install.sh
 ```
 
+跑起来先打出四句话（怎么给的、数据在谁那儿、误操作谁担、备案谁负责），看完输 `agree` 回车才开始装；脚本/自动化里跑就加 `--agree`。
+
 装完直接开 **`http://你的服务器IP:8888`**
 
 - 账号 `admin`，初始密码安装时会打出来（也能 `cat /var/lib/sanyi-panel/initial_password.txt` 看）
@@ -137,6 +139,16 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
     <td valign="top">
       <b>数据库</b><br>
       建库自动配独立账号强密码，只让本机连；删库前先自动留一份。
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>客户与公告</b><br>
+      给客户开只读账号，只看自己的站；到期自动挂“已到期”提示页，不删文件；续费登记当场恢复；发一条公告，客户后台顶上就有横幅，到点自动出现消失。
+    </td>
+    <td valign="top">
+      <b>开工前四句话</b><br>
+      安装、首次登录各看一次，就四句白话，不塞小字。看明白点同意才进得去。
     </td>
   </tr>
   <tr>
