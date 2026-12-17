@@ -35,11 +35,16 @@ func safePath(rel string) (string, error) {
 	// 目录却不在他看的地方。落在站点根内的绝对路径直接认，根外的照旧拒绝。
 	if filepath.IsAbs(rel) {
 		clean := filepath.Clean(rel)
-		if !withinDir(clean, base) {
+		switch {
+		case clean == string(filepath.Separator):
+			// 有人习惯把站点根写成 "/"。这本来就是根，不是"跑到网站外面"。
+			rel = "."
+		case withinDir(clean, base):
+			if r, e := filepath.Rel(base, clean); e == nil {
+				rel = r
+			}
+		default:
 			return "", os.ErrPermission
-		}
-		if r, e := filepath.Rel(base, clean); e == nil {
-			rel = r
 		}
 	}
 	p, err := filepath.Abs(filepath.Join(base, rel))
@@ -435,16 +440,19 @@ func validRelPath(rel string) bool {
 // 没有 rels 就退回用 filename，老调用方不受影响。
 func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, uploadTotalMax)
+	// 同名文件默认不顶掉，先回一句问"要不要覆盖"；带了这个头才真覆盖。
+	overwrite := r.Header.Get("X-Sanyi-Overwrite") == "1"
 	mr, err := r.MultipartReader()
 	if err != nil {
 		failJSON(w, "没收到文件内容（浏览器可能太旧），换个浏览器或把文件拖进来试试", 1)
 		return
 	}
 	var (
-		baseRel string
-		rels    []string
-		saved   []string
-		skipped []string
+		baseRel   string
+		rels      []string
+		saved     []string
+		skipped   []string
+		conflicts []string
 	)
 	for {
 		part, perr := mr.NextPart()
@@ -468,13 +476,32 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(io.LimitReader(part, 4096))
 			rels = append(rels, string(b))
 		case "file":
-			if name, why := saveOneUpload(part, baseRel, &rels); why != "" {
+			if name, why, clashed := saveOneUpload(part, baseRel, &rels, overwrite); clashed {
+				conflicts = append(conflicts, name)
+			} else if why != "" {
 				skipped = append(skipped, why)
 			} else if name != "" {
 				saved = append(saved, name)
 			}
 		}
 		_ = part.Close()
+	}
+
+	// 有同名文件又没确认覆盖：一个都不写，问一句再传。
+	// 以前是直接顶上，用户传错一版、批量传重名，旧文件说没就没，连提示都没有。
+	if len(conflicts) > 0 && !overwrite {
+		sort.Strings(conflicts)
+		show := conflicts
+		if len(show) > 5 {
+			show = show[:5]
+		}
+		msg := "有 " + itoa(len(conflicts)) + " 个同名文件（" + strings.Join(show, "、")
+		if len(conflicts) > len(show) {
+			msg += " 等"
+		}
+		msg += "）。覆盖就是换成新传的这份，旧文件会放进回收站，30 天内能还原。确定覆盖吗？"
+		failJSON(w, msg, 2)
+		return
 	}
 
 	switch {
@@ -497,12 +524,12 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// saveOneUpload 落一个文件。返回 (写进去的相对路径, 没传成的原因)。
-// 两者都空表示这个 part 根本不是文件，不用管。
-func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string) (string, string) {
+// saveOneUpload 落一个文件。返回 (写进去的相对路径, 没传成的原因, 是不是撞了同名文件)。
+// 三项都空/假表示这个 part 根本不是文件，不用管。
+func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string, overwrite bool) (string, string, bool) {
 	name := part.FileName()
 	if name == "" {
-		return "", ""
+		return "", "", false
 	}
 	// 提示里只放前 60 个字符：碰到构造出来的超长文件名，提示框会被撑爆
 	short := name
@@ -522,43 +549,79 @@ func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string) (string
 	rel = strings.ReplaceAll(rel, "\\", "/")
 	rel = strings.TrimPrefix(rel, "./")
 	if !validRelPath(rel) {
-		return "", short + "（名字里带了 .. 或乱七八糟的字符）"
+		return "", short + "（名字里带了 .. 或乱七八糟的字符）", false
 	}
 	parent, err := safePath(baseRel)
 	if err != nil {
-		return "", short + "（要传到的目录不在网站范围内）"
+		return "", short + "（要传到的目录不在网站范围内）", false
 	}
 	// 目录被删了还停在旧页面，是最常见的一种"传不上去"，
 	// 底层会报一个含糊的错，页面只能说"磁盘满了"——纯误导，先讲清楚。
 	if fi, serr := os.Stat(parent); serr != nil || !fi.IsDir() {
-		return "", short + "（要传到的目录不在了，刷新页面回到存在的目录再传）"
+		return "", short + "（要传到的目录不在了，刷新页面回到存在的目录再传）", false
+	}
+	// 总根（/www/wwwroot）下面全是各网站的目录。文件直接扔这儿，等于落在所有网站外面，
+	// 界面上还不报错，用户根本找不到自己传的东西。让先点进一个网站。
+	if absRoot, e := filepath.Abs(NginxWebRoot); e == nil && filepath.Clean(parent) == filepath.Clean(absRoot) {
+		return "", short + "（这里是放各个网站的文件夹，先点进一个网站再往里传）", false
 	}
 	dst := filepath.Join(parent, filepath.FromSlash(rel))
 	if !withinBase(dst) {
-		return "", short + "（目标位置跑到网站外面去了）"
+		return "", short + "（目标位置跑到网站外面去了）", false
 	}
 	if _, busy := aiBusySiteOfPath(dst); busy {
-		return "", short + "（这个站正在发布新版本，等它跑完再传）"
+		return "", short + "（这个站正在发布新版本，等它跑完再传）", false
+	}
+	// 同名文件：不确认就不动，把名字带回去让上层统一问一句。
+	var oldMode os.FileMode
+	var undoOverwrite func()
+	if fi, serr := os.Stat(dst); serr == nil {
+		if fi.IsDir() {
+			return "", short + "（同名的是个文件夹，不能当文件覆盖）", false
+		}
+		if !overwrite {
+			return filepath.ToSlash(rel), "", true
+		}
+		oldMode = fi.Mode().Perm()
+		// 确认覆盖了：旧文件先挪进回收站再写新的。传错一版、批量重名，旧文件也能捞回来。
+		item, terr := moveToTrash(dst)
+		if terr != nil {
+			return "", short + "（旧文件没能放进回收站，为防丢失这次没覆盖）", false
+		}
+		// 写新文件要是失败，得把旧文件放回原处：不然站上首页直接 404，
+		// 用户只看到一句"写入失败"，还以为原来的还在。
+		undoOverwrite = func() { putTrashBack(item.ID, dst) }
 	}
 	if dir := filepath.Dir(dst); dir != filepath.Clean(parent) {
 		if err := siteMkdirAll(dir, 0o755); err != nil {
-			return "", short + "（子文件夹建不出来，多半是磁盘满了）"
+			return "", short + "（子文件夹建不出来，多半是磁盘满了）", false
 		}
 	}
 	// 先写同目录临时文件再改名顶上：中途出错（磁盘满最常见）不会把原来那个
 	// 文件毁成半截。siteCopyIn 全程走站点根句柄，落点不可能跳出去。
 	cr := &countReader{r: io.LimitReader(part, uploadPartMax+1)}
 	if err := siteCopyIn(dst, cr, 0o644); err != nil {
-		return "", short + "（写入失败，原来那个文件没动，多半是磁盘满了）"
+		if undoOverwrite != nil {
+			undoOverwrite()
+		}
+		return "", short + "（写入失败，原来那个文件没动，多半是磁盘满了）", false
 	}
 	if cr.n > uploadPartMax {
 		_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
-		return "", short + "（单个文件不能超过 256MB）"
+		if undoOverwrite != nil {
+			undoOverwrite()
+		}
+		return "", short + "（单个文件不能超过 256MB）", false
+	}
+	// 覆盖时旧文件被挪走了，新写入的是默认 0644。原来那份要是 0640（nginx 能读、别人不能读），
+	// 得给改回去，不然覆盖一次权限就松了。
+	if oldMode != 0 {
+		_ = os.Chmod(dst, oldMode)
 	}
 	// 站点目录是 root:root 的机器上，传上来就是 root:root，PHP 改不了自己这个文件
 	// （改个首页、存个缓存都失败）。跟解压那边一个口径：对齐到该有人的属主。
 	alignOwner(dst)
-	return rel, ""
+	return rel, "", false
 }
 
 // fileCopy 抽成变量，测试才能模拟"写到一半磁盘满了"。

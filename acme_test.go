@@ -45,9 +45,12 @@ func TestValidDomain(t *testing.T) {
 func TestAcmeHumanHint(t *testing.T) {
 	cases := map[string]string{
 		"Verify error: Connection refused": "80 端口验证没通过",
-		"NXDOMAIN looking up AAAA":         "域名解析有问题",
-		"too many rate limit":              "限流",
-		"some unknown weird error":         "证书没申请成功",
+		// NXDOMAIN 是"这个域名根本查不到"，不能再说成"A 记录没指对"，否则用户白折腾解析
+		"NXDOMAIN looking up AAAA":                               "查不到",
+		"no valid IP addresses found for a.example":              "解析还没指过来",
+		`"type":"urn:ietf:params:acme:error:rejectedIdentifier"`: "不认这个域名",
+		"too many rate limit":                                    "限流",
+		"some unknown weird error":                               "证书没申请成功",
 	}
 	for in, want := range cases {
 		if got := acmeHumanHint(in); !strings.Contains(got, want) {

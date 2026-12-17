@@ -198,7 +198,7 @@ function passDb(id, name) {
   Sanyi.formDialog({
     title: `改"${name}"的密码`,
     fields: [
-      { name: "password", label: "新密码", type: "password", placeholder: "8-64 位", hint: "改完记得同步更新网站配置文件里的数据库密码" },
+      { name: "password", label: "新密码", type: "password", placeholder: "8-64 位", hint: "改完会自动把新密码写进绑定网站的 wp-config.php（原文件留一份备份），不用你手动改" },
     ],
     onSubmit: async (data) => {
       if (!data.password || data.password.length < 8) return Sanyi.toast("新密码至少 8 位", "error");

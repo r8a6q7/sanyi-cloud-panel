@@ -94,6 +94,9 @@ func main() {
 	// 上次切 HTTPS 如果没站稳（nginx 没起来、配置被删），这里会自动退回 HTTP，
 	// 免得用户被永久锁在门外。
 	panelHTTPSBootCheck()
+	// 面板自己的端口如果被某个站点配置占着，先把它挪开。
+	// 不然接下来 listen 会失败、进程直接退出，用户连界面都进不去。
+	rescuePanelPort()
 	// 老版本生成的站点配置可能缺 .php 拦截段。趁还没接请求，先补一遍，
 	// 这样不会和"正在改站"的操作撞车。
 	repairSiteConfsOnBoot()

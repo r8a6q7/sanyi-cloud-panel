@@ -105,6 +105,7 @@ func checkSite(s Site, rec *Database) WPHealth {
 		})
 	}
 	items = append(items, probeHome(s))
+	items = append(items, probePublic(s))
 
 	h := WPHealth{SiteID: s.ID, Site: s.Name, Items: items, At: now()}
 	h.Level = worstOf(items)
@@ -154,7 +155,10 @@ func summarizeHealth(level string, items []WPHealthItem) string {
 	case healthBad:
 		return fmt.Sprintf("有 %d 项不对，站现在用不了：%s", bad, strings.Join(names, "、"))
 	case healthWarn:
-		return fmt.Sprintf("能打开，但有 %d 项要注意，下面写了怎么办", warn)
+		// 原来这里写的是"能打开，但……"，可这一层根本不知道外面能不能打开：
+		// 端口没在云安全组放行、域名没解析，本机自检全是绿的，用户打开一片白。
+		// 现在只承诺"配置查过的这些"，打不打得开交给下面的「外面能不能打开」那一项。
+		return fmt.Sprintf("配置没查出大问题，但有 %d 项要留意，下面写了怎么办", warn)
 	}
 	return "全部正常，这站可以用了"
 }
@@ -211,6 +215,77 @@ func judgeMem(mb int64) WPHealthItem {
 }
 
 // judgeHome 判首页探测结果。code 为 0 表示连不上。
+// probePublic 从"外面"的角度看一眼：用户拿手机能不能打开。
+//
+// 只查本机是不够的。云服务器默认只放行 80/443，新建的站分到 8085 这种端口，
+// 本机访问一切正常，外面根本连不进来；域名没解析、备案没过也是同一个结果。
+// 这些情况下如果体检还说"能打开"，用户就不会再去查网络，直接卡死——
+// 这是最伤信任的一类假话。
+//
+// 判 warn 不判 bad：从服务器自己往外连自己，部分云厂商不支持绕回来，
+// 连不上不一定是站坏了，所以只提醒、并告诉用户怎么一分钟确认。
+func probePublic(s Site) WPHealthItem {
+	it := WPHealthItem{Key: "public_reach", Label: "外面能不能打开", Page: "/sites"}
+	port := sitePortOf(s)
+	scheme := "http"
+	if port == 443 {
+		scheme = "https"
+	}
+
+	var addr string
+	domain := strings.TrimSpace(s.Domain)
+	if domain != "" {
+		addr = domain
+		if (scheme == "http" && port != 80) || (scheme == "https" && port != 443) {
+			addr = fmt.Sprintf("%s:%d", domain, port)
+		}
+	} else {
+		ip := cachedPublicIP()
+		if ip == "" {
+			it.Status = healthWarn
+			it.Detail = "读不到这台服务器的公网 IP，外面能不能打开这项测不了。"
+			it.Fix = "用手机流量打开网站地址试一下，能开就没问题。"
+			return it
+		}
+		addr = fmt.Sprintf("%s:%d", ip, port)
+	}
+
+	url := scheme + "://" + addr + "/"
+	client := &http.Client{
+		Timeout: 8 * time.Second,
+		Transport: &http.Transport{
+			DialContext:       (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		it.Status = healthWarn
+		it.Detail = "地址拼不出来，这项没测。"
+		return it
+	}
+	req.Header.Set("User-Agent", "SanyiPanel-Health/1.0")
+	resp, err := client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		it.Status = healthOK
+		it.Detail = fmt.Sprintf("从这台机器往外访问 %s 通了（返回 %d）。", addr, resp.StatusCode)
+		return it
+	}
+
+	it.Status = healthWarn
+	if domain != "" {
+		it.Detail = fmt.Sprintf("从这台机器访问 %s 没通。要么域名还没指到本机，要么云服务器的安全组没放行 %d 端口。", addr, port)
+		it.Fix = "先用手机流量打开网址试：能开就忽略这条；打不开就去域名管理看 A 记录、去云控制台看安全组。"
+	} else {
+		it.Detail = fmt.Sprintf("这个站没绑域名，只能用 IP 加端口访问，而 %d 端口从外面连不上。云服务器的安全组默认只开 80 和 443，这个端口多半没放行。", port)
+		it.Fix = fmt.Sprintf("去云控制台的安全组里把 %d 端口加进放行列表；不想折腾就给这个站绑个域名，用 80 访问。", port)
+	}
+	return it
+}
+
 func judgeHome(code int, body string, err error, addr string) WPHealthItem {
 	it := WPHealthItem{Key: "http", Label: "首页能不能打开", Page: "/sites"}
 	if err != nil || code == 0 {

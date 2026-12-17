@@ -263,6 +263,11 @@ const BATCH_MAX_BYTES = 120 * 1024 * 1024;
 
 function startQueue(items) {
   if (!items.length) return;
+  // 根目录是放各网站的壳子，不是站点。在这儿传文件会落到所有网站外面。
+  if (!curPath) {
+    Sanyi.toast("这里是放各个网站的文件夹，先点进一个网站，再往里面传文件");
+    return;
+  }
   // 起点目录先定死：传的过程中用户点去别的目录，剩下的批次也得传回原来那儿，
   // 不然一个文件夹会被劈成两半分在两个地方。
   const base = curPath;
@@ -322,7 +327,7 @@ function startQueue(items) {
 
 /* 真的发出去。用 XHR 不是为了炫技——fetch 拿不到上传进度，
    传一个几十兆的包，页面一直不动，人会以为卡死了去点第二遍。 */
-function postBatch(batch, base, onProgress, confirmed) {
+function postBatch(batch, base, onProgress, confirmed, overwrite) {
   return new Promise((resolve, reject) => {
     const fd = new FormData();
     fd.append("path", base);
@@ -333,18 +338,24 @@ function postBatch(batch, base, onProgress, confirmed) {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/files/upload");
     if (confirmed) xhr.setRequestHeader("X-Sanyi-Confirm", "1");
+    if (overwrite) xhr.setRequestHeader("X-Sanyi-Overwrite", "1");
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onerror = () => reject(new Error("连不上服务器，检查网络后重试"));
     xhr.onload = async () => {
       let data;
       try { data = JSON.parse(xhr.responseText); } catch (e) { return reject(new Error("服务器返回的内容看不懂")); }
       if (data.code === 2 && !confirmed) {
+        // 两种二次确认：同名文件覆盖、系统操作闸门。文案不一样，别混成一锅。
+        const isOverwrite = (data.msg || "").includes("同名文件");
         const ok = await Sanyi.confirmDialog({
-          title: "这一步会动系统", message: Sanyi.esc(data.msg || "确定继续？"),
-          danger: false, okText: "确认，动手", cancelText: "算了",
+          title: isOverwrite ? "有同名文件" : "这一步会动系统",
+          message: Sanyi.esc(data.msg || "确定继续？"),
+          danger: false,
+          okText: isOverwrite ? "覆盖" : "确认，动手",
+          cancelText: "算了",
         });
         if (!ok) return reject(new Error("已取消"));
-        try { resolve(await postBatch(batch, base, onProgress, true)); } catch (e) { reject(e); }
+        try { resolve(await postBatch(batch, base, onProgress, true, isOverwrite)); } catch (e) { reject(e); }
         return;
       }
       if (data.code !== 0) return reject(new Error(Sanyi.friendly(data.msg || "上传失败")));

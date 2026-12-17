@@ -135,7 +135,29 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 			continue
 		}
 		local := filepath.Join(nginxConfDir(), s.Name+".conf")
-		if _, err := os.Stat(local); err == nil {
+		if raw, err := os.ReadFile(local); err == nil {
+			// 本地这份要是面板自己生成的，就先拿台账重写一遍再谈发布。
+			// 上一次发布失败会在本地留下一份"根本没生效"的配置（端口改了、系统里还是老样子），
+			// 照它补发等于把错的又搬上去一次——真出过这种事：配置占住了面板自己的端口，
+			// 面板启动时 listen 失败退出，用户在界面上什么都做不了，只能上 SSH 手删文件。
+			if strings.Contains(string(raw), "# 三亿控云生成") {
+				domain := s.Domain
+				if domain == "" {
+					domain = s.Name
+				}
+				conf, rerr := renderNginxConf(s.Name, domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+				if rerr == nil && string(raw) != conf {
+					if werr := os.WriteFile(local, []byte(conf), 0o644); werr == nil {
+						raw = []byte(conf)
+						if s.Status == 1 {
+							if perr := publishNginx(s.Name, local); perr != nil {
+								failed++
+								continue
+							}
+						}
+					}
+				}
+			}
 			// 本地有配置，系统里没有，就照本地的补发一份。
 			if _, err := os.Stat(systemNginxConf(s.Name)); err == nil {
 				continue
@@ -180,4 +202,105 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 		fixed++
 	}
 	return fixed, failed
+}
+
+// rescuePanelPort 启动前最后一道保险：面板自己要监听的端口，如果被"面板自己发出去的
+// 站点配置"占着，先把那个站点挪开，别让面板自己起不来。
+//
+// 这个死结真发生过：有人把站点端口改成面板端口 → 发布失败、本地配置却留着 8888 →
+// 下次启动照本地补发到系统 nginx → nginx 抢走 8888 → 面板 listen 失败退出 →
+// 用户打开面板一片空白，界面上没有任何地方能救他，只能上 SSH 手删文件。
+func rescuePanelPort() {
+	if DemoMode || Port <= 0 || !portListeningFn(Port) {
+		return
+	}
+	entries, err := os.ReadDir(nginxConfDir())
+	if err != nil {
+		return
+	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	handled := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".conf")
+		if !safeToken(name) {
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), e.Name())
+		raw, rerr := os.ReadFile(local)
+		if rerr != nil || !strings.Contains(string(raw), "# 三亿控云生成") {
+			continue
+		}
+		if !portsContain(listenPortsOf(string(raw)), Port) {
+			continue
+		}
+		idx := -1
+		for i := range db.Sites {
+			if db.Sites[i].Name == name {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			// 台账里没有这个站：是以前删剩的残留，直接摘掉。
+			_ = unpublishNginx(name)
+			_ = os.Remove(local)
+			log.Printf("启动自救：配置 %s 占着面板端口 %d，台账里也没有这个站，已摘掉", e.Name(), Port)
+			handled++
+			continue
+		}
+		s := &db.Sites[idx]
+		// 台账端口正常（比如 8083），说明脏的只是本地文件，改回台账的端口就行；
+		// 台账本身就是面板端口，才重新分配一个空的。
+		want := sitePortOf(*s)
+		if want == Port {
+			want = pickFreeSitePort()
+		}
+		if want <= 0 || want == Port {
+			log.Printf("启动自救：站点 %s 占着面板端口 %d，但没找到能用的端口，先跳过", name, Port)
+			continue
+		}
+		domain := s.Domain
+		if domain == "" {
+			domain = name
+		}
+		conf, cerr := renderNginxConf(name, domain, siteDocRoot(*s), want, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+		if cerr != nil {
+			log.Printf("启动自救：站点 %s 的配置没能重新生成：%v", name, cerr)
+			continue
+		}
+		if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
+			log.Printf("启动自救：站点 %s 的本地配置写不进去：%v", name, werr)
+			continue
+		}
+		s.Port = want
+		if s.Status == 1 {
+			if perr := publishNginx(name, local); perr != nil {
+				log.Printf("启动自救：站点 %s 挪到 %d 没成：%v", name, want, perr)
+				continue
+			}
+		} else {
+			_ = unpublishNginx(name)
+		}
+		handled++
+		log.Printf("启动自救：站点 %s 原来占着面板端口 %d，已改到 %d，面板端口腾出来了", name, Port, want)
+	}
+	if handled > 0 {
+		db.save()
+		db.logOp("系统", "腾出面板端口", fmt.Sprintf("处理 %d 个站点配置，面板端口 %d", handled, Port))
+	}
+}
+
+// portsContain 端口列表里有没有这个端口。
+func portsContain(ports []int, want int) bool {
+	for _, p := range ports {
+		if p == want {
+			return true
+		}
+	}
+	return false
 }

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -25,6 +27,10 @@ type TrashItem struct {
 	Size         int64     `json:"size"`
 	DeletedAt    time.Time `json:"deleted_at"`
 	ExpireAt     time.Time `json:"expire_at"`
+	// Site 只在"删站点"时填：把站点本身的设置（域名、端口、PHP、备注、归属）一起存着，
+	// 还原时能跟着重建回来。以前只收文件，用户点了还原还得自己按同样的名字重建，
+	// 端口域名全想不起来——对新手等于没恢复。
+	Site *Site `json:"site,omitempty"`
 }
 
 func trashRoot() string { return filepath.Join(DataDir, trashDirName) }
@@ -85,6 +91,18 @@ func moveToTrash(absPath string) (*TrashItem, error) {
 	db.Trash = append(db.Trash, *item)
 	db.save()
 	return item, nil
+}
+
+// markTrashSite 把站点设置记到回收站那条记录上，删站点之后才还得了原样。
+func markTrashSite(trashID int, s Site) {
+	for i := range db.Trash {
+		if db.Trash[i].ID == trashID {
+			snap := s
+			db.Trash[i].Site = &snap
+			db.save()
+			return
+		}
+	}
 }
 
 // restoreTrash 还原一条记录到原位置
@@ -264,7 +282,7 @@ func dirSize(path string) int64 {
 func apiTrashList(w http.ResponseWriter, r *http.Request) {
 	items := []map[string]any{}
 	for _, t := range db.Trash {
-		items = append(items, map[string]any{
+		row := map[string]any{
 			"id":            t.ID,
 			"name":          t.Name,
 			"original_path": t.OriginalPath,
@@ -273,7 +291,16 @@ func apiTrashList(w http.ResponseWriter, r *http.Request) {
 			"size_str":      humanSize(t.Size),
 			"deleted_at":    t.DeletedAt.Format("2006-01-02 15:04"),
 			"expire_at":     t.ExpireAt.Format("2006-01-02"),
-		})
+		}
+		// 带上"这是个网站"，页面才能告诉用户：还原会把站一起接回来
+		if t.Site != nil {
+			row["site"] = map[string]any{
+				"name":   t.Site.Name,
+				"domain": t.Site.Domain,
+				"port":   sitePortOf(*t.Site),
+			}
+		}
+		items = append(items, row)
 	}
 	okJSON(w, map[string]any{"items": items, "keep_days": trashKeepDays}, "")
 }
@@ -281,9 +308,13 @@ func apiTrashList(w http.ResponseWriter, r *http.Request) {
 func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	orig := ""
+	var item TrashItem
+	found := false
 	for _, t := range db.Trash {
 		if t.ID == id {
 			orig = t.OriginalPath
+			item = t
+			found = true
 			break
 		}
 	}
@@ -297,10 +328,22 @@ func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.logOp(sessionOf(r).Username, "回收站还原", itoa(id))
-	// 还原一个整个站点目录：文件回来了，但面板里的站是删掉了的，
-	// 不说清楚，用户会以为站已经恢复、刷新一下就能打开。
+	// 删站点的时候把站点设置一起存了，这里把站本身也接回来。
+	// 只还文件不还站的话，用户点完"恢复"还得自己去建个同名站，端口域名全丢，等于没恢复。
+	if found && item.Site != nil {
+		msg, serr := rebuildSiteFromTrash(item)
+		if serr != nil {
+			okJSON(w, nil, "文件已还原到 "+orig+"，但站点没能自动接回来："+serr.Error()+"。可以到「我的网站」手动建一个同样的")
+			return
+		}
+		if msg != "" {
+			okJSON(w, nil, msg)
+			return
+		}
+	}
+	// 整站目录还原、但记录里没有站点信息（老版本删的）：说清楚现在是什么状态。
 	if filepath.Dir(orig) == filepath.Clean(NginxWebRoot) {
-		okJSON(w, nil, "文件已还原到 "+orig+"。站本身还得去「我的网站」按同样的名字重建一个才会接上")
+		okJSON(w, nil, "文件已还原到 "+orig+"。这条是旧版本删的，当时没存站点设置，站本身还得去「我的网站」按同样的名字重建一个才会接上")
 		return
 	}
 	okJSON(w, nil, "已还原到原位置")
@@ -319,4 +362,109 @@ func apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 	_ = emptyTrash()
 	db.logOp(sessionOf(r).Username, "清空回收站", "")
 	okJSON(w, nil, "回收站已清空")
+}
+
+// simpleAccessURL 不带请求上下文时拼一个访问地址（还原站点后用来说"打开哪看"）。
+func simpleAccessURL(s Site) string {
+	if d := strings.TrimSpace(s.Domain); d != "" {
+		return "http://" + d + "/"
+	}
+	ip := cachedPublicIP()
+	if p := sitePortOf(s); p != 80 {
+		return "http://" + ip + ":" + itoa(p) + "/"
+	}
+	return "http://" + ip + "/"
+}
+
+// rebuildSiteFromTrash 把"删站点"时一起存下的设置重新建回台账，并接上 nginx。
+// 文件这时候已经还原到原位置了，这里只负责让站重新跑起来。
+// 返回的是给用户看的一句话（成功时为空表示本来就不是站点，不需要重建）。
+func rebuildSiteFromTrash(item TrashItem) (string, error) {
+	if item.Site == nil {
+		return "", nil
+	}
+	s := *item.Site
+	if s.Name == "" || !safeToken(s.Name) {
+		return "", fmt.Errorf("这条记录里存的站点名字不能用，站得手动重建")
+	}
+	for _, o := range db.Sites {
+		if o.Name == s.Name {
+			return "", fmt.Errorf("已经有一个叫「%s」的站了，不用再建", s.Name)
+		}
+	}
+	// 原来的编号可能已经被别的站占了，换一个新号，别把别人的站顶掉。
+	used := false
+	for _, o := range db.Sites {
+		if o.ID == s.ID {
+			used = true
+			break
+		}
+	}
+	if used || s.ID <= 0 {
+		s.ID = db.next("site")
+	}
+	var notes []string
+	// 端口要是被别的程序占了，别硬抢，换一个空的。
+	if p := sitePortOf(s); p != 80 && p != 443 && portListeningFn(p) {
+		if np := pickFreeSitePort(); np > 0 && np != p {
+			notes = append(notes, "原来那个 "+itoa(p)+" 端口已经被别的程序占了，换成了 "+itoa(np)+" 端口")
+			s.Port = np
+		}
+	}
+	// 证书留在系统里、没跟着目录进回收站，可能早就没了。
+	if s.ForceHTTPS == 1 {
+		cp, kp := siteCertFor(s.Domain)
+		if strings.TrimSpace(s.Domain) == "" || cp == "" || kp == "" {
+			s.ForceHTTPS = 0
+			notes = append(notes, "https 证书不在了，「只让 https 访问」先关上了，可以重新申请一张再打开")
+		}
+	}
+	s.Status = 1
+	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+	if cerr != nil {
+		return "", cerr
+	}
+	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+		return "", fmt.Errorf("站点配置目录建不起来")
+	}
+	local := filepath.Join(nginxConfDir(), s.Name+".conf")
+	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+		return "", fmt.Errorf("站点配置写不进去")
+	}
+	if err := publishNginx(s.Name, local); err != nil {
+		_ = os.Remove(local)
+		return "", err
+	}
+	db.Sites = append(db.Sites, s)
+	// 列表按编号排，插回原来的位置，看着不乱。
+	sort.SliceStable(db.Sites, func(i, j int) bool { return db.Sites[i].ID < db.Sites[j].ID })
+	db.save()
+	msg := "站点「" + s.Name + "」也建回来了，打开 " + simpleAccessURL(s) + " 就能看"
+	if len(notes) > 0 {
+		msg += "（" + strings.Join(notes, "；") + "）"
+	}
+	return msg, nil
+}
+
+// putTrashBack 把刚挪进回收站的文件放回原处。
+// 只给"覆盖上传写到一半失败"兜底用：先挪走旧的、再写新的，新的没写成，
+// 旧的那份必须回到原位，不然站上那个文件就凭空没了。
+func putTrashBack(id int, dst string) {
+	src := trashItemPath(id)
+	_ = os.Remove(dst)
+	if err := os.Rename(src, dst); err != nil {
+		// 回收站在别的盘上（rename 跨盘不行）就复制回来；再不行就地留着，
+		// 用户还能从回收站里自己还原，总比假装成功强。
+		if cerr := copyTree(src, dst); cerr != nil {
+			return
+		}
+		_ = os.RemoveAll(src)
+	}
+	for i := range db.Trash {
+		if db.Trash[i].ID == id {
+			db.Trash = append(db.Trash[:i], db.Trash[i+1:]...)
+			db.save()
+			return
+		}
+	}
 }

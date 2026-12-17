@@ -150,7 +150,7 @@ func TestExternalDBPasswordRefused(t *testing.T) {
 	withTestDB(t, func() {
 		db.Dbs = append(db.Dbs, Database{ID: 3, Name: "cloud", Account: "u", Password: "old",
 			Host: "10.0.0.8", Port: 3306, External: true})
-		err := changeDatabasePassword(3, "New-Pass-1234")
+		_, err := changeDatabasePassword(3, "New-Pass-1234")
 		if err == nil {
 			t.Fatal("外部库的密码不该改得动")
 		}

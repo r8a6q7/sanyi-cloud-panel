@@ -102,7 +102,7 @@ func checkWebService() checkItem {
 			"先停用再启用；还不行就生成诊断包。"}
 	}
 	return checkItem{"web", "网站", stOK,
-		fmt.Sprintf("%d 个网站都能打开。", len(db.Sites)), ""}
+		fmt.Sprintf("%d 个网站都能在服务器上正常应答。", len(db.Sites)), ""}
 }
 
 // ---------- 自检 3：证书 ----------

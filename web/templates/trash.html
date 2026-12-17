@@ -48,7 +48,7 @@ async function loadTrash() {
       const ops = `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">还原</button>
         <button class="btn btn-sm btn-danger" data-act="purge" data-id="${id}">彻底删除</button>`;
       tbody.innerHTML += `<tr>
-        <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}</td>
+        <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}${t.site ? ` <span class="tag tag-yellow" title="这是删掉的网站。点「还原」会把文件和网站一起接回来，端口、域名、备注都照旧">网站：还原时一起建回来</span>` : ""}</td>
         <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.original_path)}</td>
         <td>${t.size_str}</td>
         <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}</td>

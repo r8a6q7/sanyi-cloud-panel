@@ -76,6 +76,7 @@
           <td>
             <div class="mono" style="font-size:12.5px">{{.RootPath}}</div>
             <div style="font-size:12px;color:var(--text-2);margin-top:2px">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span style="color:#c0392b">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
+            {{if and (not .Domain) (ne .Port 80)}}<div style="font-size:12px;color:#c25e00;margin-top:2px" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
           </td>
           <td>
             {{if .Status}}

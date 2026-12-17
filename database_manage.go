@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -259,11 +260,67 @@ func createDatabaseManual(in createDatabaseInput) (*Database, error) {
 	return rec, nil
 }
 
+// wpDbPasswordRe 匹配 wp-config.php 里 DB_PASSWORD 那一行（单双引号都认）。
+var wpDbPasswordRe = regexp.MustCompile(`(?m)(define\(\s*['"]DB_PASSWORD['"]\s*,\s*)(['"])(?:[^'"\\]|\\.)*(['"])(\s*\)\s*;)`)
+
+// syncWordPressDBPassword 把新密码写回站点里的 wp-config.php，改之前先把原文件备份。
+//
+// 为什么非得写：库密码一改，WordPress 下一秒就连不上库，整站白屏报"数据库连接错误"，
+// 而面板只说"密码已改好"。新手根本不知道 wp-config.php 是什么、在哪、改哪一行。
+// 找不到 wp-config.php 不算错——可能这个库还没接站，或者站不是 WordPress。
+func syncWordPressDBPassword(root, dbName, newPass string) ([]string, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, nil
+	}
+	// 两处都可能放着真在用的配置（有的站根目录一份、public 子目录一份）。
+	// 以前找到第一份就停，另一份留在旧密码，站点照样白屏——两处都改。
+	var done []string
+	cands := []string{
+		filepath.Join(root, "wp-config.php"),
+		filepath.Join(root, "public", "wp-config.php"),
+	}
+	for _, p := range cands {
+		raw, err := os.ReadFile(p) // #nosec G304 -- 路径由台账里的站点根目录拼出
+		if err != nil {
+			continue
+		}
+		txt := string(raw)
+		// 库名对不上就不动：同一台机器上可能放着好几套配置，改错一处就是另一站白屏。
+		if strings.TrimSpace(dbName) != "" && !strings.Contains(txt, dbName) {
+			continue
+		}
+		if !wpDbPasswordRe.MatchString(txt) {
+			continue
+		}
+		// 密码里可能有反斜杠和单引号，写进 PHP 单引号字符串要先转义，否则语法就炸了。
+		// 顺序不能反：先把反斜杠补成两个，再补单引号，不然会把刚补的反斜杠又转义一遍。
+		esc := strings.ReplaceAll(newPass, `\`, `\\`)
+		esc = strings.ReplaceAll(esc, `'`, `\'`)
+		replaced := wpDbPasswordRe.ReplaceAllStringFunc(txt, func(m string) string {
+			sub := wpDbPasswordRe.FindStringSubmatch(m)
+			if len(sub) < 5 {
+				return m
+			}
+			return sub[1] + "'" + esc + "'" + sub[4]
+		})
+		bak := p + ".sanyi-bak-" + time.Now().Format("20060102-150405")
+		if err := os.WriteFile(bak, raw, 0o600); err != nil { // #nosec G304 -- 同上
+			return done, fmt.Errorf("旧配置备份不出来，为防写坏，这次没动它")
+		}
+		if err := os.WriteFile(p, []byte(replaced), 0o600); err != nil { // #nosec G304 -- 同上
+			return done, fmt.Errorf("配置文件写不进去")
+		}
+		done = append(done, p)
+	}
+	return done, nil
+}
+
 // changeDatabasePassword 改某个库账号的密码，并同步台账。
-func changeDatabasePassword(id int, newPass string) error {
+// 返回的 note 是给用户看的补充说明（比如"已经同步写进网站的配置文件"），没内容就是空串。
+func changeDatabasePassword(id int, newPass string) (string, error) {
 	newPass = strings.TrimSpace(newPass)
 	if len(newPass) < 8 || len(newPass) > 64 {
-		return fmt.Errorf("新密码长度要在 8-64 位之间")
+		return "", fmt.Errorf("新密码长度要在 8-64 位之间")
 	}
 	idx := -1
 	for i := range db.Dbs {
@@ -273,26 +330,41 @@ func changeDatabasePassword(id int, newPass string) error {
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("数据库不存在")
+		return "", fmt.Errorf("数据库不存在")
 	}
 	rec := db.Dbs[idx]
 	// 外部库的密码在人家那台机器上改，面板改不了——我这边没有那台机器的 root，
 	// 就算有也不该伸手。让用户去云控制台改，改完回来重登记一次。
 	if rec.External {
-		return fmt.Errorf("这是外部数据库，密码得到那台机器上（或云控制台）改。改完把这条记录删掉，重新连一次就行")
+		return "", fmt.Errorf("这是外部数据库，密码得到那台机器上（或云控制台）改。改完把这条记录删掉，重新连一次就行")
 	}
 	if !mariadbReady() {
-		return fmt.Errorf("MariaDB 连不上，先确认它在运行")
+		return "", fmt.Errorf("MariaDB 连不上，先确认它在运行")
 	}
 	sql := fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s'; FLUSH PRIVILEGES;",
 		rec.Account, sqlEscape(newPass))
 	// 同样走标准输入，密码别进命令行参数。
 	if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
-		return fmt.Errorf("密码没改成功")
+		return "", fmt.Errorf("密码没改成功")
 	}
 	db.Dbs[idx].Password = newPass
 	db.save()
-	return nil
+
+	// 有站绑着这个库，就把新密码同步写进它的 wp-config.php，
+	// 不然 WordPress 立刻白屏，用户还得理解"数据库密码"和"配置文件"的关系。
+	var notes []string
+	for _, s := range db.Sites {
+		if strings.TrimSpace(rec.SiteName) == "" || s.Name != rec.SiteName {
+			continue
+		}
+		paths, err := syncWordPressDBPassword(siteDocRoot(s), rec.Name, newPass)
+		if err != nil {
+			notes = append(notes, "网站「"+s.Name+"」的配置文件没能自动改（"+err.Error()+"），需要手动把新密码填进 wp-config.php")
+		} else if len(paths) > 0 {
+			notes = append(notes, "网站「"+s.Name+"」的配置文件已同步成新密码（"+strings.Join(paths, "、")+"），旧文件备份在同目录 *.sanyi-bak-*")
+		}
+	}
+	return strings.Join(notes, "；"), nil
 }
 
 // ---------- HTTP handler ----------
@@ -355,10 +427,15 @@ func apiDatabasesUpdate(w http.ResponseWriter, r *http.Request) {
 func apiDatabasesPassword(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	m := jsonBody(r)
-	if err := changeDatabasePassword(id, strVal(m, "password")); err != nil {
+	note, err := changeDatabasePassword(id, strVal(m, "password"))
+	if err != nil {
 		failJSON(w, err.Error(), 1)
 		return
 	}
 	db.logOp(sessionOf(r).Username, "改数据库密码", itoa(id))
-	okJSON(w, nil, "密码已改好")
+	msg := "密码已改好"
+	if note != "" {
+		msg += "。" + note
+	}
+	okJSON(w, nil, msg)
 }

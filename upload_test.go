@@ -41,6 +41,10 @@ func TestUploadFailureKeepsOldFile(t *testing.T) {
 	NginxWebRoot = t.TempDir()
 	defer func() { NginxWebRoot = oldRoot }()
 
+	oldData := DataDir
+	DataDir = t.TempDir()
+	defer func() { DataDir = oldData }()
+
 	oldDBPath := DBPath
 	DBPath = filepath.Join(t.TempDir(), "store.json")
 	defer func() { DBPath = oldDBPath }()
@@ -66,7 +70,9 @@ func TestUploadFailureKeepsOldFile(t *testing.T) {
 	}
 	defer func() { fileCopy = oldCopy }()
 
+	// 目标同名，带上"确认覆盖"，让流程真的走到写入那一步
 	r := uploadReq(t, "mysite", "index.html", "<h1>新首页</h1>")
+	r.Header.Set("X-Sanyi-Overwrite", "1")
 	r = r.WithContext(context.WithValue(r.Context(), sessKey, &Session{Username: "admin", Role: RoleAdmin}))
 	w := httptest.NewRecorder()
 	apiFilesUpload(w, r)
@@ -96,10 +102,15 @@ func TestUploadFailureKeepsOldFile(t *testing.T) {
 	}
 }
 
-func TestUploadSuccessReplacesFile(t *testing.T) {
+// 同名文件不能再默默顶掉：先问一句；确认覆盖后旧文件进回收站，能捞回来。
+func TestUploadSameNameAsksFirst(t *testing.T) {
 	oldRoot := NginxWebRoot
 	NginxWebRoot = t.TempDir()
 	defer func() { NginxWebRoot = oldRoot }()
+
+	oldData := DataDir
+	DataDir = t.TempDir()
+	defer func() { DataDir = oldData }()
 
 	oldDBPath := DBPath
 	DBPath = filepath.Join(t.TempDir(), "store.json")
@@ -118,13 +129,29 @@ func TestUploadSuccessReplacesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 第一次：撞同名，只问一句，一个字节都不能动
 	r := uploadReq(t, "mysite", "index.html", "新内容")
 	r = r.WithContext(context.WithValue(r.Context(), sessKey, &Session{Username: "admin", Role: RoleAdmin}))
 	w := httptest.NewRecorder()
 	apiFilesUpload(w, r)
+	if !strings.Contains(w.Body.String(), `"code":2`) {
+		t.Fatalf("同名时应该先问一句，实际：%s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "同名文件") {
+		t.Fatalf("提示得说清是同名文件：%s", w.Body.String())
+	}
+	if got, _ := os.ReadFile(index); string(got) != "旧" {
+		t.Fatalf("没确认就把原文件顶掉了：%q", string(got))
+	}
 
-	if !strings.Contains(w.Body.String(), `"code":0`) {
-		t.Fatalf("正常上传失败了：%s", w.Body.String())
+	// 第二次：确认覆盖，才真替换；旧文件进回收站
+	r2 := uploadReq(t, "mysite", "index.html", "新内容")
+	r2.Header.Set("X-Sanyi-Overwrite", "1")
+	r2 = r2.WithContext(context.WithValue(r2.Context(), sessKey, &Session{Username: "admin", Role: RoleAdmin}))
+	w2 := httptest.NewRecorder()
+	apiFilesUpload(w2, r2)
+	if !strings.Contains(w2.Body.String(), `"code":0`) {
+		t.Fatalf("确认覆盖后仍然失败：%s", w2.Body.String())
 	}
 	got, _ := os.ReadFile(index)
 	if string(got) != "新内容" {
@@ -137,5 +164,15 @@ func TestUploadSuccessReplacesFile(t *testing.T) {
 	}
 	if fi.Mode().Perm() != 0o640 {
 		t.Fatalf("覆盖后权限被改成了 %v，nginx 可能读不到", fi.Mode().Perm())
+	}
+	if len(db.Trash) != 1 {
+		t.Fatalf("旧文件应该进回收站，实际回收站有 %d 条", len(db.Trash))
+	}
+	bak, rerr := os.ReadFile(trashItemPath(db.Trash[0].ID))
+	if rerr != nil {
+		t.Fatalf("回收站里的文件读不到：%v", rerr)
+	}
+	if string(bak) != "旧" {
+		t.Fatalf("回收站里不是旧内容：%q", string(bak))
 	}
 }

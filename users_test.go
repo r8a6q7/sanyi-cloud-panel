@@ -276,6 +276,9 @@ func TestSiteOwnerCanBeResetToZero(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.SetPathValue("id", "10")
 		r.AddCookie(reqAs(t, admin).Cookies()[0])
+		// 直接调 handler 没有中间件，登录态得自己塞进 context，
+		// 不然走到「记操作日志」那一步 sessionOf 是 nil，空指针。
+		r = withAdminSession(r)
 		apiSitesUpdate(httptest.NewRecorder(), r)
 		if db.Sites[0].OwnerID != 0 {
 			t.Fatalf("归属应改回 0，实际 %d", db.Sites[0].OwnerID)

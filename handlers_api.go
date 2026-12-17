@@ -46,7 +46,7 @@ func accessURLFor(r *http.Request, domain string, port int) string {
 // 别的程序监听着的都跳过，免得抢端口互相打架。
 func pickFreeSitePort() int {
 	for p := 8081; p < 9000; p++ {
-		if p == 8888 { // 面板自己
+		if p == Port { // 面板自己
 			continue
 		}
 		used := false
@@ -68,8 +68,36 @@ func pickFreeSitePort() int {
 	return 8080
 }
 
-// ---------- 请求 JSON 解析 ----------
-// 限制请求体大小，防止恶意大请求拖垮内存
+// checkSitePortUsable 建站/改端口之前先看一眼这个端口能不能用。
+// 面板自己占着的、SSH 和数据库这些系统服务的、被别的程序占着的，一律当场拦。
+// 不拦的后果很具体：用户看到"站点创建成功"，网站却打不开，
+// 而且这份坏配置还会卡住之后每一次配置变更。
+// 80 和 443 不拦——所有站共用这两个，由 nginx 自己分配。
+func checkSitePortUsable(port int) string {
+	if port <= 0 || port > 65535 {
+		return "端口填得不对，应该是 1 到 65535 之间的数字"
+	}
+	if port == Port {
+		return fmt.Sprintf("端口 %d 是面板自己在用的，网站不能用它。留空（用 80），或者填 8080 以上没被占的端口", port)
+	}
+	switch port {
+	case 22:
+		return "端口 22 是远程登录服务器（SSH）用的，网站占了它，你就登不进服务器了"
+	case 3306:
+		return "端口 3306 是数据库用的，网站占了它，数据库就连不上了"
+	case 6379:
+		return "端口 6379 是缓存服务（Redis）用的，网站占了它，缓存就不工作了"
+	}
+	if port == 80 || port == 443 {
+		return ""
+	}
+	if portListeningFn(port) {
+		return fmt.Sprintf("端口 %d 已经被别的程序占着了，网站用这个端口打不开。换一个没被占的（8080 以上一般都有空的）", port)
+	}
+	return ""
+}
+
+// ---------- 请求 JSON 解析 ----------// 限制请求体大小，防止恶意大请求拖垮内存
 func jsonBody(r *http.Request) map[string]any {
 	var m map[string]any
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -226,6 +254,12 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 	// 别让用户建完发现打不开。有域名的站照旧，多站可以共用 80。
 	if domain == "" && port == 80 && !shouldBeDefault80(name) {
 		port = pickFreeSitePort()
+	}
+	// 手填的端口先探一下。面板端口、SSH、数据库端口、被别的程序占着的端口，
+	// 在这儿拦住，比让用户建完发现"打不开、面板还说成功了"强得多。
+	if why := checkSitePortUsable(port); why != "" {
+		failJSON(w, why, 1)
+		return
 	}
 	php := intFromAny(m["php_enabled"], 0)
 	if php > 0 {
@@ -399,9 +433,13 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 			if site.RootPath != "" {
 				if _, err := os.Lstat(site.RootPath); err == nil {
 					// 目录挪失败不阻断台账删除，但必须说清楚，不能骗用户说进了回收站
-					if _, terr := moveToTrash(site.RootPath); terr != nil {
+					if it, terr := moveToTrash(site.RootPath); terr != nil {
 						trouble = append(trouble, "网站目录没挪进回收站（"+terr.Error()+"），文件还在 "+site.RootPath+" 原地")
 						db.logOp(sessionOf(r).Username, "站点目录未进回收站", site.RootPath)
+					} else if it != nil {
+						// 站点自己的设置也跟着存一份：还原的时候才能把站建回来，
+						// 不然用户点了"恢复"只有一堆文件，站还得自己重建。
+						markTrashSite(it.ID, site)
 					}
 				}
 			}
@@ -796,6 +834,17 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			s := &db.Sites[i]
 			oldDomain := strings.TrimSpace(s.Domain)
 			oldPort := sitePortOf(*s)
+			// 这个函数是先改内存、再发布 nginx、最后才落盘的。
+			// 中途任何一步失败（端口被占、发布失败）都得把内存改回原样：
+			// 否则页面上显示新端口、nginx 里还是老配置，台账和现实对不上，
+			// 下一次改配置还会顺着这份错台账继续错下去。
+			origSite := *s
+			savedOK := false
+			defer func() {
+				if !savedOK {
+					*s = origSite
+				}
+			}()
 			// 域名留空 = 取消绑定，改回用 IP 打开。以前只在"非空才写"，
 			// 用户把域名删干净保存，域名又冒出来了（跟备注那个坑一模一样）。
 			if _, ok := m["domain"]; ok {
@@ -839,6 +888,14 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				if p < 1 || p > 65535 {
 					failJSON(w, "端口要在 1~65535 之间", 1)
 					return
+				}
+				// 换端口前先探一下：面板自己占的、SSH、数据库、别人占着的，当场拦住。
+				// 端口没变就不探——它本来就在监听，探了会把自己当成"占用者"。
+				if p != oldPort {
+					if why := checkSitePortUsable(p); why != "" {
+						failJSON(w, why, 1)
+						return
+					}
 				}
 				s.Port = p
 			}
@@ -940,27 +997,44 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), sitePortOf(*s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
-			if cerr != nil {
-				failJSON(w, cerr.Error(), 1)
-				return
-			}
-			localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
-			_ = os.WriteFile(localConf, []byte(conf), 0o644)
-			// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
-			if s.Status == 1 {
-				// 改成"没域名 + 80"就是要占默认位，兜底先让位，不然两个 default_server 打架
-				if strings.TrimSpace(s.Domain) == "" && sitePortOf(*s) == 80 && shouldBeDefault80(s.Name) {
-					if err := yieldDefaultServer(); err != nil {
+			// 只动台账字段（比如备注、归属人）时不去碰 nginx：改个备注没必要重载，
+			// 更不能因为 nginx 那边一时出错，连备注都存不进去、还报一堆看不懂的话。
+			needPublish := s.Domain != origSite.Domain ||
+				sitePortOf(*s) != sitePortOf(origSite) ||
+				siteDocRoot(*s) != siteDocRoot(origSite) ||
+				s.PHPEnabled != origSite.PHPEnabled ||
+				s.PHPVersion != origSite.PHPVersion ||
+				s.ForceHTTPS != origSite.ForceHTTPS ||
+				s.PreferWWW != origSite.PreferWWW ||
+				s.Status != origSite.Status
+			if needPublish {
+				conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), sitePortOf(*s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+				if cerr != nil {
+					failJSON(w, cerr.Error(), 1)
+					return
+				}
+				localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
+				prevConf, prevErr := os.ReadFile(localConf)
+				_ = os.WriteFile(localConf, []byte(conf), 0o644)
+				// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
+				if s.Status == 1 {
+					// 改成"没域名 + 80"就是要占默认位，兜底先让位，不然两个 default_server 打架
+					if strings.TrimSpace(s.Domain) == "" && sitePortOf(*s) == 80 && shouldBeDefault80(s.Name) {
+						if err := yieldDefaultServer(); err != nil {
+							restoreConfFile(localConf, prevConf, prevErr)
+							failJSON(w, err.Error(), 1)
+							return
+						}
+					}
+					if err := publishNginx(s.Name, localConf); err != nil {
+						// 系统那份 publishNginx 自己撤了，面板目录这份也得退回去。
+						restoreConfFile(localConf, prevConf, prevErr)
 						failJSON(w, err.Error(), 1)
 						return
 					}
 				}
-				if err := publishNginx(s.Name, localConf); err != nil {
-					failJSON(w, err.Error(), 1)
-					return
-				}
 			}
+			savedOK = true
 			db.save()
 			_, _ = ensureDefaultServer()
 			db.logOp(sessionOf(r).Username, "更新站点", itoa(id))

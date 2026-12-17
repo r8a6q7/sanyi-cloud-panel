@@ -38,6 +38,11 @@ func TestExplainNginxErr(t *testing.T) {
 			`nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)`,
 			"占",
 		},
+		{
+			"listen 后面写了非端口（别的工具的坏配置）",
+			`nginx: [emerg] host not found in "abc" of the "listen" directive in /etc/nginx/conf.d/zz-bad.conf:1`,
+			"zz-bad.conf 第 1 行",
+		},
 	}
 	for _, c := range cases {
 		got := explainNginxErr(c.in)

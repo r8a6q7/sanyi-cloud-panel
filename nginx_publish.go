@@ -5,8 +5,10 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -36,15 +38,34 @@ func publishNginx(name, localConf string) error {
 	// 2. 校验配置；失败就删掉刚放进去的文件并回滚，保留 nginx 原状。
 	out, code, err := runRoot("nginx", []string{"-t"}, nginxOpTimeout)
 	if ok, _ := judgeNginxConf(out, err == nil && code == 0); !ok {
+		log.Printf("nginx -t 没通过（原始输出）：%s", firstLine(out))
 		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
 		return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", explainNginxErr(out))
 	}
 
-	// 3. 平滑重载，让新配置生效但不断开已有连接。
-	if err := reloadNginx(); err != nil {
+	// 3. 平滑重载，并且验真：reload 的退出码只说明"信号送到了"，
+	//    端口被占、证书文件缺失这些真正的失败，只有 error.log 里才有。
+	//    这一步不做，就会出现"面板说建好了、网站根本打不开"。
+	// #nosec G304 -- localConf 由 safeToken 校验过的站点名拼出，越不出配置目录
+	confBody, _ := os.ReadFile(localConf)
+	if err := reloadNginxChecked(string(confBody)); err != nil {
+		// 撤回刚发布的那份。留着它，后面每一次配置变更都会跟着失败，
+		// 用户会连着建好几个站，全是空欢喜。
+		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
 		return err
 	}
 	return nil
+}
+
+// restoreConfFile 把面板目录里的站点配置退回改动前的内容，原来没有这份就删掉。
+// 发布失败时必须退：留一份没生效的配置在那儿，下次启动会照着它补发到系统，
+// 错配置就这样被搬回去，严重时（比如端口改成了面板自己的）会把面板锁死。
+func restoreConfFile(path string, prev []byte, prevErr error) {
+	if prevErr == nil {
+		_ = os.WriteFile(path, prev, 0o644)
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // unpublishNginx 从系统 nginx 移除站点配置并重载（删站/停用用）。
@@ -60,8 +81,28 @@ func unpublishNginx(name string) error {
 	return reloadNginx()
 }
 
-// reloadNginx 优先用 systemd 平滑重载；没有 systemd（容器）时回退到 nginx -s reload。
+// reloadNginx 平滑重载并验真。不知道配置正文时只核对错误日志，不核对端口。
 func reloadNginx() error {
+	return reloadNginxChecked("")
+}
+
+// reloadNginxChecked 重载 + 验真。conf 是刚发布的配置正文，传空表示不核对端口。
+func reloadNginxChecked(conf string) error {
+	mark := nginxLogMarkFn()
+	if err := reloadNginxRaw(); err != nil {
+		return err
+	}
+	// 单测环境（runRootHook 已被替身占用）没有真 nginx，也没有真日志：
+	// 硬等时间、硬读 /var/log 只会让测试变慢和误报。
+	if runRootHook != nil {
+		return nil
+	}
+	return verifyNginxReload(mark, conf)
+}
+
+// reloadNginxRaw 只负责把信号送到：systemd 优先，容器里回退到 nginx -s reload。
+// 它返回 nil 只说明"信号送出去了"，不代表配置生效——验真在 reloadNginxChecked 里。
+func reloadNginxRaw() error {
 	if _, code, err := runRoot("systemctl", []string{"reload", "nginx"}, nginxOpTimeout); err == nil && code == 0 {
 		return nil
 	}
@@ -88,8 +129,35 @@ func explainNginxErr(out string) string {
 		return "配置里指向的目录或文件不存在，检查一下网站根目录还在不在"
 	case strings.Contains(low, "address already in use"):
 		return "端口被别的程序占着，换个端口或者先停掉占用的程序"
+	case strings.Contains(low, "host not found in"):
+		// 最常见的是 listen 后面写了不是端口号的东西，比如 listen abc;
+		if f := confFileInErr(out); f != "" {
+			return "服务器上有一份 nginx 配置写错了（listen 后面必须写端口号，不能写别的字），出问题的文件是 " + f + "。这份文件不属于这个网站，先把它改好或改名停掉再试"
+		}
+		return "服务器上有一份 nginx 配置写错了（listen 后面必须写端口号，不能写别的字），先把它改好再试"
+	case strings.Contains(low, "invalid port") || strings.Contains(low, "invalid number of arguments in"):
+		return "端口填得不对，只能是 1 到 65535 之间的数字，改一下再试"
 	}
-	return firstLine(out)
+	// 实在认不出来的，也别把整段英文甩出去：告诉用户是哪份文件坏了、这一步已经撤回，
+	// 原始报错同时写进面板日志，真有需要再去看。
+	if f := confFileInErr(out); f != "" {
+		return "nginx 不接受这份配置，问题出在 " + f + "。这一步已经撤回，网站还是原来的样子"
+	}
+	return "nginx 不接受这份配置，这一步已经撤回，网站还是原来的样子"
+}
+
+// 报错里带的配置文件名（可能还有行号），用来告诉用户"是哪个文件坏了"。
+var confFileInErrRe = regexp.MustCompile(`(/[^\s:]*\.conf)(?::(\d+))?`)
+
+func confFileInErr(out string) string {
+	m := confFileInErrRe.FindStringSubmatch(out)
+	if m == nil {
+		return ""
+	}
+	if m[2] != "" {
+		return m[1] + " 第 " + m[2] + " 行"
+	}
+	return m[1]
 }
 
 // judgeNginxConf 判断 nginx -t 的结果到底是"配置真坏了"还是"这个环境测不了"。

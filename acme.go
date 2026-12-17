@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"log"
 	"net/mail"
 	"os"
 	"os/exec"
@@ -391,7 +392,10 @@ func issueCertificateFilesMulti(names []string, email string) (*SSLCert, error) 
 	if err != nil {
 		// 已签发过、证书仍有效时 acme.sh 返回非零提示“无需重复申请”，可继续走安装步骤
 		if !acmeSaysSkip(out) && !strings.Contains(out, "Cert exists") {
-			return nil, fmt.Errorf("%s：%s", acmeHumanHint(out), tailLog(out))
+			// 原始输出只进日志：里面混着 acme.sh 的记账信息、甚至 /root/.acme.sh 这种
+			// 服务器内部路径，直接甩给用户既看不懂，也不该让他看见。
+			log.Printf("证书申请失败（%s）：%s", strings.Join(clean, ","), tailLog(out))
+			return nil, fmt.Errorf("%s", acmeHumanHint(out))
 		}
 	}
 	if code == -1 {
@@ -494,7 +498,8 @@ func renewCertificateFiles(domain string, force bool) (skipped bool, err error) 
 		if acmeSaysSkip(out) {
 			return true, nil
 		}
-		return false, fmt.Errorf("%s：%s", acmeHumanHint(out), tailLog(out))
+		log.Printf("证书续期失败（%s）：%s", domain, tailLog(out))
+		return false, fmt.Errorf("%s", acmeHumanHint(out))
 	}
 	// 续期后重新安装到固定路径，保证文件是最新的
 	fullchain := filepath.Join(sslDirFor(domain), "fullchain.pem")
@@ -643,9 +648,16 @@ func acmeHumanHint(out string) string {
 	case strings.Contains(s, "verify error") || strings.Contains(s, "challenge") ||
 		strings.Contains(s, "timeout") || strings.Contains(s, "connection refused"):
 		return "80 端口验证没通过：先确认云服务器安全组放行了 80 端口、本机防火墙没拦，再确认域名已经解析到这台服务器"
+	case strings.Contains(s, "nxdomain") || strings.Contains(s, "no such host") ||
+		strings.Contains(s, "domain name not found") || strings.Contains(s, "does not exist"):
+		// 这种是"这个域名压根不存在"，让用户去改解析等于让他白忙。
+		return "这个域名查不到：先确认没把名字打错，而且域名是真注册过的。刚注册的域名要等一会儿才生效"
+	case strings.Contains(s, "rejectedidentifier") || strings.Contains(s, "invalid domain") ||
+		strings.Contains(s, "not a valid domain"):
+		return "发证机构不认这个域名：多半是没注册，或者名字写错了。先确认这个域名本身能正常打开，再来申请"
 	case strings.Contains(s, "no valid ip") || strings.Contains(s, "not resolve") ||
-		strings.Contains(s, "dns") || strings.Contains(s, "nxdomain"):
-		return "域名解析有问题：到域名管理里确认 A 记录指向了这台服务器的公网 IP，改完等几分钟再试"
+		strings.Contains(s, "dns"):
+		return "域名解析还没指过来：到域名管理里把 A 记录改成这台服务器的公网 IP，改完等几分钟再试"
 	case strings.Contains(s, "unauthorized"):
 		return "验证没通过，多半是域名没解析对，或 80 端口外面访问不到"
 	case strings.Contains(s, "nginx") || strings.Contains(s, "webroot"):
