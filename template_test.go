@@ -96,8 +96,8 @@ func TestAdminOnlyBlocksHiddenForSiteRole(t *testing.T) {
 
 	cases := []struct{ page, marker, why string }{
 		{"dashboard", "<h3>现在状态怎么样</h3>", "自检卡片（要读系统层）"},
-		{"dashboard", "<h3>最费资源的 15 个程序</h3>", "进程列表（别人的事）"},
-		{"settings", "<h3>给面板加把锁（HTTPS）</h3>", "面板 HTTPS（改监听地址）"},
+		{"dashboard", "最费资源的 15 个程序", "进程列表（别人的事）"},
+		{"settings", "<h3>面板也走 HTTPS</h3>", "面板 HTTPS（改监听地址）"},
 		{"settings", "<h3>操作日志</h3>", "操作日志（全站记录）"},
 		{"settings", `id="user-rows"`, "账号表格"},
 		{"ssl", `onclick="openApply()"`, "申请证书入口"},

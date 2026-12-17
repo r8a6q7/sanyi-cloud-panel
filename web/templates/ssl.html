@@ -1,5 +1,5 @@
-{{define "page_title"}}网站加密锁{{end}}
-{{define "crumb"}}给网站加个小锁，浏览器显示“安全”{{end}}
+{{define "page_title"}}SSL 证书{{end}}
+{{define "crumb"}}给网站装上证书，网址变成 https{{end}}
 
 {{define "tools"}}
   {{if .IsAdmin}}
@@ -12,12 +12,15 @@
 {{end}}
 
 {{define "content"}}
-<div class="hint-box">
-  <b>加锁有什么用？</b> 加了之后浏览器地址栏显示小锁，访客填东西更放心。
-  点上面「申请免费证书」，<b>面板会自动用 acme.sh 向 Let's Encrypt 申请并装好，不用你敲命令</b>。
-  申请前先确认两件事：域名已经解析到这台服务器、云服务器安全组放行了 80 端口。
-  证书到期前会自动续期；万一没续上，点这一行的「续期」就行。
-</div>
+<details class="fold">
+  <summary><b>证书有什么用？申请前要准备什么？</b></summary>
+  <div class="fold-body">
+    <div>装好之后网址从 http 变成 https，浏览器地址栏显示小锁，访客填东西更放心。</div>
+    <div>点右上角「申请免费证书」，面板自己向 Let's Encrypt 申请并装好，不用敲命令。</div>
+    <div>申请前先确认两件事：<b>域名已经解析到这台服务器</b>、<b>云服务器安全组放行了 80 端口</b>。</div>
+    <div>证书到期前会自动续期；万一没续上，点那一行的「续期」就行。</div>
+  </div>
+</details>
 <!-- 点了「开始申请」弹窗一关就什么都没了，得干等十几秒到一分钟，不知道跑没跑。
      这块进度条常驻在页面顶部：点完就出现，几步跑到头再自动刷新。 -->
 <div id="ssl-progress" class="card" style="display:none;margin-bottom:16px;border-color:var(--accent);padding:16px 18px">
@@ -31,6 +34,7 @@
   <div id="ssl-pg-stage" style="margin-top:10px;font-size:13px;color:var(--text-2);line-height:1.6">正在准备……</div>
 </div>
 
+{{if .Certs}}
 <div class="grid grid-3" style="margin-bottom:16px">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
@@ -48,11 +52,12 @@
     <div class="extra">已经在管的证书</div>
   </div>
 </div>
+{{end}}
 
 <div class="card">
   <div class="table-wrap">
     <table class="table">
-      <thead>
+      <thead{{if not .Certs}} style="display:none"{{end}}>
         <tr><th>哪个网站（域名）</th><th>谁签的</th><th>到期时间</th><th>状态</th><th>备注</th><th style="text-align:right">操作</th></tr>
       </thead>
       <tbody>
@@ -83,7 +88,13 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="6"><div class="empty"><p>{{if $.IsAdmin}}暂无证书，点右上角「申请免费证书」就能自动申请{{else}}你名下的网站还没有证书。要加证书找管理员{{end}}</p></div></td></tr>
+        <tr><td colspan="6">
+          <div class="empty" style="padding:40px 16px">
+            <p style="font-size:14px;color:var(--text)"><b>{{if $.IsAdmin}}还没有证书{{else}}你名下的网站还没有证书{{end}}</b></p>
+            <p style="margin-top:6px">{{if $.IsAdmin}}网站绑好域名、解析到这台机器以后，点下面的按钮，面板自己去申请、装好、续期，你什么都不用填{{else}}要用 https 找管理员，管理员几分钟就能装好{{end}}</p>
+            {{if $.IsAdmin}}<p style="margin-top:14px"><button class="btn btn-primary" onclick="openApply()">申请免费证书</button></p>{{end}}
+          </div>
+        </td></tr>
         {{end}}
       </tbody>
     </table>
@@ -160,7 +171,7 @@ function sslProgressPaint(s) {
     const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
     stage.innerHTML = "<b>" + Sanyi.esc(head) + "</b>" +
       (rest ? '<br><span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</span>" : "") +
-      '<br><span style="color:var(--text-3)">按上面说的改好，再点一次「申请免费证书」就行。</span>';
+      '<br><span style="color:var(--text-3)">按上面说的改好，再点一次"申请免费证书"就行。</span>';
     return;
   }
   title.textContent = s.domain ? ("正在给 " + Sanyi.esc(s.domain) + " 申请证书") : "正在申请证书";
@@ -263,7 +274,7 @@ async function openApply(preferID) {
 
   const opts = items.map((it) => {
     const shown = it.domain_cn || it.domain;
-    // 绑了站点的写成「网站名（域名）」，只从 nginx 配置里捞出来的就直接显示域名，
+    // 绑了站点的写成"网站名（域名）"，只从 nginx 配置里捞出来的就直接显示域名，
     // 别把 nginx：gw.conf 这种内部文件名摆到用户面前。
     let label = it.site_id && it.from ? (it.from + "（" + shown + "）") : shown;
     label += " · " + dnsBadge(it);
@@ -271,7 +282,7 @@ async function openApply(preferID) {
   });
   opts.push({ value: "manual", label: "都不对，我自己填域名" });
 
-  // 默认选谁：从网站列表点「去申请」过来的就选那一个；
+  // 默认选谁：从网站列表点"去申请"过来的就选那一个；
   // 否则选第一个"指向本机、还没锁"的；再不行选第一个指向本机的。
   let def = "manual";
   if (preferID && items.some((it) => String(it.site_id) === String(preferID))) {
@@ -296,10 +307,10 @@ async function openApply(preferID) {
   }
   fields.push({
     name: "domain",
-    label: items.length ? "域名（只有上面选了「自己填」才用这里）" : "要签证书的域名",
+    label: items.length ? "域名（选「自己填」才用）" : "要签证书的域名",
     placeholder: "在这里填域名，比如 example.com",
     hint: items.length
-      ? "上面选好就不用管这一栏"
+      ? "上面已经选好网站了，这一栏可以空着；只有上面选了「都不对，我自己填域名」才在这里填"
       : "这台机器的网站还没绑域名，所以面板找不到现成的域名。这里直接填要签的那个（比如 example.com），填完会当场查一遍有没有指到本机。",
   });
   fields.push({ name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
@@ -354,7 +365,7 @@ async function openApply(preferID) {
   });
 
   // 在"要不要连 www 一起申请"下面挂一行预览：
-  // 「这张证书将包含：www.sishuix.com、sishuix.com」。
+  // "这张证书将包含：www.sishuix.com、sishuix.com"。
   // 有这一行，用户就不会再问"我解析了两个域名，怎么只能填一个"——
   // 填一个，另一个是自动带上的，白纸黑字摆在那儿。
   if (!mask) return;
@@ -401,7 +412,7 @@ async function openApply(preferID) {
   refresh();
 }
 
-// 从网站列表点「去申请」过来会带 ?apply=站点ID，进来就弹窗并选好那个站，
+// 从网站列表点"去申请"过来会带 ?apply=站点ID，进来就弹窗并选好那个站，
 // 少一步操作就是少一次点错的机会。
 (function () {
   const want = new URLSearchParams(location.search).get("apply");

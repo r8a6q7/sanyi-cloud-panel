@@ -55,6 +55,8 @@ type PageData struct {
 	// 注意：这只管"看得见什么"，真正的拦截在后端闸门，藏菜单不等于有权限。
 	IsAdmin  bool
 	RoleName string
+	// SettingsTab 记住设置页当前停在哪一页（sec/notice/update/api），刷新和分享链接都能回到原位
+	SettingsTab string
 	// 各页面扩展字段
 	Sites     []Site
 	Databases []Database

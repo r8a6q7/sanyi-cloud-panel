@@ -91,13 +91,13 @@ func runSecurityChecks() []secCheck {
 	// 2) 面板是不是在公网上裸着跑 HTTP
 	if !panelHTTPSOn() {
 		out = append(out, secCheck{
-			Key: "https", Title: "面板的加密（HTTPS）", Status: "warn",
+			Key: "https", Title: "面板访问有没有加密（HTTPS）", Status: "warn",
 			Detail: "面板现在用 http 明文跑，你和面板之间传的东西（包括登录密码）在同一条网络链路上能被看见。",
 			Fix:    "在下面「面板 HTTPS」里开一下，没域名可以用自签证书",
 		})
 	} else {
 		out = append(out, secCheck{
-			Key: "https", Title: "面板的加密（HTTPS）", Status: "ok",
+			Key: "https", Title: "面板访问有没有加密（HTTPS）", Status: "ok",
 			Detail: "面板已经走 HTTPS 了。", Fix: "",
 		})
 	}

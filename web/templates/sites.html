@@ -31,7 +31,9 @@
   </div>
 </div>
 {{end}}
-<div class="hint-box">
+<details class="fold">
+  <summary><b>这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
+  <div class="fold-body">
   {{if .IsAdmin}}
   <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
   别的都不用管，默认设置是对的。<br>
@@ -40,18 +42,21 @@
   <b>这里是你负责的网站。</b> 能看运行状态、能开关。要改域名、改配置、传文件，找管理员。
   列表里没有的网站，是没分给你的，或者说不用你管。
   {{end}}
-</div>
+  </div>
+</details>
 <div class="card">
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>网站名字</th><th>访问用的域名</th><th>加密锁</th><th>文件放在哪</th><th>端口</th><th>PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管</th>{{end}}<th>创建时间</th><th style="text-align:right">操作</th></tr>
+        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管</th>{{end}}<th style="text-align:right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Sites}}
         <tr>
-          <td><b>{{.Name}}</b></td>
-          <td>{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}<span style="color:var(--text-2)">没绑域名，用 IP 打开</span>{{end}}</td>
+          <td>
+            <b title="建于 {{.CreatedAt}}">{{.Name}}</b>
+            <div style="font-size:12px;color:var(--text-2);margin-top:2px">{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}没绑域名，用 IP 打开{{end}}</div>
+          </td>
           <td>
             {{if eq .CertState "ok"}}
               <span class="tag tag-green" title="浏览器地址栏会显示小锁"><i class="t-dot"></i>{{.CertText}}</span>
@@ -62,15 +67,16 @@
             {{else if eq .CertState "broken"}}
               <span class="tag tag-red" title="配置文件里写着 443，但证书文件不在——这样 nginx 重载会失败，网站会整站打不开"><i class="t-dot"></i>{{.CertText}}</span>
             {{else if eq .CertState "none"}}
-              <span class="tag tag-gray" title="没证书，地址栏显示不安全">没加锁</span>
+              <span class="tag tag-gray" title="没证书，地址栏显示不安全">没装证书</span>
               {{if $.IsAdmin}}<a class="btn btn-sm" style="margin-left:6px;vertical-align:middle" href="/ssl?apply={{.ID}}" title="点一下就带着这个网站的域名去申请，不用再手填">去申请</a>{{end}}
             {{else}}
               <span style="color:var(--text-2)">没域名</span>
             {{end}}
           </td>
-          <td class="mono" style="color:var(--text-2)">{{.RootPath}}</td>
-          <td class="mono">{{.Port}}</td>
-          <td class="mono" style="color:var(--text-2)">{{if .PHPEnabled}}{{if .PHPVersion}}{{.PHPVersion}}{{else}}<span style="color:#c0392b">未设</span>{{end}}{{else}}—{{end}}</td>
+          <td>
+            <div class="mono" style="font-size:12.5px">{{.RootPath}}</div>
+            <div style="font-size:12px;color:var(--text-2);margin-top:2px">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span style="color:#c0392b">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
+          </td>
           <td>
             {{if .Status}}
               <span class="tag tag-green"><i class="t-dot"></i>运行中</span>
@@ -79,19 +85,18 @@
             {{end}}
           </td>
           {{if $.IsAdmin}}<td style="white-space:nowrap">{{userName .OwnerID}}</td>{{end}}
-          <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
               {{if .Status}}<a class="btn btn-sm" href="{{.AccessURL}}" target="_blank" rel="noopener">打开</a>{{end}}
               {{if $.IsAdmin}}
               {{if hasWP $.Databases .Name}}
-              <button class="btn btn-sm" onclick="showWP({{.ID}})">已装博客·看账号</button>
+              <button class="btn btn-sm" onclick="showWP({{.ID}})">博客账号</button>
               <button class="btn btn-sm" title="查这个站现在有没有毛病：文件缺不缺、扩展齐不齐、数据库通不通、首页能不能打开" onclick="openHealth({{.ID}}, this.dataset.name)" data-name="{{.Name}}">体检</button>
               {{else}}
-              <button class="btn btn-sm{{if .PHPEnabled}} btn-primary{{end}}" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}"{{if not .PHPEnabled}} title="这个站现在是普通网页，没开 PHP。装 WordPress 会顺带把 PHP 打开，并把 WordPress 的文件铺进这个目录"{{end}}>装 WordPress</button>
+              <button class="btn btn-sm{{if .PHPEnabled}} btn-primary{{end}}" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}"{{if not .PHPEnabled}} title="这个站现在是普通网页，没开 PHP。装 WordPress 会顺带把 PHP 打开，并把 WordPress 的文件铺进这个目录"{{end}}>装博客</button>
               {{end}}
               <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
-              <button class="btn btn-sm" onclick="editSite({{.ID}})">修改</button>
+              <button class="btn btn-sm" onclick="editSite({{.ID}})">设置</button>
               {{end}}
               <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
               {{if $.IsAdmin}}
@@ -101,7 +106,7 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="{{if $.IsAdmin}}9{{else}}8{{end}}"><div class="empty"><p>{{if $.IsAdmin}}还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个{{else}}还没有网站分给你。等管理员在账号里把网站指到你名下，这里就会出现{{end}}</p></div></td></tr>
+        <tr><td colspan="{{if $.IsAdmin}}6{{else}}5{{end}}"><div class="empty"><p>{{if $.IsAdmin}}还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个{{else}}还没有网站分给你。等管理员在账号里把网站指到你名下，这里就会出现{{end}}</p></div></td></tr>
         {{end}}
       </tbody>
     </table>
@@ -275,7 +280,7 @@ async function openAddSite() {
           : "";
         await Sanyi.confirmDialog({
           title: "网站建好了",
-          message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>现在去「网站文件」把网页传上去，刷新这个网址就能看到。${portNote}`,
+          message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>现在去"网站文件"把网页传上去，刷新这个网址就能看到。${portNote}`,
           okText: "知道了",
           hideCancel: true,
         });
@@ -487,7 +492,7 @@ async function installWP(id, name) {
     const opts = [{ value: "0", label: "用这台机器上的库（自动建一个）" }]
       .concat(ext.map((d) => ({ value: String(d.id), label: `用外部库 ${d.host} / ${d.name}` })));
     Sanyi.formDialog({
-      title: `「${name}」用哪个数据库`,
+      title: `"${name}"用哪个数据库`,
       fields: [{ name: "db_id", label: "数据库", type: "select", value: "0", options: opts,
         hint: "外部库的库和账号得在那台机器上先建好；一个库只能装一个网站，装两个会把数据冲掉" }],
       submitText: "下一步",
@@ -503,8 +508,8 @@ async function installWPConfirm(id, name, dbId) {
     ? "<br>数据库用你已经连好的那个<b>外部库</b>，不再在本机建库。"
     : "";
   const ok = await Sanyi.confirmDialog({
-    title: "给这个网站装 WordPress",
-    message: `将自动给「${Sanyi.esc(name)}」建好数据库、下载中文版 WordPress 并装好。${dbLine}<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
+    title: "给这个网站装博客",
+    message: `将自动给"${Sanyi.esc(name)}"建好数据库、下载中文版 WordPress 并装好。${dbLine}<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
     okText: "开始安装",
   });
   if (!ok) return;
@@ -542,7 +547,7 @@ async function installWPConfirm(id, name, dbId) {
 async function showWP(id) {
   try {
     const d = await Sanyi.api(`/api/sites/${id}/wordpress`);
-    if (!d.installed) { Sanyi.toast("这个站好像没装成，可以重新点「装 WordPress」", "error"); return; }
+    if (!d.installed) { Sanyi.toast("这个站好像没装成，可以重新点「装博客」", "error"); return; }
     await Sanyi.confirmDialog({
       title: "这个站的后台账号",
       danger: false,
@@ -555,18 +560,16 @@ async function showWP(id) {
 
 
 // ---------- 站点体检 ----------
-// 装完 WordPress 自动跑一次，平时也能点「体检」随时跑。
+// 装完 WordPress 自动跑一次，平时也能点"体检"随时跑。
 // 目的只有一个：让毛病在建站这一刻暴露，而不是等访客看到白图、502 才发现。
-const HEALTH_ICON = { ok: "✅", warn: "⚠️", bad: "❌" };
 const HEALTH_COLOR = { ok: "#16a34a", warn: "#b45309", bad: "#b91c1c" };
 const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
 
 function healthRow(h, it) {
-  const icon = HEALTH_ICON[it.status] || "•";
   const color = HEALTH_COLOR[it.status] || "#6b7280";
   const canFix = it.key === "uploads" && it.status === "bad";
   return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
-    <div style="font-size:17px;line-height:1.3">${icon}</div>
+    <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
     <div style="flex:1;min-width:0">
       <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
         <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
@@ -633,7 +636,7 @@ function openHealth(siteId, name, intro) {
     </div>`
   );
   const box = mask.querySelector("#health-list");
-  // 关掉时刷新一下列表：刚装完的站，按钮要从「装 WordPress」变成「已装博客·看账号」
+  // 关掉时刷新一下列表：刚装完的站，按钮要从"装 WordPress"变成"博客账号"
   const close = () => { mask.remove(); location.reload(); };
   mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = close; });
   mask.onclick = (e) => { if (e.target === mask) close(); };
@@ -647,7 +650,7 @@ function openHealth(siteId, name, intro) {
 const AI_MODE_ZH = {
   inspect_only: "只检查（默认，最保险）",
   confirm: "确认后发布（推荐）",
-  auto: "自动发布（得先开网站加密锁）",
+  auto: "自动发布（得先开 SSL 证书）",
 };
 const AI_ST_ZH = {
   waiting_confirm: "等你确认",
@@ -736,7 +739,7 @@ async function aiDeployPanel(id, name) {
       <div style="font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.7">
         只检查：AI 传啥都能给它挑毛病，但线上一个文件都动不了，最保险。<br>
         确认后发布：AI 先把活儿干好、把东西传上来，你在这儿点头才换。<br>
-        自动发布：AI 传上来直接就换，换坏了自动退回上一版。没开「网站加密锁」不给选——文件在道上走是明着的，半道容易叫人换了。
+        自动发布：AI 传上来直接就换，换坏了自动退回上一版。没开「SSL 证书」不给选——文件在道上走是明着的，半道容易叫人换了。
       </div>
     </div>`;
 
@@ -802,7 +805,7 @@ async function aiDeployPanel(id, name) {
     html += `</div>`;
 
     html += `<div style="font-size:12px;color:var(--text-2);margin-top:16px;line-height:1.8">
-      <b>怎么让 AI 用上这个：</b>去 <a href="/settings#api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 给别的 AI 和程序开的门</a> 领一串钥匙（只开这个站这一把锁），「能干啥」挑「AI 发布」，再选上这个站。<br>
+      <b>怎么让 AI 用上这个：</b>去 <a href="/settings?tab=api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 给别的 AI 和程序开的门</a> 领一串钥匙（只开这个站这一把锁），"能干啥"挑"AI 发布"，再选上这个站。<br>
       这串钥匙只能打听规矩、把文件传上来先查、申请发布；删站、改配置、发备份、动证书，它一样都干不了。
     </div>`;
 
@@ -894,7 +897,7 @@ async function aiDeployPanel(id, name) {
 async function delSite(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "确定删掉这个网站？",
-    message: `网站「${Sanyi.esc(name)}」会从面板里移除、不再对外访问。<br><br><b>网站里的文件和数据库不会被删除</b>，只是面板里看不到了。`,
+    message: `网站"${Sanyi.esc(name)}"会从面板里移除、不再对外访问。<br><br><b>网站里的文件和数据库不会被删除</b>，只是面板里看不到了。`,
     okText: "删掉这个网站",
   });
   if (!ok) return;

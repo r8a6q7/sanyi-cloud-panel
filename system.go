@@ -381,8 +381,9 @@ func overview() map[string]any {
 	var totalDisk, usedDisk float64
 	for _, d := range disks {
 		fillDiskUsage(d)
-		// virtiofs 等会返回虚假的超大总量哨兵值，跳过以免失真
-		if d["total"].(float64) > 1e6 {
+		// 0 容量的是 /sys/fs/cgroup、/proc 这类系统自带的假分区，列出来只会让人犯迷糊
+		// virtiofs 等会返回虚假的超大总量哨兵值，同样跳过以免失真
+		if t := d["total"].(float64); t <= 0 || t > 1e6 {
 			continue
 		}
 		parts = append(parts, d)

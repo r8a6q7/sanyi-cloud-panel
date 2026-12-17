@@ -30,7 +30,7 @@
       <img src="/static/img/logo.svg" alt="logo">
       <div class="brand">
         <b>{{.PanelName}}</b>
-        <span>Sanyi Cloud · 自研面板</span>
+        <span>自研面板</span>
       </div>
     </div>
 
@@ -83,9 +83,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
         谁能连进来
       </a>
-      <a href="/ssl" class="nav-item{{if eq .Active "ssl"}} active{{end}}" title="给网站加个小锁，浏览器显示“安全”">
+      <a href="/ssl" class="nav-item{{if eq .Active "ssl"}} active{{end}}" title="SSL 证书：网址变成 https，地址栏显示小锁">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.5"/></svg>
-        网站加密锁
+        SSL 证书
       </a>
 
       <div class="nav-group">进阶功能</div>
@@ -99,7 +99,7 @@
       </a>
       <a href="/docker" class="nav-item{{if eq .Active "docker"}} active{{end}}" title="进阶功能，不懂可以跳过">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h13a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="M4 10h1M7 10h1M10 10h1M13 10h1M4 13v3M8 20v2"/></svg>
-        容器（进阶）
+        容器（Docker）
       </a>
       {{end}}
       <a href="/settings" class="nav-item{{if eq .Active "settings"}} active{{end}}" title="改密码、看操作记录">
@@ -109,7 +109,7 @@
     </nav>
 
     <div class="sidebar-maker">
-      <a href="https://www.sishuix.com" target="_blank" rel="noopener" title="泗水县亿晨信息科技工作室 · 官网">泗水县亿晨信息科技工作室</a>
+      <a href="https://www.sishuix.com" target="_blank" rel="noopener" title="泗水县逸宸信息科技工作室 · 官网">泗水县逸宸信息科技工作室</a>
     </div>
 
     <div class="sidebar-foot">

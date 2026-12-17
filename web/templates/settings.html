@@ -1,5 +1,5 @@
 {{define "page_title"}}设置{{end}}
-{{define "crumb"}}改密码、改面板名字、看谁登录过{{end}}
+{{define "crumb"}}改密码、改面板名、查更新、加账号、发通知，都在这儿{{end}}
 
 {{define "content"}}
 {{if .IsAdmin}}
@@ -10,364 +10,165 @@
 </div>
 {{end}}
 {{if .IsAdmin}}
+{{if eq .SettingsTab "notice"}}
 <div class="hint-box">
-  <b>这一页管你账号的事。</b> 刚装好面板，<b>第一件事就是在这里把密码改成你自己的</b>，不然谁拿到地址都能进来。
-  下面的「操作日志」能看谁登录过，出现陌生账号要留神。
+  <b>面板每五分钟自己查一遍。</b> 磁盘快满了、证书要过期、网站打不开、数据库没气儿了，都会先在这儿列出来；
+  配了群机器人或邮箱，还会另外发一条给你。同一个问题六小时内只吵你一次。
 </div>
+{{else if eq .SettingsTab "update"}}
+<div class="hint-box">
+  <b>这里看现状、查新版、改面板名字。</b> 体检只看不动，每条都写了怎么改；
+  升级会先核对官方校验值，装不起来自动退回你现在这版，不会把面板弄坏。
+</div>
+{{else if eq .SettingsTab "api"}}
+<div class="hint-box">
+  <b>给别的程序、AI 发钥匙，就在这里。</b> 钥匙分三档，能干的事写得明明白白；
+  删站、删库、装软件这些，哪一档都干不了，必须你本人在面板上点。
+</div>
+{{else}}
+<div class="hint-box">
+  <b>这一页管谁能进面板。</b> 刚装好，<b>第一件事是在这儿把安装时那个初始密码改成你自己的</b>，不然谁拿到地址都能进来。
+  页面底下「操作日志」能看谁登录过，出现陌生账号要留神。
+</div>
+{{end}}
 {{else}}
 <div class="hint-box">
   <b>这一页只能改你自己的密码。</b> 面板名、HTTPS、操作日志这些是管理员的事，你看不到也改不了。
 </div>
 {{end}}
-<div class="grid grid-settings">
-  <!-- 左侧 -->
-  <div style="display:flex;flex-direction:column;gap:16px">
-    {{if .IsAdmin}}
-    <div class="card">
-      <div class="card-head">
-        <h3>安全体检</h3>
-        <span class="sub" id="sec-summary">正在查…</span>
-      </div>
-      <div class="card-body">
-        <div id="sec-list" style="display:flex;flex-direction:column;gap:10px"></div>
-        <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
-          <button class="btn btn-sm" id="sec-btn" onclick="runSecCheck()">重新检查</button>
-          <span class="sub">查的是这台机器本身的配置，跟面板功能无关</span>
-        </div>
-        <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
-          <b>要紧</b>的先处理，<b>建议改</b>的看情况。每一条下面都写了怎么改，照着点就行。
-        </p>
-      </div>
-    </div>
-    {{end}}
-    {{if .IsAdmin}}
-    <div class="card">
-      <div class="card-head">
-        <h3>版本与升级</h3>
-        <span class="sub" id="upd-badge">当前 {{.PanelVersion}}</span>
-      </div>
-      <div class="card-body">
-        <div class="mini-cell"><span>你现在这版</span><span>{{.PanelVersion}}</span></div>
-        <div class="mini-cell"><span>线上最新版</span><span id="upd-latest">还没查</span></div>
-        <div id="upd-msg" class="hint-box" style="display:none;margin-top:10px"></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
-          <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
-          <button class="btn btn-primary btn-sm" id="upd-go" style="display:none" onclick="applyUpdate()">升级到最新版</button>
-        </div>
-        <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
-          升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
-          <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
-        </p>
-      </div>
-    </div>
 
-    <div class="card">
-      <div class="card-head">
-        <h3>AI 助手（可选，不填也照样用）</h3>
-        <span class="sub" id="ai-badge">没配</span>
-      </div>
-      <div class="card-body">
-        <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
-          面板本身不装 AI 的"脑子"——这台机器内存小，装不动。它只负责"打电话"，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
-        </p>
-        <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
-          三种填法，都用下面这三个格子：<br>
-          ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
-          ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
-          ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
-        </div>
-        <div class="field">
-          <label>接口地址</label>
-          <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
-          <span class="hint" id="ai-url-hint">填到 /v1 就行，后面的路径面板自己补</span>
-        </div>
-        <div class="field">
-          <label>钥匙（Key）</label>
-          <input id="ai-key" type="password" placeholder="sk-..." autocomplete="new-password">
-          <span class="hint" id="ai-key-hint">填过就不用再填，留空表示不改</span>
-        </div>
-        <div class="field" style="margin-top:-4px">
-          <label class="check-line" style="font-size:12px"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
-        </div>
-        <div class="field">
-          <label>模型名</label>
-          <input id="ai-model" placeholder="deepseek-chat" autocomplete="off">
-          <span class="hint">名字必须跟对方给的一模一样，写错了它会说"不认识这个模型"</span>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px">
-          <button class="btn btn-primary" onclick="saveAISettings()">保存</button>
-          <button class="btn" onclick="testAI()" id="ai-test">试一下</button>
-          <span class="sub" id="ai-state"></span>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>关于</h3>
-        <span class="sub">谁做的，有事找谁</span>
-      </div>
-      <div class="card-body">
-        <div class="mini-cell"><span>出品</span><span>泗水县亿晨信息科技工作室</span></div>
-        <div class="mini-cell"><span>官网</span><span><a href="https://www.sishuix.com" target="_blank" rel="noopener">www.sishuix.com</a></span></div>
-        <div class="mini-cell"><span>版本</span><span>{{.PanelVersion}}</span></div>
-        <p style="font-size:13px;color:var(--text-2);margin:14px 0 0;line-height:1.75">
-          装的时候卡住了、用着哪儿别扭、想要啥功能，别憋着，扫下面码子找我。面板出毛病、服务器有活儿，也都能聊。
-        </p>
-        <div style="display:flex;gap:26px;flex-wrap:wrap;margin-top:14px">
-          <div style="text-align:center">
-            <img src="/static/img/wechat-qr.png" alt="微信公众号：三亿财团" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
-            <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">公众号 · 三亿财团</div>
-          </div>
-          <div style="text-align:center">
-            <img src="/static/img/douyin-qr.png" alt="抖音：王强.中国" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
-            <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">抖音 · 王强.中国</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>告警：出事第一个告诉你</h3>
-        <span class="sub" id="alert-badge">--</span>
-      </div>
-      <div class="card-body">
-        <div id="alert-list" class="hint-box" style="display:none;margin-bottom:12px"></div>
-
-        <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
-        <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
-          每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期了、网站是不是打不开、数据库还活着没。<br>
-          有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
-        </p>
-
-        <div class="field">
-          <label class="check-line"><input type="checkbox" id="alert-enabled" checked> 开着（关掉就只显示、不主动通知）</label>
-        </div>
-        <div class="field"><label>磁盘用到多少就提醒（%）</label><input id="alert-disk" type="number" min="50" max="99" value="85"></div>
-        <div class="field"><label>证书到期前几天提醒</label><input id="alert-days" type="number" min="1" max="90" value="30"></div>
-
-        <div class="settings-group" style="margin-top:14px">
-          <h3>推到群里（可选）</h3>
-          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
-            在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
-          </p>
-          <div class="field"><label>机器人网址</label><input id="alert-hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
-            <span class="sub" id="alert-hook-state"></span>
-          </div>
-        </div>
-
-        <div class="settings-group" style="margin-top:14px">
-          <h3>发到邮箱（可选）</h3>
-          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
-            国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
-          </p>
-          <div class="field"><label>邮件服务器</label><input id="alert-mail-server" placeholder="smtp.qq.com"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-            <div class="field"><label>端口</label><input id="alert-mail-port" placeholder="465"></div>
-            <div class="field"><label>加密方式</label>
-              <select id="alert-mail-mode">
-                <option value="">按端口自动判断</option>
-                <option value="ssl">SSL（465）</option>
-                <option value="starttls">STARTTLS（587）</option>
-                <option value="plain">不加密（不建议）</option>
-              </select></div>
-          </div>
-          <div class="field"><label>账号</label><input id="alert-mail-user" placeholder="你@qq.com"></div>
-          <div class="field"><label>密码 / 授权码</label><input id="alert-mail-pass" type="password" placeholder="填过就不用再填"></div>
-          <div class="field" style="margin-top:-4px"><label class="check-line" style="font-size:12px"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
-          <div class="field"><label>发给谁</label><input id="alert-mail-to" placeholder="你@qq.com"></div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
-            <span class="sub" id="alert-mail-state"></span>
-          </div>
-        </div>
-
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
-          <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
-          <button class="btn" onclick="scanAlerts()" id="alert-scan">现在查一遍</button>
-        </div>
-        <div id="alert-msg" class="hint-box" style="display:none;margin-top:12px"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><h3>面板叫啥名</h3></div>
-      <div class="card-body">
-        <div class="settings-group">
-          <h3>想改名字就改这里</h3>
-          <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
-          <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>系统操作保护</h3>
-        <span class="sub" id="guard-badge">--</span>
-      </div>
-      <div class="card-body">
-        <div class="hint-box">
-          这台机器上除了面板自己建的网站和数据库，还有系统本来就有的东西：软件包、Docker、nginx 主配置、别人早就在跑的站和库。<b>这个档位管的就是这些</b>。<br>
-          面板自己建的网站、数据库、备份、证书不受影响，照常能改。
-        </div>
-        <div class="field">
-          <label>动系统层东西时怎么办</label>
-          <select id="guard-mode">
-            <option value="full">完全放开 —— 装什么改什么都不问（自己独用的机器选这个）</option>
-            <option value="confirm">改前确认 —— 每次动系统前弹一句问你要不要（推荐）</option>
-            <option value="readonly">只看不动 —— 系统层一律锁死，看得见改不了</option>
-          </select>
-        </div>
-        <button class="btn btn-primary" onclick="saveGuard()">保存档位</button>
-        <div id="guard-external" style="margin-top:16px;font-size:13px;color:var(--text-2)"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>给别的 AI 和程序开的门（对外 API）</h3>
-        <span class="sub" id="api-badge">--</span>
-      </div>
-      <div class="card-body">
-        <div class="hint-box">
-          想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
-          <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
-          <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
-          <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句"已完成"。
-        </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
-          </table>
-        </div>
-        <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
-      </div>
-    </div>
-    {{end}}
-
-    <div class="card">
-      <div class="card-head"><h3>我这里有多少东西</h3></div>
-      <div class="card-body">
-        <div id="saveErrBox" class="alert alert-danger" style="display:none;margin-bottom:12px"></div>
-        <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
-        <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
-        <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
-        {{if .IsAdmin}}
-        <div class="mini-cell"><span>数据库数量</span><span id="stat-db">--</span></div>
-        {{end}}
-      </div>
-    </div>
-  </div>
-
-  <!-- 右侧 -->
-  <div style="display:flex;flex-direction:column;gap:16px">
-    <div class="card">
-      <div class="card-head"><h3>修改密码</h3></div>
-      <div class="card-body">
-        <div class="field"><label>原密码</label><input id="pw-old" type="password" placeholder="请输入原密码"></div>
-        <div class="field"><label>新密码</label><input id="pw-new" type="password" placeholder="至少 6 位"></div>
-        <div class="field"><label>确认新密码</label><input id="pw-confirm" type="password" placeholder="再次输入新密码"></div>
-        <button class="btn btn-primary" onclick="changePwd()">修改密码</button>
-      </div>
-    </div>
-
-    {{if .IsAdmin}}
-    <div class="card">
-      <div class="card-head">
-        <h3>多人使用（高级）</h3>
-        <span class="sub" id="mu-badge">默认关闭</span>
-      </div>
-      <div class="card-body">
-        <details>
-          <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
-          <div style="margin-top:14px">
-            <div class="hint-box">
-              默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
-              <br><br>
-              <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
-              <b>站点管理员</b>：只能管你分给他的那几个网站。数据库、文件、防火墙、定时任务这些他一概看不见，也进不去。
-              <br><br>
-              为什么要分这两种：能自定义角色听着自由，实际最容易配出一个"看着没权限、其实能绕过去"的洞。两种固定身份足够覆盖"自己加帮手"和"给客户开个号"。
-              <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
-            </div>
-            <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
-              <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
-                <input type="checkbox" id="mu-switch" onchange="toggleMultiUser(this.checked)">
-                启用多人使用（关掉＝所有非管理员账号立刻登不上）
-              </label>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>用户名</th><th>身份</th><th>状态</th><th>名下网站</th><th>操作</th></tr></thead>
-                <tbody id="user-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
-              </table>
-            </div>
-            <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
-              给站点管理员分配网站：去「我的网站」，新建站点时选归属人；已经建好的站，点「改」把归属改给他。
-            </p>
-          </div>
-        </details>
-      </div>
-    </div>
-    {{end}}
-
-    {{if .IsAdmin}}
-    <div class="card">
-      <div class="card-head">
-        <h3>给面板加把锁（HTTPS）</h3>
-        <span class="sub" id="https-badge">检查中…</span>
-      </div>
-      <div class="card-body">
-        <div class="hint-box" id="https-why">
-          现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。加把锁（HTTPS）之后这一路就成密信了。
-          这把锁得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
-        </div>
-        <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
-
-        <!-- 已开启 -->
-        <div id="https-on" style="display:none">
-          <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
-          <div class="mini-cell"><span>证书咋来的</span><span id="https-mode-text">--</span></div>
-          <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
-          <div class="mini-cell"><span>开在哪儿</span><span id="https-listen">--</span></div>
-          <p class="sub" style="margin:12px 0">关掉之后又回到明信片的走法，密码重新裸着跑。真想关再点。</p>
-          <button class="btn" onclick="disableHTTPS()">关闭 HTTPS</button>
-        </div>
-
-        <!-- 未开启 -->
-        <div id="https-off">
-          <div class="field">
-            <label>面板用哪个域名</label>
-            <input id="https-domain" placeholder="panel.你的域名.com">
-            <div class="sub" style="margin-top:4px">这个域名得提前指到这台机器上，不然证书签不下来。</div>
-          </div>
-          <div class="field">
-            <label>证书咋来</label>
-            <select id="https-mode">
-              <option value="acme">自动签（有域名，推荐，免费）</option>
-              <option value="self">自己签一张（手里只有 IP 时用）</option>
-            </select>
-          </div>
-          <div class="field" id="https-email-wrap">
-            <label>邮箱（可不填）</label>
-            <input id="https-email" placeholder="证书快过期时用来提醒">
-          </div>
-          <p class="sub" style="margin:10px 0">点下去它会自己干完这几步：配好转发 → 申请证书 → 自检 → 面板只留本机能进。哪一步不成，它就自己退回原来的样子，不会把你锁在门外。</p>
-          <button class="btn btn-primary" onclick="enableHTTPS()">开启 HTTPS</button>
-        </div>
-      </div>
-    </div>
-  </div>
+<div class="tab-bar">
+  <a href="/settings?tab=sec"{{if eq .SettingsTab "sec"}} class="on"{{end}}>账号和安全</a>
+  <a href="/settings?tab=notice"{{if eq .SettingsTab "notice"}} class="on"{{end}}>出事通知我</a>
+  <a href="/settings?tab=update"{{if eq .SettingsTab "update"}} class="on"{{end}}>更新和维护</a>
+  <a href="/settings?tab=api"{{if eq .SettingsTab "api"}} class="on"{{end}}>给 AI 和程序开门</a>
 </div>
 
-{{end}}
+<div class="tab-pane{{if eq .SettingsTab "sec"}} on{{end}}" id="pane-sec">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head"><h3>修改密码</h3></div>
+        <div class="card-body">
+          <div class="field"><label>原密码</label><input id="pw-old" type="password" placeholder="请输入原密码"></div>
+          <div class="field"><label>新密码</label><input id="pw-new" type="password" placeholder="至少 6 位"></div>
+          <div class="field"><label>确认新密码</label><input id="pw-confirm" type="password" placeholder="再次输入新密码"></div>
+          <button class="btn btn-primary" onclick="changePwd()">修改密码</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>系统操作保护</h3>
+          <span class="sub" id="guard-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            这台机器上除了面板自己建的网站和数据库，还有系统本来就有的东西：软件包、Docker、nginx 主配置、别人早就在跑的站和库。<b>这个档位管的就是这些</b>。<br>
+            面板自己建的网站、数据库、备份、证书不受影响，照常能改。
+          </div>
+          <div class="field">
+            <label>动系统层东西时怎么办</label>
+            <select id="guard-mode">
+              <option value="full">完全放开 —— 装什么改什么都不问（自己独用的机器选这个）</option>
+              <option value="confirm">改前确认 —— 每次动系统前弹一句问你要不要（推荐）</option>
+              <option value="readonly">只看不动 —— 系统层一律锁死，看得见改不了</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="saveGuard()">保存档位</button>
+          <div id="guard-external" style="margin-top:16px;font-size:13px;color:var(--text-2)"></div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>多人使用（高级）</h3>
+          <span class="sub" id="mu-badge">默认关闭</span>
+        </div>
+        <div class="card-body">
+          <details>
+            <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
+            <div style="margin-top:14px">
+              <div class="hint-box">
+                默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
+                <br><br>
+                <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
+                <b>站点管理员</b>：只能管你分给他的那几个网站。数据库、文件、防火墙、定时任务这些他一概看不见，也进不去。
+                <br><br>
+                为什么要分这两种：能自定义角色听着自由，实际最容易配出一个「看着没权限、其实能绕过去」的洞。两种固定身份足够覆盖「自己加帮手」和「给客户开个号」。
+                <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
+              </div>
+              <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
+                  <input type="checkbox" id="mu-switch" onchange="toggleMultiUser(this.checked)">
+                  启用多人使用（关掉＝所有非管理员账号立刻登不上）
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>用户名</th><th>身份</th><th>状态</th><th>名下网站</th><th>操作</th></tr></thead>
+                  <tbody id="user-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
+                </table>
+              </div>
+              <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+                给站点管理员分配网站：去「我的网站」，新建站点时选归属人；已经建好的站，点「改」把归属改给他。
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+  {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>面板也走 HTTPS</h3>
+          <span class="sub" id="https-badge">检查中…</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box" id="https-why">
+            现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。开了 HTTPS 之后，这一路就成了密信。
+            HTTPS 得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
+          </div>
+          <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
 
+          <!-- 已开启 -->
+          <div id="https-on" style="display:none">
+            <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
+            <div class="mini-cell"><span>证书咋来的</span><span id="https-mode-text">--</span></div>
+            <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
+            <div class="mini-cell"><span>开在哪儿</span><span id="https-listen">--</span></div>
+            <p class="sub" style="margin:12px 0">关掉之后又回到明信片的走法，密码重新裸着跑。真想关再点。</p>
+            <button class="btn" onclick="disableHTTPS()">关闭 HTTPS</button>
+          </div>
+
+          <!-- 未开启 -->
+          <div id="https-off">
+            <div class="field">
+              <label>面板用哪个域名</label>
+              <input id="https-domain" placeholder="panel.你的域名.com">
+              <div class="sub" style="margin-top:4px">这个域名得提前指到这台机器上，不然证书签不下来。</div>
+            </div>
+            <div class="field">
+              <label>证书咋来</label>
+              <select id="https-mode">
+                <option value="acme">自动签（有域名，推荐，免费）</option>
+                <option value="self">自己签一张（手里只有 IP 时用）</option>
+              </select>
+            </div>
+            <div class="field" id="https-email-wrap">
+              <label>邮箱（可不填）</label>
+              <input id="https-email" placeholder="证书快过期时用来提醒">
+            </div>
+            <p class="sub" style="margin:10px 0">点下去它会自己干完这几步：配好转发 → 申请证书 → 自检 → 面板只留本机能进。哪一步不成，它就自己退回原来的样子，不会把你自己关在门外。</p>
+            <button class="btn btn-primary" onclick="enableHTTPS()">开启 HTTPS</button>
+          </div>
+        </div>
+      </div>
+  {{end}}
+    </div>
+  </div>
 {{if .IsAdmin}}
 <div class="card" style="margin-top:16px">
   <div class="card-head">
@@ -386,10 +187,252 @@
   </div>
 </div>
 {{end}}
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "notice"}} on{{end}}" id="pane-notice">
+      <div class="card">
+        <div class="card-head">
+          <h3>告警：出事第一个告诉你</h3>
+          <span class="sub" id="alert-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div id="alert-list" class="hint-box" style="display:none;margin-bottom:12px"></div>
+
+          <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
+            每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期了、网站是不是打不开、数据库还活着没。<br>
+            有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
+          </p>
+
+          <div class="field">
+            <label class="check-line"><input type="checkbox" id="alert-enabled" checked> 开着（关掉就只显示、不主动通知）</label>
+          </div>
+          <div class="field"><label>磁盘用到多少就提醒（%）</label><input id="alert-disk" type="number" min="50" max="99" value="85"></div>
+          <div class="field"><label>证书到期前几天提醒</label><input id="alert-days" type="number" min="1" max="90" value="30"></div>
+
+          <div class="settings-group" style="margin-top:14px">
+            <h3>推到群里（可选）</h3>
+            <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+              在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
+            </p>
+            <div class="field"><label>机器人网址</label><input id="alert-hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
+              <span class="sub" id="alert-hook-state"></span>
+            </div>
+          </div>
+
+          <div class="settings-group" style="margin-top:14px">
+            <h3>发到邮箱（可选）</h3>
+            <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+              国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
+            </p>
+            <div class="field"><label>邮件服务器</label><input id="alert-mail-server" placeholder="smtp.qq.com"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div class="field"><label>端口</label><input id="alert-mail-port" placeholder="465"></div>
+              <div class="field"><label>加密方式</label>
+                <select id="alert-mail-mode">
+                  <option value="">按端口自动判断</option>
+                  <option value="ssl">SSL（465）</option>
+                  <option value="starttls">STARTTLS（587）</option>
+                  <option value="plain">不加密（不建议）</option>
+                </select></div>
+            </div>
+            <div class="field"><label>账号</label><input id="alert-mail-user" placeholder="你@qq.com"></div>
+            <div class="field"><label>密码 / 授权码</label><input id="alert-mail-pass" type="password" placeholder="填过就不用再填"></div>
+            <div class="field" style="margin-top:-4px"><label class="check-line" style="font-size:12px"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
+            <div class="field"><label>发给谁</label><input id="alert-mail-to" placeholder="你@qq.com"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
+              <span class="sub" id="alert-mail-state"></span>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+            <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
+            <button class="btn" onclick="scanAlerts()" id="alert-scan">现在查一遍</button>
+          </div>
+          <div id="alert-msg" class="hint-box" style="display:none;margin-top:12px"></div>
+        </div>
+      </div>
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "update"}} on{{end}}" id="pane-update">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>安全体检</h3>
+          <span class="sub" id="sec-summary">正在查…</span>
+        </div>
+        <div class="card-body">
+          <div id="sec-list" style="display:flex;flex-direction:column;gap:10px"></div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+            <button class="btn btn-sm" id="sec-btn" onclick="runSecCheck()">重新检查</button>
+            <span class="sub">查的是这台机器本身的配置，跟面板功能无关</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            <b>要紧</b>的先处理，<b>建议改</b>的看情况。每一条下面都写了怎么改，照着点就行。
+          </p>
+        </div>
+      </div>
+  {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>版本与升级</h3>
+          <span class="sub" id="upd-badge">当前 {{.PanelVersion}}</span>
+        </div>
+        <div class="card-body">
+          <div class="mini-cell"><span>你现在这版</span><span>{{.PanelVersion}}</span></div>
+          <div class="mini-cell"><span>线上最新版</span><span id="upd-latest">还没查</span></div>
+          <div id="upd-msg" class="hint-box" style="display:none;margin-top:10px"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
+            <button class="btn btn-primary btn-sm" id="upd-go" style="display:none" onclick="applyUpdate()">升级到最新版</button>
+          </div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
+            <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
+          </p>
+        </div>
+      </div>
+  {{end}}
+      <div class="card">
+        <div class="card-head">
+          <h3>关于</h3>
+          <span class="sub">谁做的，有事找谁</span>
+        </div>
+        <div class="card-body">
+          <div class="mini-cell"><span>出品</span><span>泗水县逸宸信息科技工作室</span></div>
+          <div class="mini-cell"><span>官网</span><span><a href="https://www.sishuix.com" target="_blank" rel="noopener">www.sishuix.com</a></span></div>
+          <div class="mini-cell"><span>版本</span><span>{{.PanelVersion}}</span></div>
+          <p style="font-size:13px;color:var(--text-2);margin:14px 0 0;line-height:1.75">
+            装的时候卡住了、用着哪儿别扭、想要啥功能，别憋着，扫下面码子找我。面板出毛病、服务器有活儿，也都能聊。
+          </p>
+          <div style="display:flex;gap:26px;flex-wrap:wrap;margin-top:14px">
+            <div style="text-align:center">
+              <img src="/static/img/wechat-qr.png" alt="微信公众号：三亿财团" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+              <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">公众号 · 三亿财团</div>
+            </div>
+            <div style="text-align:center">
+              <img src="/static/img/douyin-qr.png" alt="抖音：王强.中国" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+              <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">抖音 · 王强.中国</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head"><h3>面板叫啥名</h3></div>
+        <div class="card-body">
+          <div class="settings-group">
+            <h3>想改名字就改这里</h3>
+            <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
+            <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>我这里有多少东西</h3></div>
+        <div class="card-body">
+          <div id="saveErrBox" class="alert alert-danger" style="display:none;margin-bottom:12px"></div>
+          <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
+          <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
+          <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
+          {{if .IsAdmin}}
+          <div class="mini-cell"><span>数据库数量</span><span id="stat-db">--</span></div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "api"}} on{{end}}" id="pane-api">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head">
+          <h3>给别的 AI 和程序开的门（对外 API）</h3>
+          <span class="sub" id="api-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
+            <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
+            <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
+            <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句「已完成」。
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head">
+          <h3>AI 助手（可选，不填也照样用）</h3>
+          <span class="sub" id="ai-badge">没配</span>
+        </div>
+        <div class="card-body">
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
+            面板本身不装 AI 的「脑子」——这台机器内存小，装不动。它只负责「打电话」，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
+          </p>
+          <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
+            三种填法，都用下面这三个格子：<br>
+            ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
+            ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
+            ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
+          </div>
+          <div class="field">
+            <label>接口地址</label>
+            <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
+            <span class="hint" id="ai-url-hint">填到 /v1 就行，后面的路径面板自己补</span>
+          </div>
+          <div class="field">
+            <label>钥匙（Key）</label>
+            <input id="ai-key" type="password" placeholder="sk-..." autocomplete="new-password">
+            <span class="hint" id="ai-key-hint">填过就不用再填，留空表示不改</span>
+          </div>
+          <div class="field" style="margin-top:-4px">
+            <label class="check-line" style="font-size:12px"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
+          </div>
+          <div class="field">
+            <label>模型名</label>
+            <input id="ai-model" placeholder="deepseek-chat" autocomplete="off">
+            <span class="hint">名字必须跟对方给的一模一样，写错了它会说「不认识这个模型」</span>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px">
+            <button class="btn btn-primary" onclick="saveAISettings()">保存</button>
+            <button class="btn" onclick="testAI()" id="ai-test">试一下</button>
+            <span class="sub" id="ai-state"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 {{end}}
 
 {{define "scripts"}}
 <script>
+// 老书签是 /settings#api 这种写法，落到对应的那一页去
+(function () {
+  const h = (location.hash || "").replace("#", "");
+  if (["sec", "notice", "update", "api"].includes(h)) {
+    location.replace("/settings?tab=" + h);
+  }
+})();
+
 let logType = "operation";
 
 // 被强制押到这一页时，把提示亮出来，并把光标送到新密码框
@@ -672,7 +715,7 @@ async function loadTokens() {
 }
 
 async function newToken() {
-  // 先拉站点列表，给“绑定站点”下拉用
+  // 先拉站点列表，给"绑定站点"下拉用
   const siteOptions = [{ value: "", label: "不绑定（万能钥匙，所有站都能看）" }];
   try {
     const sites = await Sanyi.api("/api/sites");
@@ -692,7 +735,7 @@ async function newToken() {
           { value: "write", label: "可写 —— 查 + 建备份 + 证书那四件小事" },
           { value: "deploy", label: "AI 发布 —— 只给指定的一个站换网页，别的啥也干不了" },
         ],
-        hint: "选了「AI 发布」，下面必须选一个站点。这串钥匙只能问规矩、传文件先查、申请发布；备份、证书、文件管理、删站一点边都沾不上",
+        hint: "三档不一样：只读＝只能查；可写＝查，外加建备份、申请证书、续期、出诊断包这四件小事；AI 发布＝只能给指定的那一个站换网页，得在下面挑一个站。删站、删库、装软件这些，哪档都干不了",
       },
       {
         name: "site_id", label: "管哪个站（可不选）", type: "select", value: "",
@@ -774,7 +817,7 @@ function showTokenSecret(plain) {
 async function revokeToken(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "停用这串钥匙",
-    message: `「${Sanyi.esc(name)}」这串钥匙会立刻作废，正在用它的程序马上就连不上了。确定？`,
+    message: `"${Sanyi.esc(name)}"这串钥匙会立刻作废，正在用它的程序马上就连不上了。确定？`,
     okText: "停用",
   });
   if (!ok) return;
@@ -790,7 +833,7 @@ async function revokeToken(id, name) {
 async function delToken(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "删掉这串钥匙",
-    message: `把「${Sanyi.esc(name)}」的记录彻底删掉（它已经失效了）。确定？`,
+    message: `把"${Sanyi.esc(name)}"的记录彻底删掉（它已经失效了）。确定？`,
     okText: "删除",
   });
   if (!ok) return;
@@ -978,8 +1021,8 @@ async function enableHTTPS() {
   if (!domain) return Sanyi.toast("先填面板要用的域名，或者服务器 IP", "error");
 
   const tip = mode === "self"
-    ? `会用自签证书给「${Sanyi.esc(domain)}」配上 HTTPS。浏览器会提示证书不受信任，点继续访问即可，流量是加密的。开完面板会重启，必须改成 https 访问。确定吗？`
-    : `会给「${Sanyi.esc(domain)}」自动申请免费证书。要求：这个域名已解析到本机，且 80 端口能通。开完面板会重启，必须改成 https 访问。确定吗？`;
+    ? `会用自签证书给"${Sanyi.esc(domain)}"配上 HTTPS。浏览器会提示证书不受信任，点继续访问即可，流量是加密的。开完面板会重启，必须改成 https 访问。确定吗？`
+    : `会给"${Sanyi.esc(domain)}"自动申请免费证书。要求：这个域名已解析到本机，且 80 端口能通。开完面板会重启，必须改成 https 访问。确定吗？`;
   const yes = await Sanyi.confirmDialog({ title: "开启面板 HTTPS", message: tip, danger: false, okText: "开启" });
   if (!yes) return;
 

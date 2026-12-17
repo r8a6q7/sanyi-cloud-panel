@@ -2,11 +2,14 @@
 {{define "crumb"}}网站程序的上传大小、内存、同时能扛几个访客，都在这儿调{{end}}
 
 {{define "content"}}
-<div class="hint-box">
-  <b>这一页调的是网站程序（PHP）的“力气”。</b>传大图失败、报“内存不足”、网站一忙就打不开（502），
+<details class="fold">
+  <summary><b>这一页改的是什么</b>传大图失败、网站 502，多半是这里设小了</summary>
+  <div class="fold-body">
+<b>这一页调的是网站程序（PHP）的「力气」。</b>传大图失败、报「内存不足」、网站一忙就打不开（502），
   多半是下面某个数设小了。<b>改完点保存就生效</b>，不用重启服务器。
   <br>拿不准就别动——框里显示的是服务器上真实在用的值，不是猜的。
-</div>
+  </div>
+</details>
 
 <div id="php-root">
   <div class="card"><div class="card-body" style="color:var(--text-2)">正在读服务器上的设置…</div></div>
@@ -114,7 +117,7 @@
         gridHtml(d.fpm, "fpm") +
         '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
         '<button class="btn btn-primary" id="save-fpm">保存进程数</button>' +
-        '<span class="sub">「至少留几个闲着」不能小于「一开始先开几个」，不然会起不来</span>' +
+        '<span class="sub">"至少留几个闲着"不能小于"一开始先开几个"，不然会起不来</span>' +
         "</div></div></div>";
     }
 
@@ -127,7 +130,7 @@
       '<span class="sub">已装 ' + have.length + ' 个' + (missing.length ? "，" + missing.length + " 个能装" : "") + "</span></div>" +
       '<div class="card-body">' +
       '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
-      "网站提示“缺少某个模块”，就是下面“没装”里有它。点装上，面板会先问你的软件源里有没有这个包，有才装，没有就告诉你怎么加源——不会硬装，硬装会把整个 PHP 弄坏。</p>";
+      "网站提示「缺少某个模块」，就是下面「没装」里有它。点装上，面板会先问你的软件源里有没有这个包，有才装，没有就告诉你怎么加源——不会硬装，硬装会把整个 PHP 弄坏。</p>";
 
     if (!exs.pkg_manager && exs.message) {
       html += '<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14;margin-bottom:12px">' + esc(exs.message) + "</div>";

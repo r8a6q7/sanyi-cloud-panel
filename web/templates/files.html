@@ -6,19 +6,22 @@
   <button class="btn" onclick="openMkfile()">新建文件</button>
   <button class="btn" onclick="pickFiles(false)">上传文件</button>
   <button class="btn" onclick="pickFiles(true)">上传文件夹</button>
-  <button class="btn btn-primary" onclick="openUpload()">传压缩包</button>
+  <button class="btn btn-primary" onclick="openUpload()">上传压缩包</button>
 {{end}}
 
 {{define "content"}}
 <input type="file" id="pick-file" multiple hidden onchange="onPicked(this, false)"/>
 <input type="file" id="pick-dir" webkitdirectory directory multiple hidden onchange="onPicked(this, true)"/>
 
-<div class="hint-box">
-  <b>这里就是网站的文件夹。</b> 左边选目录，右边看文件；想改网页就点「编辑」。
+<details class="fold">
+  <summary><b>这里就是网站的文件夹</b>改网页、整包上传、拖拽，点开看怎么弄</summary>
+  <div class="fold-body">
+<b>这里就是网站的文件夹。</b> 左边选目录，右边看文件；想改网页就点「编辑」。
   做好的网站可以直接<b>整包传上来</b>（zip / tar.gz），传完点一下「解压」就行；
   也可以把文件和整个文件夹<b>直接拖进这个页面</b>，松手就开始传。
   改错了别慌，删掉重传就行。<b>别动不认识的系统文件</b>。
-</div>
+  </div>
+</details>
 <div class="card fz-card" id="files-card">
   <div class="card-body">
     <div class="path-bar" id="path-bar"></div>
@@ -29,7 +32,7 @@
         </thead>
         <tbody id="file-body"></tbody>
       </table>
-      <div class="fz-empty-tip" id="empty-tip">这里空着。把文件拖进来，或者点右上角「上 传 文 件」。</div>
+      <div class="fz-empty-tip" id="empty-tip">这里空着。把文件拖进来，或者点右上角「上传文件」。</div>
     </div>
   </div>
   <div class="fz-mask" id="drop-mask"><div class="fz-mask-in">松手就传<b id="drop-hint">到当前目录</b></div></div>
@@ -113,7 +116,7 @@ async function goPath(p) {
       if (f.is_dir) {
         ops = `<button class="btn btn-sm" data-act="open" data-rel="${rel}">进入</button> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       } else if (isArchive(f.name)) {
-        // 压缩包不给「编辑」：编辑器里打开是一堆乱码，手一存包就废了
+        // 压缩包不给"编辑"：编辑器里打开是一堆乱码，手一存包就废了
         ops = `<button class="btn btn-sm btn-primary" data-act="unzip" data-rel="${rel}" data-name="${name}">解压</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
       } else {
         ops = `<button class="btn btn-sm" data-act="edit" data-rel="${rel}">编辑</button> <a class="btn btn-sm" href="/api/files/download?path=${encodeURIComponent(f.rel)}">下载</a> <button class="btn btn-sm" data-act="ren" data-rel="${rel}" data-name="${name}">改名</button> <button class="btn btn-sm btn-danger" data-act="del" data-rel="${rel}" data-name="${name}">删除</button>`;
@@ -153,7 +156,7 @@ function openMkfile() {
 
 // ---------------------------------------------------------------- 上传
 
-/* 「传压缩包」和「上传文件」走同一条路：选完文件统统进队列 */
+/* "传压缩包"和"上传文件"走同一条路：选完文件统统进队列 */
 function openUpload() {
   const input = document.getElementById("pick-file");
   input.value = "";
@@ -186,7 +189,7 @@ function bindDrag() {
   let depth = 0;
   const show = (on) => {
     mask.classList.toggle("on", on);
-    document.getElementById("drop-hint").textContent = curPath ? `到「${curPath}/」` : "到根目录";
+    document.getElementById("drop-hint").textContent = curPath ? `到"${curPath}/"` : "到根目录";
   };
   ["dragenter", "dragover"].forEach((t) => card.addEventListener(t, (ev) => {
     ev.preventDefault();
@@ -217,7 +220,7 @@ function bindDrag() {
       // 老浏览器：只能拿到文件，文件夹会直接丢
       Array.from(dt.files || []).forEach((f) => items.push({ file: f, rel: f.name }));
     }
-    if (!items.length) return Sanyi.toast("没识别到文件，换个浏览器试试，或者点「上 传 文 件」", "error");
+    if (!items.length) return Sanyi.toast("没识别到文件，换个浏览器试试，或者点「上传文件」", "error");
     // 浏览器读不出来的东西（大多是被占用、或没权限的目录）必须说出来，
     // 不然用户以为整包都传上去了，实际少了一块
     if (bad.length) Sanyi.toast(`有 ${bad.length} 个没读出来（可能被别的程序占着）：${bad.slice(0, 3).join("、")}`, "error");
@@ -415,7 +418,7 @@ function openUnzip(rel, name) {
       }
       // 报"多少个文件"比报"几个顶层条目"实在：整站包只有一个顶层文件夹，
       // 说"放进去 1 项"用户会以为解空了
-      const where = d.dir ? `「${d.dir}/」` : "这个目录";
+      const where = d.dir ? `"${d.dir}/"` : "这个目录";
       let done = d.files > 0 ? `解好了，${where}里多了 ${d.files} 个文件` : "解好了";
       if (d.skipped > 0) done += `，${d.skipped} 个快捷方式没放进来`;
       Sanyi.toast(done);
@@ -464,7 +467,7 @@ async function renFile(rel, name) {
 }
 
 async function delFile(rel, name) {
-  const ok = await Sanyi.confirmDialog({ title: "删除", message: `确定删除「${Sanyi.esc(name)}」吗？<br><br>会先放进回收站，30 天内可以还原。` });
+  const ok = await Sanyi.confirmDialog({ title: "删除", message: `确定删除"${Sanyi.esc(name)}"吗？<br><br>会先放进回收站，30 天内可以还原。` });
   if (!ok) return;
   await Sanyi.api("/api/files/delete", "POST", { path: rel });
   Sanyi.toast("已放进回收站"); goPath(curPath);

@@ -33,11 +33,11 @@
     <div class="ob-step{{if gt .CertCount 0}} done{{end}}">
       <div class="ob-num">{{if gt .CertCount 0}}✓{{else}}3{{end}}</div>
       <div class="ob-main">
-        <b>给网站加个“小锁”（HTTPS）<span class="ob-opt">可选</span></b>
-        <span>加了之后浏览器地址栏显示小锁，访客更放心</span>
+        <b>装 SSL 证书（https）<span class="ob-opt">可选</span></b>
+        <span>装好之后网址变成 https，浏览器地址栏显示小锁</span>
       </div>
       {{if eq .CertCount 0}}
-        <a class="btn btn-sm" href="/ssl">了解怎么做</a>
+        <a class="btn btn-sm" href="/ssl">去装证书</a>
       {{else}}<i class="ob-tag">已完成</i>{{end}}
     </div>
   </div>
@@ -93,15 +93,17 @@
   </div>
 </div>
 
-<!-- ============ 白话说明 ============ -->
-<div class="plain-note">
-  <b>这几个数字什么意思？</b>
-  <span><b>CPU</b>：服务器干活累不累，长期 90% 以上说明有点扛不住</span>
-  <span><b>内存</b>：能同时开多少程序，满了网站会变慢甚至打不开</span>
-  <span><b>磁盘</b>：硬盘还能放多少东西，快满了要清理或扩容</span>
-  <span><b>运行时间</b>：这台服务器多久没重启了，一般不用管</span>
-  <span><b>负载</b>：同时有多少活儿在排队，数字长期比 CPU 核数还大就是忙不过来</span>
-</div>
+<!-- ============ 白话说明（收起，别占首屏） ============ -->
+<details class="fold">
+  <summary><b>这几个数字什么意思？</b>点开看解释</summary>
+  <div class="fold-body">
+    <div><b>CPU</b>：服务器干活累不累，长期 90% 以上说明有点扛不住</div>
+    <div><b>内存</b>：能同时开多少程序，满了网站会变慢甚至打不开</div>
+    <div><b>磁盘</b>：硬盘还能放多少东西，快满了要清理或扩容</div>
+    <div><b>运行时间</b>：这台服务器多久没重启了，一般不用管</div>
+    <div><b>负载</b>：同时有多少活儿在排队，长期比 CPU 核数还大就是忙不过来</div>
+  </div>
+</details>
 
 <!-- ============ 实时曲线 ============ -->
 <div class="grid grid-2" style="margin-top:16px">
@@ -126,7 +128,7 @@
 </div>
 
 <!-- ============ 系统信息 / 磁盘 ============ -->
-<div class="grid grid-2" style="margin-top:16px">
+<div class="grid grid-2" style="margin-top:16px;align-items:start">
   <div class="card">
     <div class="card-head"><h3>这台服务器是谁</h3></div>
     <div class="card-body">
@@ -148,15 +150,15 @@
 
 <!-- ============ 进程 TOP（只有管理员能看：进程名、用户都是别人的事） ============ -->
 {{if .IsAdmin}}
-<div class="card" style="margin-top:16px">
-  <div class="card-head"><h3>最费资源的 15 个程序</h3><span class="sub">看不懂可以不管，别乱点</span></div>
-  <div class="card-body table-wrap">
+<details class="fold" style="margin-top:16px">
+  <summary><b>最费资源的 15 个程序</b>这只是看一眼，点不了，看不懂可以不管</summary>
+  <div class="table-wrap" style="padding:0 6px 8px">
     <table class="table">
       <thead><tr><th>PID</th><th>用户</th><th>CPU%</th><th>内存%</th><th>进程名</th></tr></thead>
       <tbody id="proc-body"></tbody>
     </table>
   </div>
-</div>
+</details>
 {{end}}
 {{end}}
 
@@ -167,7 +169,7 @@ const COL = { cpu: "#2dd4bf", mem: "#3b82f6", rx: "#22c55e", tx: "#eab308" };
 
 const LIGHT_COLOR = { ok: "#22c55e", warn: "#eab308", error: "#ef4444" };
 const LIGHT_TEXT = { ok: "一切正常", warn: "有要注意的事", error: "有东西坏了" };
-const ROW_MARK = { ok: "✅", warn: "⚠️", error: "❌" };
+const ROW_MARK = { ok: '<span style="color:#22c55e">●</span>', warn: '<span style="color:#eab308">●</span>', error: '<span style="color:#ef4444">●</span>' };
 
 const IS_ADMIN = {{if .IsAdmin}}true{{else}}false{{end}};
 
@@ -252,7 +254,7 @@ async function loadMonitor() {
   try {
     const d = await Sanyi.api("/api/system/monitor");
     document.getElementById("cpu-live").textContent = `CPU ${d.now.cpu.toFixed(1)}% · 内存 ${d.now.mem.toFixed(1)}%`;
-    document.getElementById("net-live").textContent = `↓ ${d.now.net_rx.toFixed(1)} KB/s · ↑ ${d.now.net_tx.toFixed(1)} KB/s`;
+    document.getElementById("net-live").textContent = `下行 ${d.now.net_rx.toFixed(1)} KB/s · 上行 ${d.now.net_tx.toFixed(1)} KB/s`;
 
     if (!cpuChart) {
       cpuChart = new LineChart(document.getElementById("chart-cpu"), {

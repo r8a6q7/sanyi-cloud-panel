@@ -2,11 +2,14 @@
 {{define "crumb"}}网站存数据的地方（可选功能，不懂可以先跳过）{{end}}
 
 {{define "content"}}
-<div class="hint-box">
-  <b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
-  <b>两种建法：</b>在「我的网站」给站点点「装 WordPress」，会自动建好独立的库；
+<details class="fold">
+  <summary><b>数据库是什么、怎么建</b>普通静态网页用不到，可以跳过</summary>
+  <div class="fold-body">
+<b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
+  <b>两种建法：</b>在「我的网站」给站点点「装博客」，会自动建好独立的库；
   也可以在这一页点右上角「新建数据库」手动建。自己建的库只允许本机连接，外面摸不到 3306 端口。库要是在别的服务器上（云数据库、另一台机器），点右上角「连一个外部库」。
-</div>
+  </div>
+</details>
 
 <div class="hint-box" id="db-external" style="display:none;border-color:#f59e0b55;background:#f59e0b14;font-size:13px"></div>
 
@@ -46,7 +49,7 @@
           <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
           <td>
             <div class="ops" style="justify-content:flex-end">
-              <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">改绑站</button>
+              <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">换绑网站</button>
               {{if .External}}
               <button class="btn btn-sm" onclick="testExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">测一下</button>
               <button class="btn btn-sm btn-danger" onclick="forgetExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">忘掉</button>
@@ -58,7 +61,7 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点右上角「新建数据库」，或去「我的网站」给站点点「装 WordPress」</p></div></td></tr>
+        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点右上角「新建数据库」，或去「我的网站」给站点点「装博客」</p></div></td></tr>
         {{end}}
       </tbody>
     </table>
@@ -151,14 +154,14 @@ async function testExtDb(id, name) {
   Sanyi.toast("正在连，稍等…");
   try {
     const d = await Sanyi.api(`/api/databases/${id}/test`, "POST");
-    Sanyi.toast(`「${name}」还通，用了 ${d && d.ms != null ? d.ms : "几"} 毫秒`);
+    Sanyi.toast(`"${name}"还通，用了 ${d && d.ms != null ? d.ms : "几"} 毫秒`);
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
 async function forgetExtDb(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "不再记着这个外部库",
-    message: `面板只是把「${Sanyi.esc(name)}」这条记录忘掉。<br><b>那台机器上的库和数据一点都不会动</b>，正在用它的网站也照常能开（地址写在站里的配置文件里）。只是面板以后不再替它记着，也查不了这一项通不通了。`,
+    message: `面板只是把"${Sanyi.esc(name)}"这条记录忘掉。<br><b>那台机器上的库和数据一点都不会动</b>，正在用它的网站也照常能开（地址写在站里的配置文件里）。只是面板以后不再替它记着，也查不了这一项通不通了。`,
     okText: "忘掉，不动库",
     danger: true,
   });
@@ -176,7 +179,7 @@ async function bindDb(id, name, curSite) {
   const opts = [{ value: "", label: "不绑网站（独立库）" }]
     .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain}）` })));
   Sanyi.formDialog({
-    title: `「${name}」绑到哪个网站`,
+    title: `"${name}"绑到哪个网站`,
     fields: [
       { name: "site_name", label: "给哪个网站用", type: "select", value: curSite || "", options: opts,
         hint: "绑上之后，备份这个网站会把这个库一起带走；不绑就是独立库，要单独勾" },
@@ -193,7 +196,7 @@ async function bindDb(id, name, curSite) {
 
 function passDb(id, name) {
   Sanyi.formDialog({
-    title: `改「${name}」的密码`,
+    title: `改"${name}"的密码`,
     fields: [
       { name: "password", label: "新密码", type: "password", placeholder: "8-64 位", hint: "改完记得同步更新网站配置文件里的数据库密码" },
     ],
@@ -211,7 +214,7 @@ function passDb(id, name) {
 async function delDb(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "删除数据库",
-    message: `确定删掉「${Sanyi.esc(name)}」吗？<br>面板会先自动留一份备份，<b>30 天内还能从下面「删掉的库」里捞回来</b>。过了期限就真没了。`,
+    message: `确定删掉"${Sanyi.esc(name)}"吗？<br>面板会先自动留一份备份，<b>30 天内还能从下面「删掉的库」里捞回来</b>。过了期限就真没了。`,
     okText: "删除，留一份备份",
     danger: true,
   });
@@ -252,7 +255,7 @@ async function loadDbTrash() {
 async function restoreDbTrash(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "把库捞回来",
-    message: `要恢复「${Sanyi.esc(name)}」吗？库和数据会一起重建，原来的账号密码照旧能用。`,
+    message: `要恢复"${Sanyi.esc(name)}"吗？库和数据会一起重建，原来的账号密码照旧能用。`,
     okText: "恢复",
   });
   if (!ok) return;
@@ -266,7 +269,7 @@ async function restoreDbTrash(id, name) {
 async function purgeDbTrash(id, name) {
   const ok = await Sanyi.confirmDialog({
     title: "彻底删掉备份",
-    message: `「${Sanyi.esc(name)}」的这份备份要彻底删掉吗？<b>删了就真没了，以后再也捞不回来</b>。`,
+    message: `"${Sanyi.esc(name)}"的这份备份要彻底删掉吗？<b>删了就真没了，以后再也捞不回来</b>。`,
     okText: "彻底删除",
     danger: true,
   });

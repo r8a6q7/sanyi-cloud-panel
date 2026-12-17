@@ -108,7 +108,7 @@ func checkWebService() checkItem {
 // ---------- 自检 3：证书 ----------
 func checkCertStatus() checkItem {
 	if len(db.Certs) == 0 {
-		return checkItem{"cert", "证书", stOK, "还没加证书，先用 IP 访问没问题。", ""}
+		return checkItem{"cert", "SSL 证书", stOK, "还没装证书，先用 IP 访问没问题。", ""}
 	}
 	expired, soon, unparsed := []string{}, []string{}, []string{}
 	for _, c := range db.Certs {

@@ -2,11 +2,13 @@
 {{define "crumb"}}把旧面板上的网站和数据库接过来，原来的东西一个都不删{{end}}
 
 {{define "content"}}
-<div class="hint-box">
-  <b>换面板最怕的是把站弄坏。</b>这里只做一件事：把已经在你机器上的网站和数据库，
-  登记到三亿控云里，让面板能看见它们、管得着它们。<br>
-  <b>不删文件、不动数据、不改数据库密码。</b>接管之前，原来的东西是什么样，接管之后还是什么样。
-</div>
+<details class="fold">
+  <summary><b>这里是干什么的</b>把机器上已经有的站接管过来，不删文件、不动数据</summary>
+  <div class="fold-body">
+    <div>换面板最怕的是把站弄坏。这里只做一件事：把已经在你机器上的网站和数据库，登记到三亿控云里，让面板能看见它们、管得着它们。</div>
+    <div><b>不删文件、不动数据、不改数据库密码。</b>接管之前是什么样，接管之后还是什么样。</div>
+  </div>
+</details>
 
 <div id="env-box"></div>
 
@@ -89,7 +91,7 @@ function renderItems() {
   const dbs = scanData.dbs || [];
   const wrap = document.getElementById("sites-wrap");
   if (!sites.length && !dbs.length) {
-    wrap.innerHTML = `<p class="sub">这台机器上没有找到还没登记的网站或数据库。如果你是从另一台机器搬，用下面「上传备份包」那条路。</p>`;
+    wrap.innerHTML = `<p class="sub">这台机器上没有找到还没登记的网站或数据库。如果你是从另一台机器搬，用下面"上传备份包"那条路。</p>`;
     return;
   }
   let h = "";
@@ -129,7 +131,7 @@ function renderItems() {
     });
     h += `</tbody></table></div>`;
   }
-  h += `<div style="margin-top:16px"><button class="btn btn-primary" onclick="adopt()">接管勾选的</button></div>`;
+  h += `<div style="margin-top:16px"><button class="btn btn-primary" onclick="adopt()">接管勾选的站</button></div>`;
   wrap.innerHTML = h;
 }
 
@@ -274,7 +276,7 @@ function showFleet(p) {
   });
   h += `</tbody></table></div>`;
   h += `<div style="margin-top:12px">
-    <button class="btn btn-primary" id="fleet-import-btn" onclick="doFleetImport('${ea(p.token)}')">导入勾选的</button>
+    <button class="btn btn-primary" id="fleet-import-btn" onclick="doFleetImport('${ea(p.token)}')">导入勾选的站</button>
     <span class="sub" style="margin-left:8px">勾上的站会建站、灌库、装证书；没勾的包先留着，24 小时内还能再导</span>
   </div>`;
   document.getElementById("pkg-wrap").innerHTML = h;

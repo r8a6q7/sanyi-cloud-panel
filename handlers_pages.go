@@ -366,6 +366,17 @@ func handlePHP(w http.ResponseWriter, r *http.Request) {
 
 func handleSettings(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "settings")
+	// 设置页分四块：账号和安全、出事通知我、更新和维护、给 AI 和程序开门。
+	// 认不出的一律回第一块，别让人对着空白页发愣。
+	switch r.URL.Query().Get("tab") {
+	case "notice", "update", "api":
+		pd.SettingsTab = r.URL.Query().Get("tab")
+	default:
+		pd.SettingsTab = "sec"
+	}
+	if !pd.IsAdmin {
+		pd.SettingsTab = "sec"
+	}
 	pd.PanelName = db.getSetting("panel_name")
 	if pd.PanelName == "" {
 		pd.PanelName = PanelName

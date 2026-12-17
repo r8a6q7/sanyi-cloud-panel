@@ -823,3 +823,46 @@ table.table { width: 100%; border-collapse: collapse; }
   color: var(--text-2);
   margin-bottom: 14px;
 }
+
+/* 可折叠的说明：长解释先收起，别把首屏占满 */
+details.fold {
+  font-size: 12px; color: var(--text-2); background: var(--panel-2);
+  border: 1px dashed var(--border); border-radius: 8px; margin: 14px 0; overflow: hidden;
+}
+details.fold > summary {
+  list-style: none; cursor: pointer; padding: 10px 12px;
+  display: flex; align-items: center; gap: 8px; line-height: 1.7;
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "▸"; color: var(--text-3); font-size: 11px; flex: none; }
+details.fold[open] > summary::before { content: "▾"; }
+details.fold > summary b { color: var(--text); font-weight: 600; }
+details.fold > summary:hover { background: rgba(127,127,127,.06); }
+details.fold .fold-body { padding: 0 12px 10px 30px; line-height: 1.85; }
+details.fold .fold-body div { margin-bottom: 2px; }
+details.fold .fold-body b { color: var(--text); }
+
+/* 设置页顶部分页：一页只放一类事，别让人在十几里地长的页里找 */
+.tab-bar {
+  display: flex; gap: 2px; margin: 16px 0 16px;
+  border-bottom: 1px solid var(--border); overflow-x: auto; white-space: nowrap;
+  scrollbar-width: none;
+}
+.tab-bar::-webkit-scrollbar { display: none; }
+.tab-bar a {
+  padding: 10px 16px; font-size: 14px; line-height: 1.4; color: var(--text-2);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; flex: none;
+  text-decoration: none;
+}
+.tab-bar a:hover { color: var(--text); background: rgba(127,127,127,.05); }
+.tab-bar a.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tab-pane { display: none; }
+.tab-pane.on { display: block; }
+/* 手机上一行放不下四个，就换行摊开，别让人猜右边还有没有 */
+@media (max-width: 720px) {
+  .tab-bar { flex-wrap: wrap; overflow: visible; }
+  .tab-bar a { padding: 8px 10px; font-size: 13.5px; }
+}
+
+/* 通知那一页就一张表单，拉满整屏反而难读，收一收宽度 */
+#pane-notice { max-width: 880px; }

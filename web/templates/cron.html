@@ -9,12 +9,15 @@
 {{end}}
 
 {{define "content"}}
-<div class="hint-box">
-  <b>一点保存就真的生效</b>，不用再登服务器敲命令。停用或删掉，系统里的任务也会一起撤掉。
+<details class="fold">
+  <summary><b>时间那栏怎么填</b>分 时 日 月 周，记不住就照现成的抄</summary>
+  <div class="fold-body">
+<b>一点保存就真的生效</b>，不用再登服务器敲命令。停用或删掉，系统里的任务也会一起撤掉。
   时间那栏填 5 个格子：<b>分 时 日 月 周</b>。记不住就照这几个现成的抄：
   <code>0 3 * * *</code> 每天凌晨 3 点 · <code>0 * * * *</code> 每小时 · <code>*/10 * * * *</code> 每 10 分钟。
   <b>「立即执行一次」会真跑</b>，慢的命令要等一会儿才出结果。
-</div>
+  </div>
+</details>
 <div class="card">
   <div class="table-wrap">
     <table class="table">
@@ -80,7 +83,7 @@ async function toggleCron(id) {
   try { await Sanyi.api(`/api/cron/${id}/toggle`, "POST"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 async function delCron(id, name) {
-  const ok = await Sanyi.confirmDialog({ title: "删掉这个定时任务？", message: `「${Sanyi.esc(name)}」以后不会再自动跑了，系统里的定时记录也会一起撤掉。<br><br>已经跑过的结果不受影响。` });
+  const ok = await Sanyi.confirmDialog({ title: "删掉这个定时任务？", message: `"${Sanyi.esc(name)}"以后不会再自动跑了，系统里的定时记录也会一起撤掉。<br><br>已经跑过的结果不受影响。` });
   if (!ok) return;
   try { await Sanyi.api(`/api/cron/${id}`, "DELETE"); Sanyi.toast("任务已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
 }
