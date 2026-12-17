@@ -126,7 +126,54 @@ func collectConfDomains() map[string]string {
 			}
 		}
 	}
+	// 文件扫出来的漏网之鱼，用 nginx 自己吐的配置补齐
+	for d, f := range collectNginxLiveDomains() {
+		if _, ok := out[d]; !ok {
+			out[d] = f
+		}
+	}
 	return out
+}
+
+// collectNginxLiveDomains 直接问 nginx 自己：把当前生效的完整配置打出来（nginx -T），
+// 里面每一段前面都标着 "# configuration file /路径:"，那就是这个 server 块从哪个文件来的。
+//
+// 为什么要多这一道：光去猜"配置放在哪个目录"，总会漏——宝塔的、老版本装在别处的、
+// 面板换过数据目录的、有人手写进 nginx.conf 的，都扫不着。可只要你 nginx 里真有这个站，
+// nginx -T 就一定能吐出来。用户反映"下拉框里没有明明在跑的域名"，根子就在这。
+func collectNginxLiveDomains() map[string]string {
+	out, code, err := runRoot("nginx", []string{"-T"}, nginxOpTimeout)
+	if err != nil || code != 0 || out == "" {
+		return nil
+	}
+	return parseNginxT(out)
+}
+
+// parseNginxT 从 nginx -T 的输出里抠 server_name。
+// 输出是"文件头 + 配置正文"交替的长文本，一段一段切。
+func parseNginxT(out string) map[string]string {
+	res := map[string]string{}
+	cur := "系统 nginx"
+	for _, line := range strings.Split(out, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "# configuration file ") {
+			p := strings.TrimSuffix(strings.TrimPrefix(t, "# configuration file "), ":")
+			cur = filepath.Base(p)
+			continue
+		}
+		m := btServerNameRe.FindStringSubmatch(t)
+		if len(m) < 2 {
+			continue
+		}
+		for _, one := range strings.Fields(m[1]) {
+			if d := serverNameUsable(one); d != "" {
+				if _, seen := res[d]; !seen {
+					res[d] = cur
+				}
+			}
+		}
+	}
+	return res
 }
 
 // resolveOnce 查一个域名现在解析到哪些 IP。查不出来返回 nil。
@@ -226,6 +273,15 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 		add(d, s.Name, s.ID)
 	}
 	for d, file := range collectConfDomains() {
+		// sanyi-xxx.conf 是面板发布到系统 nginx 的站点配置。台账里还有 xxx 这个站，
+		// 它就是活的；台账里找不到，就是上一版留下的孤儿（重装面板、删了站但配置没删干净），
+		// 它引用的证书和目录多半都没了，签了也装不上去——别往下拉框里塞。
+		if strings.HasPrefix(file, "sanyi-") {
+			name := strings.TrimSuffix(strings.TrimPrefix(file, "sanyi-"), ".conf")
+			if !siteExistsByName(name) {
+				continue
+			}
+		}
 		add(d, "nginx："+file, 0)
 	}
 
@@ -288,4 +344,14 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	okJSON(w, map[string]any{"local_ip": myIP, "items": items}, "")
+}
+
+// siteExistsByName 台账里有没有这个站点。用来分辨"活的站点配置"和"上一版留下的孤儿"。
+func siteExistsByName(name string) bool {
+	for i := range db.Sites {
+		if strings.EqualFold(db.Sites[i].Name, name) {
+			return true
+		}
+	}
+	return false
 }

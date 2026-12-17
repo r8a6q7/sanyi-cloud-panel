@@ -35,9 +35,9 @@ func publishNginx(name, localConf string) error {
 
 	// 2. 校验配置；失败就删掉刚放进去的文件并回滚，保留 nginx 原状。
 	out, code, err := runRoot("nginx", []string{"-t"}, nginxOpTimeout)
-	if err != nil || code != 0 {
+	if ok, _ := judgeNginxConf(out, err == nil && code == 0); !ok {
 		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
-		return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", firstLine(out))
+		return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", explainNginxErr(out))
 	}
 
 	// 3. 平滑重载，让新配置生效但不断开已有连接。
@@ -70,6 +70,41 @@ func reloadNginx() error {
 	}
 	// 重载失败不代表配置坏了（可能 nginx 没在运行），给用户可执行的提示而不是假装成功。
 	return fmt.Errorf("配置已就位，但 nginx 没在运行，启动它：先执行 nginx 或 systemctl start nginx")
+}
+
+// explainNginxErr 把 nginx 那句英文翻成"出了什么事、怎么办"。
+// 直接甩 "a duplicate default server for 0.0.0.0:80 in /etc/nginx/conf.d/sanyi-mywp.conf"
+// 给用户，等于什么都没说——他既不知道这是什么，也不知道该删哪个文件。
+func explainNginxErr(out string) string {
+	low := strings.ToLower(out)
+	switch {
+	case strings.Contains(low, "duplicate default server"):
+		return "有两个站点在抢同一个 80 端口的默认位。多半是上一版面板留下的旧配置还占着（/etc/nginx/conf.d/ 里 sanyi-开头那个），把它的文件名加个 .off 后缀停掉再试"
+	case strings.Contains(low, "cannot load certificate") || strings.Contains(low, "bio_new_file"):
+		return "有个站点配置引用的证书文件已经不在了（重装面板后最常见）。把那个旧配置停掉，或者重新申请一次证书"
+	case strings.Contains(low, "unknown directive"):
+		return "这台机器的 nginx 版本太老，认不出配置里的某个写法。先把 nginx 升级到 1.18 以上再试"
+	case strings.Contains(low, "no such file or directory"):
+		return "配置里指向的目录或文件不存在，检查一下网站根目录还在不在"
+	case strings.Contains(low, "address already in use"):
+		return "端口被别的程序占着，换个端口或者先停掉占用的程序"
+	}
+	return firstLine(out)
+}
+
+// judgeNginxConf 判断 nginx -t 的结果到底是"配置真坏了"还是"这个环境测不了"。
+// 非 root、容器里跑 nginx -t，常常因为写不了日志、绑不了 80 端口而退出非零，
+// 但配置本身是好的。这种情况当成通过，不能拿它吓用户。
+func judgeNginxConf(out string, runOK bool) (bool, string) {
+	low := strings.ToLower(out)
+	if runOK || strings.Contains(low, "test is successful") {
+		return true, "配置校验通过"
+	}
+	if strings.Contains(low, "syntax is ok") &&
+		(strings.Contains(low, "permission denied") || strings.Contains(low, "could not open error log")) {
+		return true, "配置能读懂（当前身份测不了实际绑定，不影响使用）"
+	}
+	return false, explainNginxErr(out)
 }
 
 // firstLine 取一段输出的第一行，避免把整段英文日志甩给用户。

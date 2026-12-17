@@ -193,10 +193,10 @@ async function openApply(preferID) {
   fields.push({
     name: "domain",
     label: items.length ? "域名（只有上面选了「自己填」才用这里）" : "要签证书的域名",
-    placeholder: "sishuix.com 或 王强.中国",
+    placeholder: "在这里填域名，比如 example.com",
     hint: items.length
       ? "上面选好就不用管这一栏"
-      : "这台机器的网站还没绑域名，所以面板找不到现成的域名。这里直接填要签的那个（比如 sishuix.com），填完会当场查一遍有没有指到本机。",
+      : "这台机器的网站还没绑域名，所以面板找不到现成的域名。这里直接填要签的那个（比如 example.com），填完会当场查一遍有没有指到本机。",
   });
   fields.push({ name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
     options: [

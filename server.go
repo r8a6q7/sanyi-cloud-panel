@@ -694,6 +694,10 @@ func newServer() *http.ServeMux {
 	// 申请证书时的域名候选池：把 nginx 里写着、DNS 又真指向本机的域名捞出来，
 	// 省得用户对着一串空下拉框自己敲。只读，管理员才看得到站点归属。
 	mux.HandleFunc("GET /api/ssl/domains", apiAuth(adminOnly(apiSSLDomains)))
+	// 重装/换数据目录后，系统 nginx 里可能躺着上一版的站点配置（sanyi-*.conf）。
+	// 它们是"建什么都建不了"的常见原因，得能查出来、能一键停用。
+	mux.HandleFunc("GET /api/sites/orphans", apiAuth(adminOnly(apiSiteOrphans)))
+	mux.HandleFunc("POST /api/sites/orphans/disable", apiAuth(adminOnly(apiSiteOrphansDisable)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 
 	// API - Docker

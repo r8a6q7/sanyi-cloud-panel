@@ -70,6 +70,7 @@ func runPrecheck(args []string) int {
 		checkDomain(domain),
 		checkHTTP(domain, "PRE-13", "80 端口", "http://", 80),
 		checkPanelPort(),
+		checkNginxConf(),
 	}
 
 	lines := renderResults(results, fix)
@@ -598,4 +599,34 @@ func checkPanelPort() pcResult {
 	defer resp.Body.Close()
 	return pcResult{"PRE-14", "面板端口", true, "A",
 		fmt.Sprintf("回连成功，HTTP %d", resp.StatusCode)}
+}
+
+// checkNginxConf 系统 nginx 的配置现在是不是好的。
+// 专门治那个坑：面板重装、换了数据目录之后，/etc/nginx/conf.d 里还躺着上一版的
+// sanyi-xxx.conf。这些文件引用的证书和目录可能都没了，也可能抢了 80 端口的默认位，
+// 结果就是"面板装好了，可什么站都建不了"，报错还是一句英文。
+// 这一步在装的时候就把它揪出来，而不是等用户建站失败再猜。
+func checkNginxConf() pcResult {
+	if _, err := exec.LookPath("nginx"); err != nil {
+		return pcResult{"PRE-15", "nginx 配置", true, "C",
+			"这台机器没装 nginx，面板的「发布到 nginx」会跳过，不影响面板本身用。"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "nginx", "-t").CombinedOutput() // #nosec G204 -- 固定命令
+	if ok, okMsg := judgeNginxConf(string(out), err == nil); ok {
+		return pcResult{"PRE-15", "nginx 配置", true, "A", okMsg}
+	}
+	msg := explainNginxErr(string(out))
+	// 顺手把旧配置点出来，用户才知道该动哪个文件
+	if orphans := findOrphanConfs(); len(orphans) > 0 {
+		names := make([]string, 0, len(orphans))
+		for _, o := range orphans {
+			names = append(names, o.File)
+		}
+		msg = fmt.Sprintf("配置是坏的：%s。另外系统里有 %d 个上一版留下的站点配置（%s），"+
+			"装好面板后去「我的网站」页点一下「清理旧配置」就行",
+			msg, len(orphans), strings.Join(names, "、"))
+	}
+	return pcResult{"PRE-15", "nginx 配置", false, "C", msg}
 }

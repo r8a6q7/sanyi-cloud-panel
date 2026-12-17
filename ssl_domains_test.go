@@ -76,3 +76,41 @@ func TestCollectConfDomains(t *testing.T) {
 		}
 	}
 }
+
+// nginx -T 的输出是"文件头 + 正文"交替。这条测试守着解析逻辑：
+// 用户抱怨"下拉框里没有明明在跑的域名"，靠的就是把这玩意儿解析对。
+func TestParseNginxT(t *testing.T) {
+	out := `# configuration file /etc/nginx/nginx.conf:
+user nginx;
+http {
+    include /etc/nginx/conf.d/*.conf;
+}
+# configuration file /etc/nginx/conf.d/sanyi-shop.conf:
+server {
+    listen 80;
+    server_name shop.example.com www.shop.example.com;
+}
+# configuration file /etc/nginx/conf.d/bota.conf:
+server {
+    listen 80 default_server;
+    server_name _;
+}
+server {
+    listen 443 ssl;
+    server_name 测试.王强.中国;
+}
+`
+	got := parseNginxT(out)
+	if got["shop.example.com"] != "sanyi-shop.conf" {
+		t.Errorf("shop.example.com 应来自 sanyi-shop.conf，实际 %q", got["shop.example.com"])
+	}
+	if got["www.shop.example.com"] != "sanyi-shop.conf" {
+		t.Errorf("www 别名也要认，实际 %q", got["www.shop.example.com"])
+	}
+	if got["xn--0zwm56d.xn--41t256b.xn--fiqs8s"] != "bota.conf" {
+		t.Errorf("中文域名要转成 ASCII，实际 %v", got)
+	}
+	if _, bad := got["_"]; bad {
+		t.Error("`_` 不是域名，不该进来")
+	}
+}

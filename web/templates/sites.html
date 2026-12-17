@@ -19,6 +19,18 @@
 {{end}}
 
 {{define "content"}}
+{{if .IsAdmin}}
+<!-- 重装面板之后最容易撞的坑：系统里还躺着上一版的站点配置，
+     它会让 nginx 校验失败、新站一个都建不起来。这里主动挑出来给个一键清理。 -->
+<div id="orphan-tip" class="hint-box" style="display:none;border-color:#f0a8a1;background:#fdecea">
+  <b id="orphan-title">发现旧配置</b>
+  <div id="orphan-body" style="margin-top:6px;color:#8b1f16;font-size:13px;line-height:1.7"></div>
+  <div style="margin-top:10px">
+    <button class="btn btn-sm btn-danger" onclick="cleanOrphans(this)">清理旧配置</button>
+    <button class="btn btn-sm" onclick="document.getElementById('orphan-tip').style.display='none'">先不管</button>
+  </div>
+</div>
+{{end}}
 <div class="hint-box">
   {{if .IsAdmin}}
   <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
@@ -97,6 +109,47 @@
 
 {{define "scripts"}}
 <script>
+// 打开页面就问一次有没有上一版留下的配置。有就摆出来，没有就永远不显示。
+(async function () {
+  const box = document.getElementById("orphan-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/sites/orphans"); } catch (e) { return; }
+  const items = (d && d.items) || [];
+  if (!items.length && (d && d.nginx_ok !== false)) return;
+  const title = document.getElementById("orphan-title");
+  const body = document.getElementById("orphan-body");
+  const parts = [];
+  if (items.length) {
+    parts.push("系统 nginx 里找到 <b>" + items.length + "</b> 个上一版留下的站点配置（" +
+      items.map((x) => Sanyi.esc(x.file)).join("、") +
+      "），台账里已经没有对应的站了。它们会让新站建不起来。");
+  }
+  if (d && d.nginx_ok === false) {
+    parts.push("<br><b>现在 nginx 配置就是坏的：</b>" + Sanyi.esc(d.nginx_msg || ""));
+  }
+  if (!parts.length) return;
+  title.textContent = "这台机器上有旧配置挡着";
+  body.innerHTML = parts.join("");
+  box.style.display = "";
+})();
+
+async function cleanOrphans(btn) {
+  if (!(await Sanyi.confirmDialog({
+    title: "清理旧配置",
+    message: "会把那些 sanyi-*.conf 改名成 .off-时间，<b>不删文件</b>，随时能改回来。然后校验并重载 nginx。",
+    okText: "清理", danger: false,
+  }))) return;
+  btn.disabled = true;
+  try {
+    const r = await Sanyi.api("/api/sites/orphans/disable", "POST", {});
+    Sanyi.toast((r && r.moved ? "已停用 " + r.moved + " 个旧配置" : "没有要清理的了") + "，可以正常建站了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
 // 连好还用着空的外部数据库。装 WordPress 前拿来问一句，省得用户以为只能用本机库。
 window.SanyiExtDbs = [
   {{range .Databases}}{{if and .External (not .SiteName)}}{"id":{{.ID}},"name":"{{.Name}}","host":"{{.Host}}","port":{{if .Port}}{{.Port}}{{else}}3306{{end}}},{{end}}{{end}}
@@ -159,7 +212,7 @@ async function editSite(id) {
         options: phpOptions(), hint: "改版本会重新生成配置并重载 nginx。老程序可能只认 7.4，升之前心里有数" },
       { name: "prefer_www", label: "让 www 当主地址", type: "select", value: String(s.prefer_www || 0), advanced: true,
         options: [{ value: "0", label: "不用，两个地址都能打开" }, { value: "1", label: "要（访问不带 www 的自动跳到 www）" }],
-        hint: "开了以后，访客输 sishuix.com 会自动变成 www.sishuix.com，内页也跟着跳。得先有一张同时管两个名字的证书，不然跳过去浏览器会提示不安全，面板会拦下来" },
+        hint: "开了以后，访客输 example.com 会自动变成 www.example.com，内页也跟着跳。得先有一张同时管两个名字的证书，不然跳过去浏览器会提示不安全，面板会拦下来" },
       { name: "force_https", label: "只让 https 打开", type: "select", value: String(s.force_https || 0), advanced: true,
         options: [{ value: "0", label: "不用，http 和 https 都能开" }, { value: "1", label: "要（输 http 自动跳到 https）" }],
         hint: "得先给这个网站申请好 https 证书才能开。开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没证书的站开不了，面板会拦下来告诉你先去申请" },
