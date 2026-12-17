@@ -116,7 +116,7 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 		// 中文域名在台账里是 xn-- 形态，给页面一份中文写法
 		out[i].DomainCN = domainDisplay(out[i].Domain)
 		// 顺带把证书状态带上，AI/脚本拿列表就能知道哪个站还没加锁
-		out[i].CertState, out[i].CertText = siteCertBrief(out[i].Domain)
+		out[i].CertState, out[i].CertText = siteCertState(&out[i])
 	}
 	okJSON(w, paginate(r, out), "ok")
 }

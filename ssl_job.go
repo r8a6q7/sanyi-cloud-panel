@@ -19,6 +19,8 @@ type sslJobState struct {
 	running    bool
 	domain     string
 	stage      string
+	step       int // 1 准备 2 申请 3 装配置 4 完成，前端拿它画进度条
+	names      []string
 	fail       string
 	lastDomain string
 	lastMsg    string
@@ -36,6 +38,7 @@ func (b *sslJobState) begin(domain string) bool {
 	b.running = true
 	b.domain = domain
 	b.stage = "准备中"
+	b.step = 1
 	b.fail = ""
 	b.lastDomain = ""
 	b.lastMsg = ""
@@ -45,6 +48,14 @@ func (b *sslJobState) begin(domain string) bool {
 
 func (b *sslJobState) setStage(s string) {
 	b.mu.Lock()
+	b.stage = s
+	b.mu.Unlock()
+}
+
+// setStep 同时更新阶段文字和进度序号。进度条靠它，别让用户盯着不动的页面等一分钟。
+func (b *sslJobState) setStep(step int, s string) {
+	b.mu.Lock()
+	b.step = step
 	b.stage = s
 	b.mu.Unlock()
 }
@@ -63,6 +74,8 @@ func (b *sslJobState) succeed(domain, msg string) {
 	b.lastDomain = domain
 	b.lastMsg = msg
 	b.running = false
+	b.step = 4
+	b.stage = "完成"
 	b.finishedAt = now()
 	b.mu.Unlock()
 }
@@ -74,6 +87,7 @@ func (b *sslJobState) snapshot() map[string]any {
 		"running":     b.running,
 		"domain":      b.domain,
 		"stage":       b.stage,
+		"step":        b.step,
 		"fail":        b.fail,
 		"last_domain": b.lastDomain,
 		"last_msg":    b.lastMsg,
@@ -95,7 +109,7 @@ func runSSLApply(domain string, names []string, email, user string) {
 			sslJob.failWith(domain, "证书申请出了内部错误，已自动停下，看面板日志排查")
 		}
 	}()
-	sslJob.setStage("正在向 Let's Encrypt 申请（要连外网，可能要等一会儿）")
+	sslJob.setStep(2, "正在向 Let's Encrypt 申请（要连外网，可能要等一会儿）")
 	if len(names) == 0 {
 		names = []string{domain}
 	}
@@ -108,7 +122,7 @@ func runSSLApply(domain string, names []string, email, user string) {
 		return
 	}
 
-	sslJob.setStage("证书拿到了，正在装到面板并重发站点配置")
+	sslJob.setStep(3, "证书拿到了，正在装到面板并重发站点配置")
 	storeMu.Lock()
 	upsertCert(cert)
 	db.logOp(user, "申请证书", domain)

@@ -18,6 +18,19 @@
   申请前先确认两件事：域名已经解析到这台服务器、云服务器安全组放行了 80 端口。
   证书到期前会自动续期；万一没续上，点这一行的「续期」就行。
 </div>
+<!-- 点了「开始申请」弹窗一关就什么都没了，得干等十几秒到一分钟，不知道跑没跑。
+     这块进度条常驻在页面顶部：点完就出现，几步跑到头再自动刷新。 -->
+<div id="ssl-progress" class="card" style="display:none;margin-bottom:16px;border-color:var(--accent);padding:16px 18px">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+    <b id="ssl-pg-title" style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在申请证书</b>
+    <span id="ssl-pg-pct" class="mono" style="font-size:13px;color:var(--text-2);flex:none">0%</span>
+  </div>
+  <div style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden">
+    <div id="ssl-pg-bar" style="height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
+  </div>
+  <div id="ssl-pg-stage" style="margin-top:10px;font-size:13px;color:var(--text-2);line-height:1.6">正在准备……</div>
+</div>
+
 <div class="grid grid-3" style="margin-bottom:16px">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
@@ -108,25 +121,100 @@ function openAddCert() {
 }
 
 // 申请/续期现在都在后台跑：这里轮询进度，跑完自动刷新页面。
+//
+// 以前只弹一个 toast 就没了，接下来一分钟页面一点动静都没有——
+// 用户不知道是还在跑、还是已经失败了。现在顶部有个进度条，
+// 跟着后端的 step（1 准备 / 2 申请 / 3 装配置 / 4 完成）走。
 let sslTimer = null;
+
+// 阶段文字折成百分比。宁可画得保守一点，也别一下跳到 90% 然后卡住。
+function sslPct(step, running) {
+  if (!running) return 100;
+  if (step >= 3) return 82;
+  if (step === 2) return 45;
+  return 12;
+}
+
+function sslProgressShow(on) {
+  const box = document.getElementById("ssl-progress");
+  if (!box) return;
+  box.style.display = on ? "" : "none";
+}
+
+function sslProgressPaint(s) {
+  const bar = document.getElementById("ssl-pg-bar");
+  const pct = document.getElementById("ssl-pg-pct");
+  const stage = document.getElementById("ssl-pg-stage");
+  const title = document.getElementById("ssl-pg-title");
+  const box = document.getElementById("ssl-progress");
+  if (!bar || !pct || !stage || !title || !box) return;
+  if (s.fail) {
+    title.textContent = "没签成";
+    box.style.borderColor = "#e05b4a";
+    bar.style.background = "#e05b4a";
+    pct.textContent = "";
+    bar.style.width = "100%";
+    // 前半句是"怎么办"，冒号后面是发证机构原话（英文），小字放下面，别喧宾夺主
+    const cut = String(s.fail).indexOf("：");
+    const head = cut > 0 ? s.fail.slice(0, cut) : s.fail;
+    const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
+    stage.innerHTML = "<b>" + Sanyi.esc(head) + "</b>" +
+      (rest ? '<br><span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</span>" : "") +
+      '<br><span style="color:var(--text-3)">按上面说的改好，再点一次「申请免费证书」就行。</span>';
+    return;
+  }
+  title.textContent = s.domain ? ("正在给 " + Sanyi.esc(s.domain) + " 申请证书") : "正在申请证书";
+  box.style.borderColor = "var(--accent)";
+  bar.style.background = "var(--accent)";
+  const p = sslPct(s.step || 1, !!s.running);
+  bar.style.width = p + "%";
+  pct.textContent = p + "%";
+  stage.textContent = s.stage || "正在准备……";
+}
 
 function pollSSL() {
   if (sslTimer) return;
-  sslTimer = setInterval(async () => {
+  const tick = async () => {
     let s;
     try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
-    if (s.running) return;
+    if (s.running) {
+      sslProgressShow(true);
+      sslProgressPaint(s);
+      return;
+    }
     clearInterval(sslTimer); sslTimer = null;
     if (s.fail) {
+      sslProgressShow(true);
+      sslProgressPaint(s);
       Sanyi.toast("没成：" + s.fail, "error");
       return;
     }
     if (s.last_domain) {
+      sslProgressPaint({ step: 4, running: false, stage: "签好了，正在刷新页面", domain: s.last_domain });
       Sanyi.toast(s.last_msg || "证书任务完成", "success");
       setTimeout(() => location.reload(), 1200);
+      return;
     }
-  }, 2000);
+    sslProgressShow(false);
+  };
+  tick();
+  sslTimer = setInterval(tick, 1500);
 }
+
+// 打开页面先看一眼：万一任务还在跑（比如刷新过、换了台设备），
+// 进度条要接着显示，不能当成没事一样。
+(function () {
+  if (!document.getElementById("ssl-progress")) return;
+  (async () => {
+    let s;
+    try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
+    if (s.running) {
+      sslProgressShow(true);
+      sslProgressPaint(s);
+      pollSSL();
+    }
+  })();
+})();
 
 // 申请证书：域名尽量不让用户手敲。
 //
@@ -146,8 +234,24 @@ async function loadDomainPool(force) {
 function dnsBadge(it) {
   if (it.points_me) return "已指向本机 ✓";
   const ips = (it.ips || []).join("、");
-  if (!ips) return "还没解析";
+  // 三件事得分开说：解析到别处、真没记录、面板自己查不动。
+  // 以前一律写"还没解析"——用户明明配了记录，看着就像面板在胡说。
+  if (it.dns === "error") return "DNS 暂时查不到（面板连不上 DNS？）";
+  if (it.dns === "none" || !ips) return "还没解析";
   return "解析到 " + ips + "（不是本机）";
+}
+
+// 这张证书最终会包含哪些名字。跟后端 certNames 一个规则：
+// 填 www.x 就带上 x，填 x 就带上 www.x；选了"不要"就只有一个。
+function certNamesPreview(primary, withWWW) {
+  const p = String(primary || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!p) return [];
+  if (String(withWWW) !== "1") return [p];
+  if (p.indexOf("www.") === 0) {
+    const base = p.slice(4);
+    return base ? [p, base] : [p];
+  }
+  return [p, "www." + p];
 }
 
 async function openApply(preferID) {
@@ -206,7 +310,7 @@ async function openApply(preferID) {
     hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字" });
   fields.push({ name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail });
 
-  Sanyi.formDialog({
+  const mask = Sanyi.formDialog({
     title: "申请 Let's Encrypt 免费证书",
     submitText: "开始申请",
     fields: fields,
@@ -240,11 +344,61 @@ async function openApply(preferID) {
           site_id: sid, domain: domain, with_www: data.with_www, email: data.email || "",
         });
         if ((data.email || "").trim()) localStorage.setItem("sanyi.ssl.email", data.email.trim());
-        Sanyi.toast("已经开始申请了，后台在跑，页面会自己刷新");
+        Sanyi.toast("已经开始了，上面有进度条");
+        // 立刻把进度条亮出来，别等下一次轮询
+        sslProgressShow(true);
+        sslProgressPaint({ step: 1, running: true, domain: domain || "", stage: "准备中" });
         pollSSL();
       } catch (e) { Sanyi.toast(e.message, "error"); return false; }
     },
   });
+
+  // 在"要不要连 www 一起申请"下面挂一行预览：
+  // 「这张证书将包含：www.sishuix.com、sishuix.com」。
+  // 有这一行，用户就不会再问"我解析了两个域名，怎么只能填一个"——
+  // 填一个，另一个是自动带上的，白纸黑字摆在那儿。
+  if (!mask) return;
+  const form = mask.querySelector("#f-dialog");
+  if (!form) return;
+  const byId = {};
+  const cnOf = {};
+  items.forEach((it) => {
+    if (it.site_id) byId[String(it.site_id)] = it;
+    if (it.domain_cn && it.domain_cn !== it.domain) cnOf[it.domain] = it.domain_cn;
+  });
+  // 中文域名在浏览器里是 xn-- 一串码，摆出来等于没摆，能翻回中文就翻
+  const showName = (n) => {
+    if (cnOf[n]) return cnOf[n];
+    if (n.indexOf("www.") === 0 && cnOf[n.slice(4)]) return "www." + cnOf[n.slice(4)];
+    return n;
+  };
+  const anchorField = form.elements["with_www"] ? form.elements["with_www"].closest(".field") : null;
+  const box = document.createElement("div");
+  box.className = "field";
+  box.innerHTML = '<label>这张证书将包含</label><div id="cert-preview"></div>';
+  if (anchorField && anchorField.parentNode) anchorField.parentNode.insertBefore(box, anchorField.nextSibling);
+
+  const refresh = () => {
+    const g = (n) => (form.elements[n] ? form.elements[n].value : "") || "";
+    const pick = g("pick") || "manual";
+    let primary = g("domain").trim();
+    if (pick.indexOf("site:") === 0) {
+      const it = byId[pick.slice(5)];
+      primary = it ? it.domain : "";
+    } else if (pick.indexOf("d:") === 0) {
+      primary = pick.slice(2);
+    }
+    const names = certNamesPreview(primary, g("with_www"));
+    const el = document.getElementById("cert-preview");
+    if (!el) return;
+    el.innerHTML = names.length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+        names.map((n) => '<span class="tag tag-gray">' + Sanyi.esc(showName(n)) + "</span>").join("") + "</div>"
+      : '<span style="color:var(--text-3)">还没选域名</span>';
+  };
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
 }
 
 // 从网站列表点「去申请」过来会带 ?apply=站点ID，进来就弹窗并选好那个站，

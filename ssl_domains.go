@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -176,13 +177,25 @@ func parseNginxT(out string) map[string]string {
 	return res
 }
 
-// resolveOnce 查一个域名现在解析到哪些 IP。查不出来返回 nil。
-func resolveOnce(domain string, timeout time.Duration) []string {
+// resolveOnce 查一个域名现在解析到哪些 IP。
+//
+// 三种情况必须分开，以前一律当成"还没解析"，等于替用户下了个错的结论：
+//   - 查到记录 → ips，err 为 nil
+//   - 域名确实没有 A 记录（NXDOMAIN 之类）→ nil，err 为 nil
+//   - 查不动（超时、DNS 不通、被劫持）→ nil，err 非 nil
+func resolveOnce(domain string, timeout time.Duration) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, domain)
-	if err != nil || len(addrs) == 0 {
-		return nil
+	if err != nil {
+		var de *net.DNSError
+		if errors.As(err, &de) && (de.IsNotFound || de.IsTemporary && de.Err == "no such host") {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, nil
 	}
 	seen := map[string]bool{}
 	ips := make([]string, 0, len(addrs))
@@ -193,7 +206,7 @@ func resolveOnce(domain string, timeout time.Duration) []string {
 			ips = append(ips, s)
 		}
 	}
-	return ips
+	return ips, nil
 }
 
 // domainPointsToMe 域名解析结果里有没有本机公网 IP。
@@ -227,12 +240,13 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, "域名不合法："+one, 1)
 			return
 		}
-		ips := resolveOnce(d, 3*time.Second)
+		ips, rerr := resolveOnce(d, 3*time.Second)
 		okJSON(w, map[string]any{
 			"local_ip":  myIP,
 			"domain":    d,
 			"ips":       ips,
 			"points_me": domainPointsToMe(ips, myIP),
+			"dns":       dnsState(ips, rerr, domainPointsToMe(ips, myIP)),
 		}, "")
 		return
 	}
@@ -272,7 +286,30 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 		}
 		add(d, s.Name, s.ID)
 	}
-	for d, file := range collectConfDomains() {
+	conf := collectConfDomains()
+
+	// 一个站常常是 main.com 和 www.main.com 两个名字都解析到本机。
+	// 以前只把台账里填的那一个摆出来，用户就会问"我解析了两个，怎么只有一个"。
+	// 只要另一个名字在 nginx 里真有，就单独列一条——两条各自显示解析状态，
+	// 哪个指对了、哪个还指着别人的机器，一眼就分得清。
+	for i := range db.Sites {
+		d := strings.ToLower(strings.TrimSpace(db.Sites[i].Domain))
+		if d == "" {
+			continue
+		}
+		pair := "www." + d
+		if strings.HasPrefix(d, "www.") {
+			pair = strings.TrimPrefix(d, "www.")
+		}
+		if pair == "" || cands[pair] != nil {
+			continue
+		}
+		if file, ok := conf[pair]; ok {
+			add(pair, "nginx："+file, 0)
+		}
+	}
+
+	for d, file := range conf {
 		// sanyi-xxx.conf 是面板发布到系统 nginx 的站点配置。台账里还有 xxx 这个站，
 		// 它就是活的；台账里找不到，就是上一版留下的孤儿（重装面板、删了站但配置没删干净），
 		// 它引用的证书和目录多半都没了，签了也装不上去——别往下拉框里塞。
@@ -290,6 +327,7 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 	type res struct {
 		idx int
 		ips []string
+		err error
 	}
 	ch := make(chan res, len(order))
 	var wg sync.WaitGroup
@@ -300,19 +338,25 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ch <- res{idx: i, ips: resolveOnce(d, 2500*time.Millisecond)}
+			ips, rerr := resolveOnce(d, 2500*time.Millisecond)
+			ch <- res{idx: i, ips: ips, err: rerr}
 		}(i, d)
 	}
 	wg.Wait()
 	close(ch)
-	ipsByDomain := make(map[string][]string, len(order))
+	type dnsRes struct {
+		ips []string
+		err error
+	}
+	byDomain := make(map[string]dnsRes, len(order))
 	for rr := range ch {
-		ipsByDomain[order[rr.idx]] = rr.ips
+		byDomain[order[rr.idx]] = dnsRes{ips: rr.ips, err: rr.err}
 	}
 
 	for _, d := range order {
 		c := cands[d]
-		ips := ipsByDomain[d]
+		rr := byDomain[d]
+		ips := rr.ips
 		cn := domainDisplay(d)
 		state := "未解析"
 		if len(ips) > 0 {
@@ -323,6 +367,7 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 			"domain_cn": cn,
 			"ips":       ips,
 			"points_me": domainPointsToMe(ips, myIP),
+			"dns":       dnsState(ips, rr.err, domainPointsToMe(ips, myIP)),
 			"from":      c.FromSite,
 			"site_id":   c.SiteID,
 			"dns_state": state,
@@ -344,6 +389,20 @@ func apiSSLDomains(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	okJSON(w, map[string]any{"local_ip": myIP, "items": items}, "")
+}
+
+// dnsState 给前端一句话用的档位：指本机 / 指别处 / 没记录 / 查不动。
+func dnsState(ips []string, err error, pointsMe bool) string {
+	if pointsMe {
+		return "point"
+	}
+	if err != nil {
+		return "error"
+	}
+	if len(ips) == 0 {
+		return "none"
+	}
+	return "other"
 }
 
 // siteExistsByName 台账里有没有这个站点。用来分辨"活的站点配置"和"上一版留下的孤儿"。

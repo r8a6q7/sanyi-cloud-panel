@@ -59,6 +59,8 @@
               <span class="tag tag-yellow" title="快到日子了，面板会自己续；没续上就在这里点续期"><i class="t-dot"></i>{{.CertText}}</span>
             {{else if eq .CertState "expired"}}
               <span class="tag tag-red" title="已经过期了，手机浏览器会提示不安全"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "broken"}}
+              <span class="tag tag-red" title="配置文件里写着 443，但证书文件不在——这样 nginx 重载会失败，网站会整站打不开"><i class="t-dot"></i>{{.CertText}}</span>
             {{else if eq .CertState "none"}}
               <span class="tag tag-gray" title="没证书，地址栏显示不安全">没加锁</span>
               {{if $.IsAdmin}}<a class="btn btn-sm" style="margin-left:6px;vertical-align:middle" href="/ssl?apply={{.ID}}" title="点一下就带着这个网站的域名去申请，不用再手填">去申请</a>{{end}}

@@ -655,11 +655,75 @@ func acmeHumanHint(out string) string {
 	}
 }
 
-// tailLog 只保留输出末尾一小段，方便排查又不刷屏。
-func tailLog(out string) string {
-	out = strings.TrimSpace(out)
-	if len(out) > 300 {
-		out = "…" + out[len(out)-300:]
+// stripCertNoise 把发证机构吐回来的 JSON、方括号时间戳揉掉，只留下能看懂的那几句英文。
+//
+// acme.sh 失败时最后会甩一大坨结构化数据，比如
+//
+//	... "identifier": { "type": "dns", "value": "www.x.com" } } ] } [Thu Dec 17 11:15:31 AM CST 2026]
+//
+// 用户一眼看过去全是引号大括号，等于没说。人话那半句已经在前面了，
+// 这里剩下的只要有 "Challenge failed" 这类关键句就够排查。
+// 按行处理：acme.sh 是一条日志一行，压成一个长串反而更看不懂。
+func stripCertNoise(s string) string {
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		var b strings.Builder
+		depth := 0
+		for i := 0; i < len(ln); i++ {
+			c := ln[i]
+			switch c {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				if depth > 0 {
+					depth--
+				}
+			default:
+				if depth == 0 {
+					b.WriteByte(c)
+				}
+			}
+		}
+		clean := strings.Join(strings.Fields(b.String()), " ")
+		if clean != "" {
+			out = append(out, clean)
+		}
 	}
-	return strings.ReplaceAll(out, "\n", " ")
+	return strings.Join(out, "\n")
 }
+
+// tailLog 只挑出真正能说明问题的几句留给用户看，其余（URL、参数、进度条）全丢掉。
+func tailLog(out string) string {
+	out = strings.TrimSpace(stripCertNoise(out))
+	var picks []string
+	for _, ln := range strings.Split(out, "\n") {
+		l := strings.ToLower(ln)
+		if strings.Contains(l, "http") {
+			continue
+		}
+		// 这两类行是 acme.sh 的记账信息，夹杂域名参数，留着只会让人以为又出错
+		if strings.Contains(l, "multi domain") || strings.Contains(l, "domain=") || strings.Contains(l, "dns:") {
+			continue
+		}
+		// 跨行 JSON 被切开后剩下的键值残渣（"type": "urn:ietf:..."），肉眼没用
+		if strings.Contains(l, "urn:") || strings.Contains(l, `"type"`) || strings.HasPrefix(l, "\"") {
+			continue
+		}
+		if strings.Contains(l, "error") || strings.Contains(l, "fail") || strings.Contains(l, "invalid") ||
+			strings.Contains(l, "timeout") || strings.Contains(l, "refused") || strings.Contains(l, "denied") ||
+			strings.Contains(l, "unauthorized") || strings.Contains(l, "rate") {
+			picks = append(picks, ln)
+		}
+	}
+	res := strings.Join(picks, " / ")
+	if res == "" {
+		res = out
+	}
+	if len(res) > 200 {
+		res = res[:200] + "…"
+	}
+	return res
+}
+
+// tailLog 只保留输出末尾一小段，方便排查又不刷屏。

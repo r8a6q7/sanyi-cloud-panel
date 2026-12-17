@@ -267,3 +267,32 @@ func TestReadCertMetaUsesLocalTime(t *testing.T) {
 		t.Fatalf("时间没换成本机时区：%s / %s，想要 %s / %s", vf, vt, wantFrom, wantTo)
 	}
 }
+
+func TestStripCertNoise(t *testing.T) {
+	in := `Challenge failed for domain www.x.com Error getting validation data ` +
+		`{"type": "urn:acme:error:unauthorized", "detail": "Invalid response", "identifier": { "type": "dns", "value": "www.x.com" } } [Thu Dec 17 11:15:31 AM CST 2026]`
+	got := stripCertNoise(in)
+	for _, bad := range []string{"{", "}", `"`, "[", "]"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("还留着 %q：%s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "Challenge failed") {
+		t.Fatalf("关键句被吃掉了：%s", got)
+	}
+}
+
+func TestTailLogDropsURLAndParams(t *testing.T) {
+	in := `[Thu Dec 17 11:15:31 AM CST 2026] Getting webroot for domain='www.x.com'
+[Thu Dec 17 11:15:31 AM CST 2026] https://acme-v02.api.letsencrypt.org/directory
+[Thu Dec 17 11:15:31 AM CST 2026] Multi domain='DNS:www.x.com,DNS:x.com'
+[Thu Dec 17 11:15:31 AM CST 2026] Challenge failed for domain www.x.com
+[Thu Dec 17 11:15:31 AM CST 2026] Error getting validation data {"type":"dns"}`
+	got := tailLog(in)
+	if strings.Contains(got, "http") || strings.Contains(got, "Multi domain") || strings.Contains(got, "webroot") {
+		t.Fatalf("还留着杂音：%s", got)
+	}
+	if !strings.Contains(got, "Challenge failed") || !strings.Contains(got, "Error getting validation data") {
+		t.Fatalf("关键句丢了：%s", got)
+	}
+}
