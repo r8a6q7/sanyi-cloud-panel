@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest"><img src="https://img.shields.io/badge/version-1.10.4-2dd4bf.svg" alt="version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-专有协议-556.svg" alt="license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPLv3-3b82f6.svg" alt="license"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27-00ADD8.svg" alt="go"></a>
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-444.svg" alt="platform">
   <img src="https://img.shields.io/badge/依赖-2%20个%20已内置-2dd4bf.svg" alt="deps">
@@ -322,7 +322,15 @@ go build -o sanyi-panel .     # 依赖已 vendor，不用联网
 
 ## 许可证
 
-专有协议，**保留所有权利**。可以部署到你自己的服务器管理自有业务；未经书面授权，不得复制、修改、再分发、转售或用于商业经营。
+**AGPLv3**。就三句：
+
+- 自己用、给客户装、拿它帮人运维收费，都可以，不要钱。
+- 改了它，又发给别人、或者放到网上让人用（给客户开个面板账号也算），就得把你改的那份也按 AGPLv3 公开，并且留着原作者的署名和协议声明。
+- 不想公开改动、想贴自己的牌子对外卖（白标）、想闭门做成自己的商业产品，那就买商业授权。
+
+英文全文在 [`LICENSE`](LICENSE)，中文白话说明在 [`LICENSE.zh.md`](LICENSE.zh.md)，两边不一致时以英文原文为准。
+
+商业授权、白标、二次开发：邮箱 597396128@qq.com，或公众号「三亿财团」留言。
 
 Copyright (c) 2026 泗水县亿晨信息科技工作室
 

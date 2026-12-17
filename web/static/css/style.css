@@ -709,6 +709,12 @@ table.table { width: 100%; border-collapse: collapse; }
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sidebar-maker a:hover { color: var(--side-dim); }
+/* 协议一行：比署名再淡一级，只让人知道有这回事，不抢眼 */
+.sidebar-maker .lic {
+  display: block; margin-top: 2px;
+  color: var(--side-faint); opacity: .7;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 /* 手机上侧边栏是抽屉，署名留一行就够 */
 @media (max-width: 720px) {
