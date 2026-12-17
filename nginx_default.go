@@ -44,7 +44,7 @@ func renderDefaultConf(withDefault bool) string {
 	if !withDefault {
 		listen = "    listen 80;\n"
 	}
-	return "# 三亿控云 · 未绑定域名的兜底（自动生成，别手改）\n" +
+	return "# " + brandName() + " · 未绑定域名的兜底（自动生成，别手改）\n" +
 		"server {\n" +
 		listen +
 		"    server_name sanyi-unbound.invalid;\n" +
@@ -53,7 +53,7 @@ func renderDefaultConf(withDefault bool) string {
 		"        root " + filepath.Join(DataDir, "acme-webroot") + ";\n" +
 		"    }\n" +
 		"    location / {\n" +
-		`        return 404 "三亿控云：这台机器上的网站要用自己的域名访问。` +
+		`        return 404 "` + brandName() + `：这台机器上的网站要用自己的域名访问。` +
 		`如果你是这个站的主人，先看看域名解析有没有指到这台机器。` +
 		`没有域名？去面板「网站」里把那个站的端口设成 80，就能直接用 IP 打开。\n";` + "\n" +
 		"    }\n" +

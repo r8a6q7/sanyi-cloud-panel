@@ -321,6 +321,68 @@
   {{end}}
       <div class="card">
         <div class="card-head">
+          <h3>白标（换成你自己的牌子）</h3>
+          <span class="sub" id="wl-badge">没开</span>
+        </div>
+        <div class="card-body">
+          <div id="wl-off">
+            <p style="font-size:13px;color:var(--text-2);margin:0 0 12px;line-height:1.75">
+              开了以后，面板名、公司名、logo、页脚都换成你自己的，界面上不再出现"三亿"字样，客户看到的是你的品牌。<br>
+              这是商业授权功能，得有一串授权码才能开：没有的话，发邮件到 <b>597396128@qq.com</b>，说清品牌名、给几个站用、要不要长期。
+            </p>
+            <div class="field">
+              <label>商业授权码</label>
+              <input id="wl-code" placeholder="SYWL1. 开头的一长串，整串粘进来" autocomplete="off">
+              <span class="hint">这串码本机就能验，不联网、不上传</span>
+            </div>
+            <button class="btn btn-primary btn-sm" id="wl-save-btn" onclick="wlSave()">保存</button>
+          </div>
+
+          <div id="wl-on" style="display:none">
+            <div class="mini-cell"><span>授权给</span><span id="wl-to">-</span></div>
+            <div class="mini-cell"><span>到期</span><span id="wl-exp">-</span></div>
+            <div class="field" style="margin-top:14px">
+              <label>面板名</label>
+              <input id="wl-name" placeholder="例：某某云面板">
+              <span class="hint">浏览器标题、登录页、侧栏顶上都是它</span>
+            </div>
+            <div class="field">
+              <label>公司名（署名）</label>
+              <input id="wl-company" placeholder="留空就不署名">
+              <span class="hint">显示在页面底部；留空就什么都不显示</span>
+            </div>
+            <div class="field">
+              <label>页脚一行字</label>
+              <input id="wl-footer" placeholder="例：某某科技 · 服务电话 400-xxx-xxxx">
+            </div>
+            <div class="field">
+              <label>官网地址</label>
+              <input id="wl-home" placeholder="https://你的官网">
+              <span class="hint">点 logo 会跳到这里</span>
+            </div>
+            <div class="field">
+              <label>logo</label>
+              <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+                <img id="wl-logo-preview" src="" alt="logo" style="width:44px;height:44px;object-fit:contain;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+                <input type="file" id="wl-logo-file" accept=".png,.jpg,.jpeg,.svg" style="font-size:12.5px">
+                <button class="btn btn-sm" onclick="wlLogo()">传上去</button>
+                <button class="btn btn-sm" onclick="wlLogoClear()">换回自带的</button>
+              </div>
+              <span class="hint">png / jpg / svg，512 KB 以内，方形最合适</span>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+              <button class="btn btn-primary btn-sm" onclick="wlSaveOn()">保存</button>
+              <button class="btn btn-sm" onclick="wlOff()">关掉白标</button>
+            </div>
+            <p style="font-size:12.5px;color:var(--text-2);margin:12px 0 0;line-height:1.7">
+              关掉以后界面立刻变回原来的样子，填的名字、logo 都留着，下次开还在。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
           <h3>关于</h3>
           <span class="sub">谁做的，有事找谁</span>
         </div>
@@ -1420,8 +1482,115 @@ async function cleanOldConfs() {
   }
 }
 
+/* ---------- 白标 ---------- */
+let wlState = { on: false };
+
+async function wlLoad() {
+  try {
+    const d = await Sanyi.api("/api/whitelabel");
+    wlState = d;
+    const off = document.getElementById("wl-off");
+    const on = document.getElementById("wl-on");
+    const badge = document.getElementById("wl-badge");
+    if (!off || !on) return;
+    if (d.on) {
+      off.style.display = "none";
+      on.style.display = "";
+      badge.textContent = "已开启";
+      document.getElementById("wl-to").textContent = d.to || "-";
+      document.getElementById("wl-exp").textContent = d.exp || "永久";
+      document.getElementById("wl-name").value = d.name || "";
+      document.getElementById("wl-company").value = d.company || "";
+      document.getElementById("wl-footer").value = d.footer || "";
+      document.getElementById("wl-home").value = d.home || "";
+      document.getElementById("wl-logo-preview").src = d.logo ? "/brand/logo?t=" + Date.now() : "/static/img/logo.svg";
+    } else {
+      off.style.display = "";
+      on.style.display = "none";
+      badge.textContent = "没开";
+    }
+  } catch (e) {
+    /* 没权限或接口没起来：卡片保持原样，不弹错 */
+  }
+}
+
+async function wlSave() {
+  const code = (document.getElementById("wl-code").value || "").trim();
+  if (!code) { Sanyi.toast("先把授权码粘进来", "error"); return; }
+  const btn = document.getElementById("wl-save-btn");
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = "正在验…";
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", { license: code });
+    Sanyi.toast(d.msg || "开好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没验过", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+
+async function wlSaveOn() {
+  // 只改资料，不带 license：后端认得出这是"别动授权码"
+  const body = {
+    name: document.getElementById("wl-name").value,
+    company: document.getElementById("wl-company").value,
+    footer: document.getElementById("wl-footer").value,
+    home: document.getElementById("wl-home").value,
+  };
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", body);
+    Sanyi.toast(d.msg || "存好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+async function wlLogo() {
+  const f = document.getElementById("wl-logo-file").files[0];
+  if (!f) { Sanyi.toast("先选一张图", "error"); return; }
+  const fd = new FormData();
+  fd.append("file", f, f.name);
+  try {
+    const d = await Sanyi.api("/api/whitelabel/logo", "POST", fd);
+    Sanyi.toast(d.msg || "换好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没传上去", "error");
+  }
+}
+
+async function wlLogoClear() {
+  try {
+    const d = await Sanyi.api("/api/whitelabel/logo", "DELETE");
+    Sanyi.toast(d.msg || "换回来了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没换成", "error");
+  }
+}
+
+async function wlOff() {
+  const ok = await Sanyi.confirmDialog({
+    title: "关掉白标",
+    message: "界面会立刻变回原来的样子（三亿控云）。填过的名字和 logo 都留着，下次开还在。",
+    okText: "关掉",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", { license: "" });
+    Sanyi.toast(d.msg || "关掉了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没关掉", "error");
+  }
+}
+
 loadOldConfs();
 loadAISettings();
+wlLoad();
 
 </script>
 {{end}}

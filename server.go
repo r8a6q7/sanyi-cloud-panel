@@ -108,6 +108,12 @@ type PageData struct {
 	IsClient bool
 	// Terms 开工前的四条说明（同意页用）
 	Terms []string
+	// ---------- 品牌（没开白标时就是默认那套） ----------
+	IsWhiteLabel bool
+	BrandCompany string
+	BrandFooter  string
+	BrandLogo    string
+	BrandHome    string
 }
 
 var (
@@ -254,8 +260,14 @@ func webAssetsStale() (bool, string) {
 func renderPage(w http.ResponseWriter, page string, data PageData) {
 	t := getPageTemplate(page)
 	if data.PanelName == "" {
-		data.PanelName = PanelName
+		// 白标开了就用客户自己的名字，没开就是三亿控云
+		data.PanelName = brandName()
 	}
+	data.IsWhiteLabel = whiteLabelOn()
+	data.BrandCompany = brandCompany()
+	data.BrandFooter = brandFooter()
+	data.BrandLogo = brandLogoURL()
+	data.BrandHome = brandHomeURL()
 	if data.PanelVersion == "" {
 		data.PanelVersion = PanelVersion
 	}
@@ -590,6 +602,11 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /login", handleLoginPost)
 	mux.HandleFunc("GET /logout", handleLogout)
 	mux.HandleFunc("GET /agree", pageAuth(handleAgree))
+	mux.HandleFunc("GET /brand/logo", handleBrandLogo)
+	mux.HandleFunc("GET /api/whitelabel", apiAuth(adminOnly(apiWhiteLabelGet)))
+	mux.HandleFunc("POST /api/whitelabel", apiAuth(adminOnly(apiWhiteLabelSave)))
+	mux.HandleFunc("POST /api/whitelabel/logo", apiAuth(adminOnly(apiWhiteLabelLogo)))
+	mux.HandleFunc("DELETE /api/whitelabel/logo", apiAuth(adminOnly(apiWhiteLabelLogoClear)))
 	mux.HandleFunc("POST /api/agree", apiAuth(anyRole(apiTermsAgree)))
 	mux.HandleFunc("GET /dashboard", pageAuth(handleDashboard))
 	mux.HandleFunc("GET /sites", pageAuth(handleSites))

@@ -501,11 +501,11 @@ func alertMessage(events []alertEvent) (subject, body string) {
 	}
 	switch {
 	case bad == 0:
-		subject = "三亿控云：都恢复正常了"
+		subject = brandName() + "：都恢复正常了"
 	case bad == 1 && len(events) == 1:
-		subject = "三亿控云：" + events[0].Alert.Title
+		subject = brandName() + "：" + events[0].Alert.Title
 	default:
-		subject = fmt.Sprintf("三亿控云：%d 件事需要你看一眼", bad)
+		subject = fmt.Sprintf("%s：%d 件事需要你看一眼", brandName(), bad)
 	}
 	head := map[string]string{
 		"new": "刚发现问题", "worse": "问题变严重了",
@@ -543,7 +543,7 @@ func alertMessage(events []alertEvent) (subject, body string) {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("（来自三亿控云面板，这台机器上还能看到完整情况）")
+	b.WriteString("（来自" + brandName() + "面板，这台机器上还能看到完整情况）")
 	return subject, b.String()
 }
 
@@ -668,7 +668,7 @@ func webhookBody(url, text string) ([]byte, string) {
 			"text":    map[string]any{"content": text},
 		}), "application/json"
 	}
-	return mustJSON(map[string]any{"text": text, "subject": "三亿控云告警"}), "application/json"
+	return mustJSON(map[string]any{"text": text, "subject": brandName() + "告警"}), "application/json"
 }
 
 func mustJSON(v any) []byte {
@@ -1020,7 +1020,7 @@ func apiAlertsSave(w http.ResponseWriter, r *http.Request) {
 func apiAlertsTest(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	which := strings.TrimSpace(strVal(m, "channel"))
-	subject := "三亿控云：这是一条测试通知"
+	subject := brandName() + "：这是一条测试通知"
 	body := "收到这条，说明告警通道是通的。\n\n以后服务器出事（磁盘快满、证书要过期、网站打不开），就会用这个通道告诉你。\n\n（这条是你在面板上点「发测试」触发的，不是真出事）"
 	switch which {
 	case "webhook":

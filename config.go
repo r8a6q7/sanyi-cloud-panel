@@ -21,7 +21,9 @@ var (
 	TemplateDir string
 
 	// 面板信息
-	PanelName        = "三亿控云"
+	PanelName = "三亿控云"
+	// PanelCompany 没开白标时挂在页脚、登录页的出品方
+	PanelCompany     = "泗水县亿晨信息科技工作室"
 	PanelVersion     = "1.11.9"
 	DefaultAdminUser = "admin"
 

@@ -5,7 +5,7 @@
   <meta name="sanyi-version" content="{{.PanelVersion}}">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{template "title" .}}</title>
-  <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
+  <link rel="icon" type="image/svg+xml" href="{{.BrandLogo}}">
   <link rel="stylesheet" href="/static/css/style.css">
   <script>
     (function () {
@@ -23,7 +23,7 @@
   <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
   <aside class="sidebar">
     <div class="logo">
-      <img src="/static/img/logo.svg" alt="logo">
+      <img src="{{.BrandLogo}}" alt="logo">
       <div class="brand">
         <b>{{.PanelName}}</b>
         <span>客户中心</span>
@@ -43,8 +43,8 @@
     </nav>
 
     <div class="sidebar-maker">
-      <a href="https://www.sishuix.com" target="_blank" rel="noopener" title="泗水县亿晨信息科技工作室 · 官网">泗水县亿晨信息科技工作室</a>
-      <span class="lic">按 AGPLv3 协议开源，改了要公开</span>
+      {{if .BrandCompany}}<a href="{{.BrandHome}}" target="_blank" rel="noopener" title="{{.BrandCompany}}">{{.BrandCompany}}</a>{{end}}
+      {{if .IsWhiteLabel}}{{if .BrandFooter}}<span class="lic">{{.BrandFooter}}</span>{{end}}{{else}}<span class="lic">按 AGPLv3 协议开源，改了要公开</span>{{end}}
     </div>
 
     <div class="sidebar-foot">
@@ -109,7 +109,7 @@
 </body>
 </html>
 {{end}}
-{{define "title"}}客户中心{{end}}
+{{define "title"}}客户中心 - {{.PanelName}}{{end}}
 {{define "page_title"}}客户中心{{end}}
 {{define "crumb"}}{{end}}
 {{define "content"}}{{end}}

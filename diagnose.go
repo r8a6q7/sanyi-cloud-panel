@@ -84,7 +84,7 @@ func apiDiagnoseCreate(w http.ResponseWriter, r *http.Request) {
 func buildReport() string {
 	m := readOSRelease()
 	var b strings.Builder
-	b.WriteString("三亿控云 诊断报告\n")
+	b.WriteString(brandName() + " 诊断报告\n")
 	b.WriteString("生成时间：" + now() + "\n")
 	b.WriteString("\n【系统】\n")
 	b.WriteString("系统：" + m["PRETTY_NAME"] + "\n")

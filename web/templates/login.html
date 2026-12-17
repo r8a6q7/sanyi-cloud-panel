@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>登录 - {{.PanelName}}</title>
-  <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
+  <link rel="icon" type="image/svg+xml" href="{{.BrandLogo}}">
   <link rel="stylesheet" href="/static/css/style.css">
   <script>
     (function () {
@@ -17,7 +17,7 @@
 <div class="login-wrap">
   <div class="login-card">
     <div class="logo">
-      <img src="/static/img/logo.svg" alt="logo">
+      <img src="{{.BrandLogo}}" alt="logo">
       <div>
         <h2>{{.PanelName}}</h2>
       </div>
@@ -52,7 +52,7 @@
     </div>
 
     <div class="maker">
-      由 <a href="https://www.sishuix.com" target="_blank" rel="noopener">泗水县亿晨信息科技工作室</a> 出品
+      {{if .BrandCompany}}由 <a href="{{.BrandHome}}" target="_blank" rel="noopener">{{.BrandCompany}}</a> 出品{{else}}本面板已换成你自己的品牌{{end}}
     </div>
   </div>
 </div>
