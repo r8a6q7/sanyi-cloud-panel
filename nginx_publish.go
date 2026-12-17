@@ -29,17 +29,38 @@ func systemNginxConf(name string) string {
 // localConf 是面板目录里的配置文件，content 是配置正文（用于失败时给中文提示）。
 func publishNginx(name, localConf string) error {
 	target := systemNginxConf(name)
+	// 备份文件名不能以 .conf 结尾：conf.d/*.conf 会被 include 进去，多一份就多一个坑。
+	prev := target + ".sanyi-prev"
+
+	// 0. 先把系统里现有的这份留个底。改站的时候这里就是老配置：
+	//    新配置发不过去必须把老的放回原位，不能一删了之——内存里的 nginx 还跑着老配置，
+	//    看着一切正常，但下一次任何重载一到，这个站就从系统配置里消失了，
+	//    面板上还显示"运行中"，用户怎么刷都是 404。
+	hadPrev := false
+	if _, code, err := runRoot("cp", []string{"-p", target, prev}, nginxOpTimeout); err == nil && code == 0 {
+		hadPrev = true
+	} else {
+		_, _, _ = runRoot("rm", []string{"-f", prev}, nginxOpTimeout) // 清掉可能残留的半份
+	}
+	undo := func() {
+		if hadPrev {
+			_, _, _ = runRoot("mv", []string{"-f", prev, target}, nginxOpTimeout)
+			return
+		}
+		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
+	}
 
 	// 1. 复制到系统目录（root 写）。
 	if _, code, err := runRoot("cp", []string{localConf, target}, nginxOpTimeout); err != nil || code != 0 {
+		_, _, _ = runRoot("rm", []string{"-f", prev}, nginxOpTimeout)
 		return fmt.Errorf("配置没写进系统 nginx，确认有 root 权限")
 	}
 
-	// 2. 校验配置；失败就删掉刚放进去的文件并回滚，保留 nginx 原状。
+	// 2. 校验配置；失败就把原先那份放回去，保留 nginx 原状。
 	out, code, err := runRoot("nginx", []string{"-t"}, nginxOpTimeout)
 	if ok, _ := judgeNginxConf(out, err == nil && code == 0); !ok {
 		log.Printf("nginx -t 没通过（原始输出）：%s", firstLine(out))
-		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
+		undo()
 		return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", explainNginxErr(out))
 	}
 
@@ -49,10 +70,12 @@ func publishNginx(name, localConf string) error {
 	// #nosec G304 -- localConf 由 safeToken 校验过的站点名拼出，越不出配置目录
 	confBody, _ := os.ReadFile(localConf)
 	if err := reloadNginxChecked(string(confBody)); err != nil {
-		// 撤回刚发布的那份。留着它，后面每一次配置变更都会跟着失败，
-		// 用户会连着建好几个站，全是空欢喜。
-		_, _, _ = runRoot("rm", []string{"-f", target}, nginxOpTimeout)
+		// 撤回刚发布的那份，老的放回去。留着坏配置，后面每一次配置变更都会跟着失败。
+		undo()
 		return err
+	}
+	if hadPrev {
+		_, _, _ = runRoot("rm", []string{"-f", prev}, nginxOpTimeout)
 	}
 	return nil
 }

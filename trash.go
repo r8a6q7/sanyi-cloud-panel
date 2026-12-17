@@ -367,7 +367,14 @@ func apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 // simpleAccessURL 不带请求上下文时拼一个访问地址（还原站点后用来说"打开哪看"）。
 func simpleAccessURL(s Site) string {
 	if d := strings.TrimSpace(s.Domain); d != "" {
-		return "http://" + d + "/"
+		shown := domainDisplay(d)
+		if shown == "" {
+			shown = d
+		}
+		if p := sitePortOf(s); p != 80 && p != 443 {
+			return "http://" + shown + ":" + itoa(p) + "/"
+		}
+		return "http://" + shown + "/"
 	}
 	ip := cachedPublicIP()
 	if p := sitePortOf(s); p != 80 {
@@ -401,9 +408,24 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 		}
 	}
 	if used || s.ID <= 0 {
-		s.ID = db.next("site")
+		// 编号自增表叫 sites，别写成 site——用另一个 key 会从 1 开始发号，
+		// 跟现有站点的编号撞上，删站还原就等于把别人的站顶掉。
+		s.ID = db.next("sites")
 	}
 	var notes []string
+	// 没域名的站全靠端口区分。80 上已经站着另一个没域名的站时，
+	// 两个都叫 server_name _ 会互相顶，后到的那个"看着在跑其实打不开"。
+	if strings.TrimSpace(s.Domain) == "" && sitePortOf(s) == 80 {
+		for _, o := range db.Sites {
+			if o.Status == 1 && strings.TrimSpace(o.Domain) == "" && sitePortOf(o) == 80 {
+				if np := pickFreeSitePort(); np > 0 && np != 80 {
+					notes = append(notes, "80 端口已经给没域名的「"+o.Name+"」用了，换成了 "+itoa(np)+" 端口")
+					s.Port = np
+				}
+				break
+			}
+		}
+	}
 	// 端口要是被别的程序占了，别硬抢，换一个空的。
 	if p := sitePortOf(s); p != 80 && p != 443 && portListeningFn(p) {
 		if np := pickFreeSitePort(); np > 0 && np != p {

@@ -153,3 +153,61 @@ func TestSiteRestoreRefusesDuplicateName(t *testing.T) {
 		}
 	})
 }
+
+// 原来的编号被别的站占了：还原时要换新号，而且新号不能跟任何现有站撞。
+// 这里曾经把自增表名写成 "site"（应为 "sites"），号从 1 开始发，
+// 第一次撞上 id=1 的站就会把人家顶掉。
+func TestSiteRestoreNewIDDoesNotCollide(t *testing.T) {
+	web := aiTestEnv(t)
+	withTestDB(t, func() {
+		oldDemo := DemoMode
+		DemoMode = false
+		t.Cleanup(func() { DemoMode = oldDemo })
+
+		oldListen := portListeningFn
+		portListeningFn = func(p int) bool { return false }
+		t.Cleanup(func() { portListeningFn = oldListen })
+
+		oldHook := runRootHook
+		runRootHook = func(bin string, args []string, timeout time.Duration) (string, int, error) {
+			return "", 0, nil
+		}
+		t.Cleanup(func() { runRootHook = oldHook })
+
+		// 现有站占着 1、2，回收站里那条原来也是 2（删掉之后 2 被新人用了）
+		a := mkSite(1, 0, "a")
+		a.RootPath = filepath.Join(web, "a")
+		b := mkSite(2, 0, "b")
+		b.RootPath = filepath.Join(web, "b")
+		db.Sites = []Site{a, b}
+		db.Seq["sites"] = 2
+
+		old2 := mkSite(2, 0, "gone")
+		old2.RootPath = filepath.Join(web, "gone")
+		if err := os.MkdirAll(old2.RootPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		db.Trash = []TrashItem{{ID: 1, Name: "gone", OriginalPath: old2.RootPath, IsDir: true, Site: &old2}}
+
+		msg, err := rebuildSiteFromTrash(db.Trash[0])
+		if err != nil {
+			t.Fatalf("还原失败：%v", err)
+		}
+		if msg == "" {
+			t.Fatal("应该给一句说明")
+		}
+		if len(db.Sites) != 3 {
+			t.Fatalf("站没建回来：%d 个", len(db.Sites))
+		}
+		seen := map[int]string{}
+		for _, s := range db.Sites {
+			if prev, dup := seen[s.ID]; dup {
+				t.Fatalf("编号 %d 被「%s」和「%s」同时用了", s.ID, prev, s.Name)
+			}
+			seen[s.ID] = s.Name
+		}
+		if _, ok := seen[1]; !ok {
+			t.Fatal("原来的站 a 被顶掉了")
+		}
+	})
+}

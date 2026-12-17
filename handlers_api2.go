@@ -141,7 +141,20 @@ func withinBase(p string) bool {
 }
 
 func apiFilesList(w http.ResponseWriter, r *http.Request) {
-	rel := r.URL.Query().Get("path")
+	rel := strings.TrimSpace(r.URL.Query().Get("path"))
+	// 用户把服务器上的绝对路径贴进来（比如 /etc）：站点根内的直接认，
+	// 根外的要说明白"只看网站目录"，别悄悄当成相对路径，翻出一个空目录让人以为文件没了。
+	if strings.HasPrefix(rel, "/") {
+		base, _ := filepath.Abs(NginxWebRoot)
+		clean := filepath.Clean(rel)
+		if !withinDir(clean, base) {
+			failJSON(w, "只能看网站目录里的东西。像 "+rel+" 这种服务器系统路径，面板不碰；要看请用命令行上去看", 1)
+			return
+		}
+		if r, e := filepath.Rel(base, clean); e == nil {
+			rel = r
+		}
+	}
 	rel = strings.Trim(rel, "/")
 	p, err := safePath(rel)
 	if err != nil {

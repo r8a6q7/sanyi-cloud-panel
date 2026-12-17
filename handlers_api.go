@@ -30,7 +30,17 @@ func publicHost(r *http.Request) string {
 // accessURLFor 站点访问地址：有域名走域名，没域名用 IP + 端口。
 func accessURLFor(r *http.Request, domain string, port int) string {
 	if d := strings.TrimSpace(domain); d != "" {
-		return "http://" + d + "/"
+		// 台账里存的是 xn-- 形态（nginx 和证书只认它），但给人看的地址得是中文，
+		// 不然用户填了「王强.中国」，面板回一句 http://xn--41t256b.xn--fiqs8s/，会以为自己填错了。
+		shown := domainDisplay(d)
+		if shown == "" {
+			shown = d
+		}
+		// 绑了域名但站点仍在 8083 这类端口上时，地址得带端口，否则点开是空白。
+		if port > 0 && port != 80 && port != 443 {
+			return "http://" + shown + ":" + itoa(port) + "/"
+		}
+		return "http://" + shown + "/"
 	}
 	h := publicHost(r)
 	if port == 0 {
@@ -207,11 +217,44 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 		failJSON(w, "站点名称不合法：仅允许字母、数字、点、横线、下划线，且不能含路径分隔符", 1)
 		return
 	}
+	// 名字就是目录名和配置文件名，下面这几类建出来只会让人一脸问号：
+	//   .hidden  → 隐藏目录，ls 都看不见，用户以为文件丢了
+	//   a..b     → 带连续点，后面各种路径校验容易误伤
+	//   64 个 a  → 表格被撑得没法看，基本是误粘
+	//   123456   → 跟端口号、站号混在一起，改站时改错
+	if strings.HasPrefix(name, ".") {
+		failJSON(w, "网站名别用点开头，建出来是个隐藏目录，在服务器上都看不见它。换个名字，比如 mysite", 1)
+		return
+	}
+	if strings.Contains(name, "..") {
+		failJSON(w, "网站名里不能有连续的句点（..），中间隔一个就行，比如 my.site", 1)
+		return
+	}
+	if len([]rune(name)) > 32 {
+		failJSON(w, "网站名太长了（最多 32 个字），短一点好记也好用，比如 company2026", 1)
+		return
+	}
+	allDigit := true
+	for _, c := range name {
+		if c < '0' || c > '9' {
+			allDigit = false
+			break
+		}
+	}
+	if allDigit {
+		failJSON(w, "网站名别全用数字，后面跟端口号、网站编号容易看串。加个字母，比如 web"+name, 1)
+		return
+	}
 	// 重名站点会共用同一个根目录和同一份 nginx 配置，后建的会覆盖先建的，
 	// 删掉任意一个又会让另一个“看着在跑、其实没配置”——直接拒绝重名。
+	// 大小写不算区别：Real1 和 real1 在界面上肉眼分不清，删错一次就够呛。
 	for _, site := range db.Sites {
-		if site.Name == name {
-			failJSON(w, "这个网站名已经用过了，换一个（比如 myweb2）", 1)
+		if strings.EqualFold(site.Name, name) {
+			if site.Name == name {
+				failJSON(w, "这个网站名已经用过了，换一个（比如 myweb2）", 1)
+			} else {
+				failJSON(w, "已经有一个叫「"+site.Name+"」的网站了，大小写不一样也算重名，换一个吧", 1)
+			}
 			return
 		}
 	}

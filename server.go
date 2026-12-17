@@ -722,6 +722,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/settings/panel", apiAuth(adminOnly(apiSettingsPanel)))
 	mux.HandleFunc("POST /api/settings/password", apiAuth(anyRole(apiSettingsPassword)))
 	mux.HandleFunc("GET /api/settings/logs", apiAuth(adminOnly(apiSettingsLogs)))
+	// nginx 旧配置备份：列一下、整批收拾（挪进子目录，不删）
+	mux.HandleFunc("GET /api/settings/nginx-oldconfs", apiAuth(adminOnly(apiNginxOldConfsList)))
+	mux.HandleFunc("POST /api/settings/nginx-oldconfs/clean", apiAuth(adminOnly(apiNginxOldConfsClean)))
 	// 系统操作保护：档位 + 这台机器上不归面板管的站和库
 	mux.HandleFunc("GET /api/guard/status", apiAuth(adminOnly(apiGuardStatus)))
 	// 对外 API 令牌（只有登录着的管理员能管，令牌自己进不来）

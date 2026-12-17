@@ -299,6 +299,26 @@
         </div>
       </div>
   {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>nginx 旧配置备份</h3>
+          <span class="sub" id="oldconf-badge">正在查…</span>
+        </div>
+        <div class="card-body">
+          <div id="oldconf-list" style="display:flex;flex-direction:column;gap:8px"></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-sm" id="oldconf-btn" onclick="cleanOldConfs()">收拾一下</button>
+            <span class="sub">挪进子目录存着，一个文件都不删</span>
+          </div>
+          <div id="oldconf-msg" class="hint-box" style="display:none;margin-top:10px"></div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            换过几回站、或者从宝塔搬过来的机器，这个目录里会攒下一批改了名的老配置（<span class="mono">xxx.conf.off-时间</span>、<span class="mono">xxx.conf.disabled</span>）。<br>
+            nginx 早就不加载它们了，留着只占眼。<b>收拾不动正在跑的站点</b>，挪走的也是能翻回来的。
+          </p>
+        </div>
+      </div>
+  {{end}}
       <div class="card">
         <div class="card-head">
           <h3>关于</h3>
@@ -1344,6 +1364,63 @@ async function testAI() {
   }
 }
 
+// 旧配置备份：列一下 + 整批收拾（只在「更新和维护」页有这几个元素，别的地方直接跳过）
+function fmtBytes(n) {
+  if (!n) return "0 字节";
+  if (n < 1024) return n + " 字节";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+async function loadOldConfs() {
+  const box = document.getElementById("oldconf-list");
+  const badge = document.getElementById("oldconf-badge");
+  if (!box || !badge) return;
+  try {
+    const d = await Sanyi.api("/api/settings/nginx-oldconfs");
+    const items = d.items || [];
+    if (!items.length) {
+      badge.textContent = "干净，没有多余的";
+      box.innerHTML = '<div class="sub">这个目录里没有停用的旧配置。</div>';
+      const b = document.getElementById("oldconf-btn");
+      if (b) b.style.display = "none";
+      return;
+    }
+    badge.textContent = items.length + " 个，共 " + fmtBytes(d.total_size || 0);
+    box.innerHTML = items.slice(0, 8).map(function (it) {
+      return '<div class="mini-cell"><span class="mono">' + Sanyi.esc(it.name) + '</span><span>' +
+        Sanyi.esc(it.when || "") + '</span></div>';
+    }).join("") + (items.length > 8
+      ? '<div class="sub">还有 ' + (items.length - 8) + ' 个，一起收拾就行</div>' : "");
+  } catch (e) {
+    badge.textContent = "没查成，刷新再试";
+  }
+}
+
+async function cleanOldConfs() {
+  const btn = document.getElementById("oldconf-btn");
+  const msg = document.getElementById("oldconf-msg");
+  if (!btn || !msg) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "正在收拾…";
+  try {
+    const d = await Sanyi.api("/api/settings/nginx-oldconfs/clean", "POST", {});
+    msg.style.display = "";
+    msg.textContent = d.msg || "收拾好了";
+    Sanyi.toast("收拾好了");
+    await loadOldConfs();
+  } catch (e) {
+    msg.style.display = "";
+    msg.textContent = e.message || "没收拾成，刷新再试";
+    Sanyi.toast(e.message || "没收拾成", "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+loadOldConfs();
 loadAISettings();
 
 </script>

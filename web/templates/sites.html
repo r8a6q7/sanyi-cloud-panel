@@ -107,7 +107,15 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="{{if $.IsAdmin}}6{{else}}5{{end}}"><div class="empty"><p>{{if $.IsAdmin}}还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个{{else}}还没有网站分给你。等管理员在账号里把网站指到你名下，这里就会出现{{end}}</p></div></td></tr>
+        <tr><td colspan="{{if $.IsAdmin}}6{{else}}5{{end}}"><div class="empty">
+          {{if $.IsAdmin}}
+          <p>还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个</p>
+          {{else}}
+          <p>还没有网站分给你。你现在登录的是「{{.CurrentUsername}}」这个账号，网站是按账号分的——先确认没登错号。</p>
+          <p style="margin-top:6px">确实该有你的，让管理员去「我的网站 → 改 → 归谁管」里挂到你名下，刷新一下就在这儿了。</p>
+          <p style="margin-top:10px"><a class="btn btn-sm" href="/sites">刷新看看</a></p>
+          {{end}}
+        </div></td></tr>
         {{end}}
       </tbody>
     </table>

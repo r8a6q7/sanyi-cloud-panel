@@ -204,6 +204,9 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 	return fixed, failed
 }
 
+// 系统 nginx 配置目录。单测里换成临时目录，别去动真机的 /etc。
+var systemNginxConfDirFn = func() string { return systemNginxConfDir }
+
 // rescuePanelPort 启动前最后一道保险：面板自己要监听的端口，如果被"面板自己发出去的
 // 站点配置"占着，先把那个站点挪开，别让面板自己起不来。
 //
@@ -211,17 +214,21 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 // 下次启动照本地补发到系统 nginx → nginx 抢走 8888 → 面板 listen 失败退出 →
 // 用户打开面板一片空白，界面上没有任何地方能救他，只能上 SSH 手删文件。
 func rescuePanelPort() {
-	if DemoMode || Port <= 0 || !portListeningFn(Port) {
+	if DemoMode || Port <= 0 {
 		return
 	}
-	entries, err := os.ReadDir(nginxConfDir())
-	if err != nil {
-		return
-	}
+	// 这里不能只处理"端口此刻已经被占着"的情况。启动时面板还没开始监听，
+	// nginx 也可能还没重载，端口就是空的——恰恰这时候最危险：紧接着补建配置
+	// 会把本地那份发给 nginx，nginx 先绑上面板端口，面板再 listen 就失败退出，
+	// 用户连界面都进不去。所以判断标准是"配置里要不要这个端口"。
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
 	handled := 0
+	entries, err := os.ReadDir(nginxConfDir())
+	if err != nil {
+		entries = nil
+	}
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
 			continue
@@ -289,6 +296,40 @@ func rescuePanelPort() {
 		handled++
 		log.Printf("启动自救：站点 %s 原来占着面板端口 %d，已改到 %d，面板端口腾出来了", name, Port, want)
 	}
+	// 系统目录里还可能有面板本地已经没有的配置（删剩的、手工放过又忘了删的）。
+	// 这类文件同样会抢面板端口，而且启动补建时压根看不到它们。
+	if sysEntries, serr := os.ReadDir(systemNginxConfDirFn()); serr == nil {
+		dirty := 0
+		for _, e := range sysEntries {
+			fn := e.Name()
+			if e.IsDir() || !strings.HasPrefix(fn, systemNginxPrefix) || !strings.HasSuffix(fn, ".conf") {
+				continue
+			}
+			stem := strings.TrimSuffix(strings.TrimPrefix(fn, systemNginxPrefix), ".conf")
+			// 本地还有这份，说明是台账里的站，上面已经处理过了。
+			if _, lerr := os.Stat(filepath.Join(nginxConfDir(), stem+".conf")); lerr == nil {
+				continue
+			}
+			full := filepath.Join(systemNginxConfDirFn(), fn)
+			data, rerr := os.ReadFile(full) // #nosec G304 -- 目录固定，文件名取自目录列举
+			if rerr != nil || !portsContain(listenPortsOf(string(data)), Port) {
+				continue
+			}
+			if _, code, rerr := runRoot("rm", []string{"-f", full}, nginxOpTimeout); rerr != nil || code != 0 {
+				log.Printf("启动自救：系统里的残留配置 %s 占着面板端口 %d，但删不掉，得手工处理", fn, Port)
+				continue
+			}
+			log.Printf("启动自救：系统里的残留配置 %s 占着面板端口 %d，已摘掉", fn, Port)
+			dirty++
+		}
+		if dirty > 0 {
+			if rerr := reloadNginx(); rerr != nil {
+				log.Printf("启动自救：摘掉残留配置后重载 nginx 没成功：%v", rerr)
+			}
+			handled += dirty
+		}
+	}
+
 	if handled > 0 {
 		db.save()
 		db.logOp("系统", "腾出面板端口", fmt.Sprintf("处理 %d 个站点配置，面板端口 %d", handled, Port))

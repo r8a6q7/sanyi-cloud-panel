@@ -471,6 +471,11 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		cleanup()
+		// 目标文件夹是这次刚建出来的空壳，失败后也得一起删掉。
+		// 留着它，用户会看到站里多出个空目录，还以为解了一半。
+		if !dstExisted {
+			_ = os.RemoveAll(dstAbs)
+		}
 		msg := err.Error()
 		if strings.Contains(msg, "空间") || strings.Contains(msg, "越界") || strings.Contains(msg, "炸弹") || strings.Contains(msg, "个文件") {
 			// 这几句本来就是给人看的，原样给

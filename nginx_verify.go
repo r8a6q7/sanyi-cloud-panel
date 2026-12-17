@@ -104,10 +104,15 @@ func listenPortsOf(conf string) []int {
 // explainNginxReloadFail 把 error.log 里那行 [emerg] 翻成"出了什么事、怎么办"。
 // 直接把英文甩给用户等于什么都没说，他还得回来问。
 func explainNginxReloadFail(tail string) string {
+	// 一次重载可能吐好几行 [emerg]。先在所有行里找说得清的那条：
+	// 第一行往往是泛泛的 "still could not bind()"，真正的原因在下一行。
+	var lines []string
 	for _, ln := range strings.Split(tail, "\n") {
-		if !strings.Contains(ln, "[emerg]") {
-			continue
+		if strings.Contains(ln, "[emerg]") {
+			lines = append(lines, ln)
 		}
+	}
+	for _, ln := range lines {
 		low := strings.ToLower(ln)
 		switch {
 		case strings.Contains(low, "address already in use") || strings.Contains(low, "could not bind"):
@@ -127,6 +132,10 @@ func explainNginxReloadFail(tail string) string {
 		case strings.Contains(low, "duplicate default server"):
 			return "有两个站点在抢同一个 80 端口的默认位，多半是上一版留下的旧配置还占着，把 conf.d 里旧的 sanyi- 配置停掉再试"
 		}
+	}
+	// 一条都对不上常见毛病，就把第一行的原文翻出来，总比"不知道哪里错了"强。
+	if len(lines) > 0 {
+		ln := lines[0]
 		if i := strings.Index(ln, "[emerg]"); i >= 0 {
 			msg := strings.TrimSpace(ln[i+len("[emerg]"):])
 			return "nginx 拒绝加载这份配置：" + firstLine(msg)
