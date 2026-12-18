@@ -800,14 +800,23 @@ func sendMailConf(c mailConf, subject, body string) error {
 	if !c.ready() {
 		return fmt.Errorf("邮件配置不全")
 	}
-	if !validMailbox(c.To) {
-		return fmt.Errorf("收件地址不像个邮箱：%s", c.To)
+	return sendMailTo(c, c.To, subject, body)
+}
+
+// sendMailTo 发一封给指定收件人。告警发管理员、到期提醒发客户，都走这一条，
+// 免得两套发信代码各错各的。
+func sendMailTo(c mailConf, to, subject, body string) error {
+	if c.Server == "" || c.From == "" {
+		return fmt.Errorf("邮件配置不全")
+	}
+	if !validMailbox(to) {
+		return fmt.Errorf("收件地址不像个邮箱：%s", to)
 	}
 	if !validMailbox(c.From) {
 		return fmt.Errorf("发件地址不像个邮箱：%s", c.From)
 	}
 	addr := net.JoinHostPort(c.Server, strconv.Itoa(c.Port))
-	msg := buildMail(c.From, c.To, subject, body)
+	msg := buildMail(c.From, to, subject, body)
 
 	var conn net.Conn
 	var err error
@@ -851,7 +860,7 @@ func sendMailConf(c mailConf, subject, body string) error {
 	if err := client.Mail("<" + c.From + ">"); err != nil {
 		return fmt.Errorf("发件人被拒：%w", err)
 	}
-	if err := client.Rcpt("<" + c.To + ">"); err != nil {
+	if err := client.Rcpt("<" + to + ">"); err != nil {
 		return fmt.Errorf("收件人被拒：%w", err)
 	}
 	w, err := client.Data()

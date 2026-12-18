@@ -246,6 +246,16 @@
               <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
               <span class="sub" id="alert-mail-state"></span>
             </div>
+
+            <div style="border-top:1px dashed var(--border-soft);margin:16px 0 12px"></div>
+            <div class="field" style="margin:0">
+              <label class="check-line" style="font-size:13px">
+                <input type="checkbox" id="mail-notify-on" onchange="saveMailNotify()">
+                给客户发信：快到期、已经停站、续费成功，各发一封
+              </label>
+              <span class="hint">用的是上面这套邮箱，不用再填一遍。「发给谁」那格是给你自己收的：证书快过期、每天的巡检摘要、停站抄送都发那儿。</span>
+            </div>
+            <div id="mail-log-box" style="margin-top:10px"></div>
           </div>
 
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
@@ -1588,8 +1598,53 @@ async function wlOff() {
   }
 }
 
+/* ---------- 给客户发信 ---------- */
+async function loadMailNotify() {
+  const box = document.getElementById("mail-notify-on");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/mail/notify");
+    box.checked = !!d.on;
+    const logBox = document.getElementById("mail-log-box");
+    if (!logBox) return;
+    const items = (d.logs || []).slice(0, 5);
+    let html = "";
+    if (!d.ready) {
+      html += '<div class="sub" style="margin-bottom:6px">上面这套邮箱还没填全，填好之前一封信也发不出去。</div>';
+    }
+    if (!items.length) {
+      html += '<span class="sub">还没发过信</span>';
+    } else {
+      html += '<div class="sub" style="margin-bottom:4px">最近发出的信</div>';
+      html += items.map(function (l) {
+        const t = (l.at || "").slice(5, 16);
+        const ok = l.ok ? '<span style="color:#0f8f7a">已发</span>' : '<span style="color:#c0392b">没发成</span>';
+        const why = l.ok ? "" : ' <span class="sub">' + Sanyi.esc(l.err || "") + '</span>';
+        return '<div style="font-size:12.5px;line-height:1.8">' + Sanyi.esc(t) + '　' +
+          Sanyi.esc(l.to || "") + '　' + ok + why + '</div>';
+      }).join("");
+    }
+    logBox.innerHTML = html;
+  } catch (e) {
+    /* 接口没起来就安静点，别在设置页弹错 */
+  }
+}
+
+async function saveMailNotify() {
+  const box = document.getElementById("mail-notify-on");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/mail/notify", "POST", { on: box.checked });
+    Sanyi.toast(d.msg || "存好了");
+  } catch (e) {
+    box.checked = !box.checked;
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
 loadOldConfs();
 loadAISettings();
+loadMailNotify();
 wlLoad();
 
 </script>

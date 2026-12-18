@@ -83,6 +83,14 @@ func apiCustomersCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{"id": c.ID}
+	// 邮箱要了就直接验；写得不像邮箱只是提醒他改，档案照样建成。
+	if e := strings.TrimSpace(strVal(m, "email")); e != "" {
+		if serr := setCustomerEmail(c.ID, e); serr != nil {
+			db.save()
+			failJSON(w, "客户建好了，但邮箱没存上："+serr.Error(), 1)
+			return
+		}
+	}
 	// 要开登录账号就顺手开，密码只回这一次。
 	if boolFromAny(m["create_login"], false) {
 		u, plain, lerr := createClientLogin(c.ID, strVal(m, "username"))
@@ -105,7 +113,7 @@ func apiCustomersUpdate(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	m := jsonBody(r)
 	fields := map[string]string{}
-	for _, k := range []string{"name", "phone", "wechat", "company", "note"} {
+	for _, k := range []string{"name", "phone", "wechat", "company", "note", "email"} {
 		if _, ok := m[k]; ok {
 			fields[k] = strings.TrimSpace(strVal(m, k))
 		}

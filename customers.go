@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -67,6 +68,14 @@ func updateCustomer(id int, fields map[string]string) error {
 	if c == nil {
 		return fmt.Errorf("这个客户不存在")
 	}
+	// 邮箱先验，验不过就整个不落——免得改了一半又报错，参数对人还得多看两眼。
+	if e, ok := fields["email"]; ok {
+		e = strings.TrimSpace(e)
+		if e != "" && !mailLike(e) {
+			return fmt.Errorf("邮箱写得不像个邮箱，检查一下 @ 前后")
+		}
+		fields["email"] = e
+	}
 	if n := fields["name"]; n != "" && n != c.Name {
 		for _, other := range db.Customers {
 			if other.ID != id && other.Name == n {
@@ -75,7 +84,7 @@ func updateCustomer(id int, fields map[string]string) error {
 		}
 		c.Name = n
 	}
-	for _, k := range []string{"phone", "wechat", "company", "note"} {
+	for _, k := range []string{"phone", "wechat", "company", "note", "email"} {
 		if v, ok := fields[k]; ok {
 			switch k {
 			case "phone":
@@ -86,10 +95,44 @@ func updateCustomer(id int, fields map[string]string) error {
 				c.Company = v
 			case "note":
 				c.Note = v
+			case "email":
+				c.Email = v
 			}
 		}
 	}
 	return nil
+}
+
+// setCustomerEmail 单改收信地址（建客户时顺手填的那种）。空串 = 清空。
+func setCustomerEmail(id int, email string) error {
+	email = strings.TrimSpace(email)
+	if email != "" && !mailLike(email) {
+		return fmt.Errorf("邮箱写得不像个邮箱，检查一下 @ 前后")
+	}
+	c := findCustomer(id)
+	if c == nil {
+		return fmt.Errorf("这个客户不存在")
+	}
+	c.Email = email
+	return nil
+}
+
+// mailLike 只看"像不像个邮箱"：一个 @、两边都有东西、域名里有点。
+// 不发验证信，也不联网查——写错了信发不出去，台账里会有记录。
+func mailLike(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	if strings.Count(s, "@") != 1 {
+		return false
+	}
+	at := strings.Index(s, "@")
+	if at <= 0 || at == len(s)-1 {
+		return false
+	}
+	domain := s[at+1:]
+	dot := strings.LastIndex(domain, ".")
+	return dot > 0 && dot < len(domain)-1
 }
 
 // ---------- 支付通道（预留） ----------
@@ -180,6 +223,16 @@ func recordRenewal(siteID int, amount float64, months int, method, note string, 
 	msg := fmt.Sprintf("续费已登记（%s），站点能用到 %s", hint, to)
 	if restored {
 		msg += "，站点已经恢复打开"
+	}
+
+	// 续费成功：清掉上个周期发过的提醒，再把"已续费"的信塞进待发队列。
+	// 这里只入队不发送——发信是网络活儿，不能占着锁、也不能让页面等着。
+	if c := findCustomer(s.CustomerID); c != nil {
+		c.MailSent = nil
+		if strings.Contains(c.Email, "@") {
+			sub, body := mailRenewalText(*c, *s)
+			enqueueMail(c.ID, "renewal", c.Email, sub, body)
+		}
 	}
 	return msg, nil
 }

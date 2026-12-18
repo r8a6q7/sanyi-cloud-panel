@@ -162,6 +162,10 @@ func main() {
 	// 到期巡检：到期自动换提示页、续费自动恢复。
 	startExpiryLoop()
 
+	// 邮件提醒：到期前、停站、续费、证书、每日巡检摘要。
+	// 只发不收，接现成的邮箱发信口子，不开 25 端口。
+	startMailLoop()
+
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("服务启动失败: %v", err)
 	}

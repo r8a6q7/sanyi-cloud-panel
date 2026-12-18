@@ -51,14 +51,18 @@ async function loadCustomers() {
     return;
   }
   body.innerHTML = customers.map(function (c) {
-    const contact = [c.phone, c.wechat].filter(Boolean).map(Sanyi.esc).join(" / ") || '<span class="sub">没填</span>';
+    const contact = [c.phone, c.wechat].filter(Boolean).map(Sanyi.esc).join(" / ") || '<span class="sub">没电话</span>';
     const sites = c.sites.length ? c.sites.map(Sanyi.esc).join("、") : '<span class="sub">还没挂站点</span>';
+    // 有站点却没邮箱 = 到期提醒发不出去，列表里直接点出来，别等人发现。
+    const mailLine = c.email
+      ? '<div class="sub">' + Sanyi.esc(c.email) + '</div>'
+      : (c.sites.length ? '<div class="sub" style="color:#b0651a">缺邮箱，到期提醒发不出去</div>' : '');
     const login = c.has_login
       ? '<span style="color:#0f8f7a">已开</span>'
       : '<span class="sub">没开</span>';
     return '<tr><td><b>' + Sanyi.esc(c.name) + '</b>' +
       (c.note ? '<div class="sub">' + Sanyi.esc(c.note) + '</div>' : '') + '</td>' +
-      '<td>' + contact + '</td>' +
+      '<td>' + contact + mailLine + '</td>' +
       '<td>' + (c.company ? Sanyi.esc(c.company) : '<span class="sub">没填</span>') + '</td>' +
       '<td>' + sites + '</td><td>' + login + '</td>' +
       '<td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" onclick="editCustomer(' + c.id + ')">改</button> ' +
@@ -97,6 +101,8 @@ function customerFields(c) {
     { name: "name", label: "客户名字（必填）", value: c.name || "", placeholder: "个人写称呼、公司写公司名",
       hint: "重名以后对不上账，尽量别重" },
     { name: "phone", label: "电话", value: c.phone || "" },
+    { name: "email", label: "收信邮箱", value: c.email || "", placeholder: "用来发到期提醒；不填就不发",
+      hint: "快到期、已经停站、续费成功各发一封，别填错" },
     { name: "wechat", label: "微信", value: c.wechat || "" },
     { name: "company", label: "公司", value: c.company || "" },
     { name: "note", label: "备注", type: "textarea", value: c.note || "", advanced: true },
@@ -115,7 +121,7 @@ function addCustomer() {
     onSubmit: async function (data) {
       try {
         const payload = {
-          name: data.name, phone: data.phone, wechat: data.wechat,
+          name: data.name, phone: data.phone, wechat: data.wechat, email: data.email,
           company: data.company, note: data.note,
           create_login: data.create_login === "true", username: data.username,
         };
@@ -147,7 +153,7 @@ function editCustomer(id) {
     onSubmit: async function (data) {
       try {
         await Sanyi.api("/api/customers/" + id, "PUT", {
-          name: data.name, phone: data.phone, wechat: data.wechat,
+          name: data.name, phone: data.phone, wechat: data.wechat, email: data.email,
           company: data.company, note: data.note,
           create_login: data.create_login === "true", username: data.username,
         });

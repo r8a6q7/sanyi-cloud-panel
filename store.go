@@ -180,7 +180,38 @@ type Customer struct {
 	UserID    int    `json:"user_id,omitempty"`
 	Status    int    `json:"status"`
 	CreatedAt string `json:"created_at"`
+	// Email 收信地址。到期提醒、停站通知发这里；空着就不发，页面会标"缺邮箱"。
+	Email string `json:"email,omitempty"`
+	// MailSent 已经发过的提醒：键是提醒种类（expiring7/expiring1/expired），值是发送日期。
+	// 续费时整张清掉，下一个周期重新算，不用人工腾地方。
+	MailSent map[string]string `json:"mail_sent,omitempty"`
 }
+
+// MailQueueItem 待发的信。续费通知这种"当场发生"的事先塞队列，
+// 由发信循环取走再发——接口里不等邮件服务器，慢的、挂的都不拖累页面。
+type MailQueueItem struct {
+	ID         int    `json:"id"`
+	Kind       string `json:"kind"`
+	CustomerID int    `json:"customer_id,omitempty"`
+	To         string `json:"to"`
+	Subject    string `json:"subject"`
+	Body       string `json:"body"`
+	// Tries 试了几次。连试 3 次还不成就放弃，记一笔到 MailLog，别在队列里烂着。
+	Tries     int    `json:"tries"`
+	CreatedAt string `json:"created_at"`
+}
+
+// MailLog 发信台账：最近 50 条，用来回答"客户说没收到"。
+type MailLog struct {
+	At      string `json:"at"`
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	OK      bool   `json:"ok"`
+	Err     string `json:"err,omitempty"`
+}
+
+// maxMailLogs 发信台账保留条数。只留最近这些，免得台账越写越大。
+const maxMailLogs = 50
 
 // Announcement 一条公告。给客户看的通知，带生效时间窗，到点自动出现、到点自动消失。
 // StartsAt / EndsAt 都是 YYYY-MM-DD，留空表示"立刻生效"/"一直有效"。
@@ -231,6 +262,9 @@ type Store struct {
 	Customers []Customer        `json:"customers,omitempty"`
 	Renewals  []Renewal         `json:"renewals,omitempty"`
 	Notices   []Announcement    `json:"notices,omitempty"`
+	// MailQueue 待发的信；MailLogs 发过的信（只留最近 50 条）。
+	MailQueue []MailQueueItem   `json:"mail_queue,omitempty"`
+	MailLogs  []MailLog         `json:"mail_logs,omitempty"`
 	Settings  map[string]string `json:"settings"`
 	Seq       map[string]int    `json:"seq"`
 }
