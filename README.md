@@ -134,7 +134,7 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
   <tr>
     <td valign="top">
       <b>网站文件</b><br>
-      上传、下载、改代码、新建删除，全部锁在自己站点目录里，跑不出去。
+      上传、下载、改代码、新建删除，全部锁在自己站点目录里，跑不出去。传多大按这台机器的月流量分档，视频不收、超了当场拒。
     </td>
     <td valign="top">
       <b>数据库</b><br>
@@ -153,8 +153,8 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
   </tr>
   <tr>
     <td valign="top">
-      <b>网站日志</b><br>
-      每个站单独记访问和错误日志，按关键字筛，不用再登服务器 tail。
+      <b>网站日志 · 流量账</b><br>
+      每个站单独记访问和错误日志，按关键字筛，不用再登服务器 tail。设置页能看这个月一共跑了多少 G、占月流量百分之几、月底大概多少。
     </td>
     <td valign="top">
       <b>定时任务</b><br>
