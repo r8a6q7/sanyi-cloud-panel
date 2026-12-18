@@ -123,6 +123,7 @@
           </label>
           <button class="btn btn-primary" onclick="saveUploadTier()">保存</button>
           <div id="up-now" style="margin-top:12px;font-size:13px;color:var(--text-2)"></div>
+          <div id="tr-box" style="display:none;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(128,128,128,.35);font-size:13px"></div>
         </div>
       </div>
     </div>
@@ -1824,6 +1825,53 @@ async function loadUploadLimits(){
       document.getElementById("up-tot").value = upState.custom.total_mb || "";
     }
   }catch(e){}
+  loadTraffic();
+}
+
+function upEsc(v){
+  return String(v).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+// 这个月跑了多少、月底大概多少、哪个站吃得最多。
+// 这些数是面板自己数的（网卡 + 站点日志），不是云厂商账单，所以话里只说"跑了"不说"已扣费"。
+async function loadTraffic(){
+  var box = document.getElementById("tr-box");
+  if(!box) return;
+  try{
+    var r = await fetch("/api/traffic/summary", {credentials:"same-origin"});
+    if(!r.ok){ box.style.display = "none"; return; }
+    var j = await r.json();
+    if(j.code !== 0 || !j.data){ return; }
+    var d = j.data;
+    var html = "<b>这个月跑了 " + upHuman(d.total_out || 0) + "</b>";
+    if(d.limit_gb > 0){
+      html += " / " + d.limit_gb + "G（" + (d.percent || 0).toFixed(1) + "%）";
+      if(d.ready && d.estimate_gb){ html += "，照这个速度月底大约 " + d.estimate_gb + "G"; }
+      else { html += "，刚过几天，过两天再看月底估多少"; }
+    }else if(d.limit_gb === 0){
+      html += "（流量不限，不用管）";
+    }
+    if(d.sites && d.sites.length){
+      var top = d.sites[0];
+      html += "<br>网站里吃得最多的是 <b>" + upEsc(top.name) + "</b>：" + upHuman(top.bytes || 0) +
+        "，占网站流量的 " + (top.percent || 0).toFixed(0) + "%";
+      if(d.sites.length > 1){
+        var others = [];
+        for(var i=1;i<d.sites.length;i++){ others.push(upEsc(d.sites[i].name) + " " + upHuman(d.sites[i].bytes || 0)); }
+        html += "；其它：" + others.join("、");
+      }
+      html += '<br><span style="font-size:12px;color:var(--text-2)">上面那个总数是整机对外的量（含系统更新、备份外传、面板自己传文件）；分站只算网站，两个数不相等是正常的。</span>';
+    }
+    if(d.limit_gb > 0 && (d.percent || 0) >= 100){
+      html += '<br><b style="color:#b91c1c">已经超了，超出的按 G 另外收钱，赶紧调到「省流量」档</b>';
+    }else if(d.limit_gb > 0 && (d.percent || 0) >= 80){
+      html += '<br><b style="color:#b45309">快到上限了</b>，建议把上面调到「省流量」档';
+    }
+    box.innerHTML = html;
+    box.style.display = "";
+  }catch(e){ box.style.display = "none"; }
 }
 
 function renderUpMachine(){

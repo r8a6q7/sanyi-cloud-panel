@@ -892,6 +892,7 @@ func newServer() *http.ServeMux {
 	// 网站里能放多大：按机器档位卡图片/音频，视频一律不收
 	mux.HandleFunc("GET /api/upload/limits", apiAuth(adminOnly(apiUploadLimitsGet)))
 	mux.HandleFunc("POST /api/upload/limits", apiAuth(adminOnly(apiUploadLimitsSave)))
+	mux.HandleFunc("GET /api/traffic/summary", apiAuth(adminOnly(apiTrafficSummary)))
 
 	// API - 诊断包
 	mux.HandleFunc("GET /api/diagnose", apiAuth(adminOnly(apiDiagnoseList)))
