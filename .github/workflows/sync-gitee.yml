@@ -17,27 +17,43 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      # 这一步能不能成，受 GitHub 机房到 Gitee 的网络影响。2026-12-18 就出过一次：
+      # 卡了 300 秒连不上，任务判失败发红叉邮件，可内容其实早就推过去了（本地手工推过）。
+      # 所以这里只负责“尽量推”：推不动就重试，还不成就打个警告往下走。
+      # “到底同步没同步”由下一步用 Gitee 的接口核，那才是真结论。
       - name: 推 main 和标签过去
+        continue-on-error: true
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
         run: |
-          set -e
-          git remote add gitee "https://sanyijituan:${GITEE_TOKEN}@gitee.com/sanyijituan/sanyi-cloud-panel.git"
+          set -u
+          git remote add gitee "https://sanyijituan:${GITEE_TOKEN}@gitee.com/sanyijituan/sanyi-cloud-panel.git" || true
           # --force 是必须的：tag 触发的时候，本地已经有一个同名 tag（就是这次触发它的那个），
           # 不加 force，git 会判「would clobber existing tag」直接退出，整个同步任务红叉，
           # 看着像发版失败，其实代码早推过去了。远端为准，本地这个让路。
           git fetch origin "+refs/heads/*:refs/remotes/origin/*" --tags --prune --force
-          # main 也要 --force：Gitee 那边偶尔有人网页上改过、或者上次是用接口一个一个文件补的，
-          # 历史对不上就成了非快进。这边永远以 GitHub 为准，覆盖过去。
-          git push gitee refs/remotes/origin/main:refs/heads/main --force
-          # tag 要是已经手动推过一遍了，这里就是 up-to-date；内容真不一样才覆盖。
-          git push gitee --tags || git push gitee --tags --force
+          ok=0
+          for i in 1 2 3; do
+            # 连不上的时候默认能卡 5 分钟，三次重试就是一刻钟干等，把慢速超时压到 60 秒
+            if git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 \
+                 push gitee refs/remotes/origin/main:refs/heads/main --force; then
+              if git push gitee --tags || git push gitee --tags --force; then
+                ok=1
+                break
+              fi
+            fi
+            echo "第 $i 次推 Gitee 没成，等 15 秒再来"
+            sleep 15
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::warning::git 通道推不动 Gitee（多半是机房到 Gitee 的网络），结论看下一步的接口核对"
+          fi
 
       - name: 核对两边提交是否一致
         env:
@@ -45,10 +61,17 @@ jobs:
         run: |
           set -e
           want=$(git rev-parse origin/main)
-          got=$(curl -sS "https://gitee.com/api/v5/repos/sanyijituan/sanyi-cloud-panel/branches/main?access_token=${GITEE_TOKEN}" \
-                | python3 -c "import sys,json;print(json.load(sys.stdin)['commit']['sha'])")
+          # 接口偶尔也慢，查三次，别让网络问题冒充“没同步”
+          got=""
+          for i in 1 2 3; do
+            got=$(curl -sS --max-time 30 "https://gitee.com/api/v5/repos/sanyijituan/sanyi-cloud-panel/branches/main?access_token=${GITEE_TOKEN}" 2>/dev/null \
+                  | python3 -c "import sys,json;print(json.load(sys.stdin)['commit']['sha'])" 2>/dev/null) || true
+            if [ -n "$got" ]; then break; fi
+            echo "查 Gitee 第 $i 次没拿到，等 10 秒"
+            sleep 10
+          done
           echo "GitHub main: $want"
-          echo "Gitee  main: $got"
+          echo "Gitee  main: ${got:-（没查到）}"
           if [ "$want" != "$got" ]; then
             echo "::error::两边对不上，Gitee 没收到这次提交"
             exit 1
