@@ -28,14 +28,14 @@ func mailSetup(t *testing.T, on bool) *fakeSMTP {
 }
 
 func TestMailTextsAreHuman(t *testing.T) {
-	c := Customer{Name: "张老板", Phone: "13800001111"}
+	c := Customer{Name: "张老板", Phone: "138-0000-0000"}
 	s := Site{Name: "zhang", Domain: "zhang.com", ExpiresAt: "2026-12-25"}
 
 	sub, body := mailExpiringText(c, s, 7)
 	if !strings.Contains(sub, "zhang.com") || !strings.Contains(sub, "7 天后") {
 		t.Fatalf("到期提醒标题不对：%q", sub)
 	}
-	if !strings.Contains(body, "2026-12-25") || !strings.Contains(body, "13800001111") {
+	if !strings.Contains(body, "2026-12-25") || !strings.Contains(body, "138-0000-0000") {
 		t.Fatalf("到期提醒正文缺到期日或电话：%s", body)
 	}
 	if !strings.Contains(body, "一个都不删") {
@@ -71,7 +71,7 @@ func TestPlanMailsExpiringOncePerDay(t *testing.T) {
 			defer srv.Close()
 
 			today := startOfDay(time.Now())
-			c, _ := addCustomer("张老板", "13800001111", "", "", "")
+			c, _ := addCustomer("张老板", "138-0000-0000", "", "", "")
 			if err := setCustomerEmail(c.ID, "zhang@x.com"); err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +185,7 @@ func TestRunMailRoundReallySends(t *testing.T) {
 			srv := mailSetup(t, true)
 			defer srv.Close()
 			today := startOfDay(time.Now())
-			c, _ := addCustomer("张老板", "13800001111", "", "", "")
+			c, _ := addCustomer("张老板", "138-0000-0000", "", "", "")
 			setCustomerEmail(c.ID, "zhang@x.com")
 			db.Sites = []Site{{
 				ID: 1, Name: "zhang", Domain: "zhang.com", CustomerID: c.ID,
@@ -248,7 +248,7 @@ func TestRenewalQueuesMailAndClearsMarks(t *testing.T) {
 			srv := mailSetup(t, true)
 			defer srv.Close()
 			today := startOfDay(time.Now())
-			c, _ := addCustomer("张老板", "13800001111", "", "", "")
+			c, _ := addCustomer("张老板", "138-0000-0000", "", "", "")
 			setCustomerEmail(c.ID, "zhang@x.com")
 			db.Customers[0].MailSent = map[string]string{"expired": today.Format(dateLayout)}
 			db.Sites = []Site{{

@@ -65,15 +65,15 @@ tar czf "$OUT/sanyi-panel-web.tar.gz" -C "$ROOT/web" .
 
 echo "== 源码包 =="
 rm -f "$OUT/sanyi-cloud-panel-source.zip"
-(
-  cd "$ROOT"
-  zip -qr "$OUT/sanyi-cloud-panel-source.zip" . \
-    -x ".git/*" -x "data/*" -x "logs/*" -x "*.log" \
-    -x "sanyi-panel-linux-*" -x "*.zip" -x "push-github.sh" \
-    -x "sanyi-test-bin" -x "sanyi-cloud-panel" -x "sanyi-live" \
-    -x "待办清单.md" -x "ROADMAP.md" \
-    -x "__pycache__/*"
-)
+# 只打 git 跟踪的文件，不用 zip 扫目录。
+# 为什么：zip 不看 .gitignore，会把手边任何东西（调试脚本、台账副本、*.bak、
+# sc*.txt、私钥文件）一起塞进包里发出去；git archive 只认提交过的内容，
+# .git 本身也不会进去（里面存着远端账号和密码）。
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "注意：还有没提交的改动，这些不会进源码包（先提交再发版）"
+  git status --short --untracked-files=no | head -10
+fi
+git archive --format=zip -o "$OUT/sanyi-cloud-panel-source.zip" HEAD
 
 echo "== 校验值（自更新靠它认文件）=="
 if command -v sha256sum >/dev/null 2>&1; then
