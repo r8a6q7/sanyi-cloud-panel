@@ -13,6 +13,11 @@
 <input type="file" id="pick-file" multiple hidden onchange="onPicked(this, false)"/>
 <input type="file" id="pick-dir" webkitdirectory directory multiple hidden onchange="onPicked(this, true)"/>
 
+<!-- 这一档收什么、收多大，直接摆在页面上，不用他点帮助才看见 -->
+<div id="up-rule" class="hint-box" style="margin-bottom:12px;font-size:13px">
+  正在读这台机器的限额…
+</div>
+
 <details class="fold">
   <summary><b>这里就是网站的文件夹</b>改网页、整包上传、拖拽，点开看怎么弄</summary>
   <div class="fold-body">
@@ -487,5 +492,22 @@ async function delFile(rel, name) {
 bindFileEvents();
 bindDrag();
 goPath("");
+// 把这一档的限额用一句白话说在页面上：传之前就知道收多大、视频不收。
+(async function(){
+  var box = document.getElementById("up-rule");
+  if(!box) return;
+  try{
+    var r = await fetch("/api/upload/limits", {credentials:"same-origin"});
+    var j = await r.json();
+    if(j.code !== 0){ box.textContent = ""; return; }
+    var l = j.data.limits;
+    var h = function(n){ return n >= 1048576 ? Math.round(n/1048576) + "MB" : Math.round(n/1024) + "KB"; };
+    box.innerHTML = "<b>这一档收多大：</b>图片单张 " + h(l.image_max) + " 以内、音频单个 " +
+      h(l.audio_max) + " 以内、一次合计 " + h(l.total_max) +
+      " 以内。<b>视频不收</b>——传 B 站，用「分享 → 嵌入代码」贴到网页里，省流量还有播放数据。" +
+      (l.big_ok ? ' <b style="color:#b45309">（管理员临时放开了大小，传完记得去设置里关掉）</b>' : "");
+  }catch(e){ box.textContent = ""; }
+})();
+
 </script>
 {{end}}

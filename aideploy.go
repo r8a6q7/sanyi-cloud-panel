@@ -29,7 +29,7 @@ const (
 	aiContractVersion = 1
 	// aiCheckerVersion 检查器版本。口径一变就加一，旧报告自动失效，
 	// 不能让升级前“宽松通过”的报告在升级后继续发布。
-	aiCheckerVersion = 1
+	aiCheckerVersion = 2
 
 	aiMaxPackageBytes  = 20 << 20  // 压缩包 20MB
 	aiMaxUnpackedBytes = 100 << 20 // 解压后 100MB
@@ -480,7 +480,9 @@ var aiAllowedExt = map[string]string{
 	"png": "image", "jpg": "image", "jpeg": "image", "gif": "image",
 	"webp": "image", "avif": "image", "ico": "image", "svg": "image",
 	"woff": "font", "woff2": "font", "ttf": "font", "otf": "font",
-	"mp4": "media", "webm": "media", "mp3": "media", "ogg": "media", "wav": "media",
+	// 视频（mp4/webm）故意不在名单里：一个片子十个人看就是 1G 流量，
+	// 让 AI 把视频塞进站点，等于把流量账直接烧光。要视频就用 B 站嵌入。
+	"mp3": "audio", "ogg": "audio", "wav": "audio",
 	"pdf": "doc",
 }
 
@@ -537,7 +539,8 @@ func aiRulesPayload(site Site, set AIDeploySetting) map[string]any {
 			"max_path_bytes":     aiMaxPathBytes,
 			"check_ttl_seconds":  int(aiCheckTTL.Seconds()),
 		},
-		"required": []string{"index.html（必须在包根，不能套一层外层目录）"},
+		"upload_limits": uploadLimitsPayload(),
+		"required":      []string{"index.html（必须在包根，不能套一层外层目录）"},
 		"denied": []string{
 			"PHP/PHAR/CGI/程序/脚本；文本里出现 <?php 或 <?= 一律拒绝",
 			"软链接、硬链接、设备文件、socket",

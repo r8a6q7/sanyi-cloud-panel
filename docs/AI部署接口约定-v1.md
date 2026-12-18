@@ -1,6 +1,6 @@
 # AI 整站部署接口约定 v1
 
-状态：设计定稿 v1.1（已完成一轮交叉检查并修订），尚未写实现代码。  
+状态：已实现在 1.10.0 起的面板里，后续按 v1.2 补齐媒体限额（见 5.1、5.3）。  
 适用范围：三亿控云面板，把 AI 做好的纯静态网站安全地发布到一个已有站点。
 
 v1.1 修订要点（相对初稿）：
@@ -378,7 +378,7 @@ Base64 会让体积涨三分之一左右，MCP 传包建议控制在 8MB 以内�
 | 压缩包 | 20MB |
 | 解压后总大小 | 100MB |
 | 文件数 | 300 |
-| 单文件 | 10MB |
+| 单文件 | 10MB，且不超过面板当前档位的图片/音频上限（取小的那个） |
 | 目录深度 | 8 层 |
 | 单路径长度 | 240 字节 |
 | 预检有效期 | 15 分钟 |
@@ -402,7 +402,11 @@ Base64 会让体积涨三分之一左右，MCP 传包建议控制在 8MB 以内�
 - 页面与文本：`html htm css js mjs json txt xml webmanifest`
 - 图片：`png jpg jpeg gif webp avif ico svg`
 - 字体：`woff woff2 ttf otf`
-- 媒体：`mp4 webm mp3 ogg wav`
+- 音频：`mp3 ogg wav`
+- 视频：**不收**。`mp4 webm mov avi mkv m4v` 一律回 `VIDEO_NOT_ALLOWED`，Action 里指路 B 站嵌入代码。
+
+单文件的实际上限 = min(10MB, 当前档位上限)：图片按 `upload_limits.image_max`、音频按 `upload_limits.audio_max`。
+档位和这三组数字通过 `GET /api/sites/{id}/ai/rules` 的 `upload_limits` 字段一次读全，AI 应先读再打包，别等预检报错。
 - 文档：`pdf`
 
 除此以外默认拒绝，特别包括 `php phtml phar php5 php7 php8 cgi pl py sh bash exe dll so com bat jar`。

@@ -186,6 +186,7 @@ func aiScanPackage(pkgPath, workDir, baseRoot string) (*aiScanResult, error) {
 
 	res := &aiScanResult{Violations: []AIDeployIssue{}, Warnings: []AIDeployIssue{}}
 	bad := newAIIssues()
+	lim := currentUploadLimit() // 这台机器这一档收多大的图、多长的音频
 
 	var plans []aiZipPlan
 	seen := map[string]string{} // 小写路径 -> 第一次出现的原样路径
@@ -248,14 +249,35 @@ func aiScanPackage(pkgPath, workDir, baseRoot string) (*aiScanResult, error) {
 				Action: "补上正确后缀，或者删掉这个文件"})
 			continue
 		}
-		if _, ok := aiAllowedExt[ext]; !ok {
+		kindOfExt, ok := aiAllowedExt[ext]
+		if !ok {
+			// 视频单独给一句话：不是"类型不允许"这么含糊，而是明确告诉他用外链，
+			// 不然 AI 会以为补个后缀或者换个格式就能过，白折腾一轮。
+			if aiExtIsVideo(ext) {
+				bad.add(AIDeployIssue{Error: "VIDEO_NOT_ALLOWED", Path: rel, Actual: "." + ext,
+					Msg: "这个站不收视频", Action: "传 B 站，拿嵌入代码贴到页面里；站里只放一行 iframe"})
+				continue
+			}
 			bad.add(AIDeployIssue{Error: "FILE_TYPE_NOT_ALLOWED", Path: rel, Actual: "." + ext,
 				Msg: "这个站只收纯静态文件，不收 ." + ext, Action: "删掉这个文件；服务端程序不能借着 AI 发布传上来"})
 			continue
 		}
-		if f.UncompressedSize64 > aiMaxFileBytes {
+		// 单个文件多大算"太大"，跟着这台机器的档位走：小机器图上 2MB 就够，
+		// 放开档能给到 5MB。总上限还是不超过契约里的 10MB。
+		perKind := int64(aiMaxFileBytes)
+		switch kindOfExt {
+		case "image":
+			if v := lim.ImageMax; v > 0 && v < perKind {
+				perKind = v
+			}
+		case "audio":
+			if v := lim.AudioMax; v > 0 && v < perKind {
+				perKind = v
+			}
+		}
+		if int64(f.UncompressedSize64) > perKind {
 			bad.add(AIDeployIssue{Error: "FILE_TOO_LARGE", Path: rel, Actual: humanSize(int64(f.UncompressedSize64)),
-				Limit: humanSize(aiMaxFileBytes), Msg: "单个文件太大", Action: "压一压这个文件"})
+				Limit: humanSize(perKind), Msg: "单个文件太大", Action: aiSizeAction(kindOfExt)})
 			continue
 		}
 		declared += int64(f.UncompressedSize64)
@@ -453,6 +475,26 @@ func aiInspectFiles(dir string, entries []aiFileEntry) ([]AIDeployIssue, []AIDep
 		}
 	}
 	return issues, warns
+}
+
+// aiExtIsVideo 视频后缀。这些一律不收，理由跟网站文件上传那边一样：流量扛不住。
+func aiExtIsVideo(ext string) bool {
+	switch ext {
+	case "mp4", "webm", "mov", "m4v", "avi", "mkv", "flv", "wmv", "mpeg", "mpg", "3gp", "ts", "m3u8":
+		return true
+	}
+	return false
+}
+
+// aiSizeAction 超限时给 AI 的下一步动作，别只说"太大"。
+func aiSizeAction(kind string) string {
+	switch kind {
+	case "image":
+		return "把图压一下再打包：长边 2000 像素、质量 80 的 JPEG/WebP，一般能小到十分之一"
+	case "audio":
+		return "音频降码率到 128k，或者截短；再不行就外链到音频平台"
+	}
+	return "压一压这个文件"
 }
 
 func aiIsTextExt(ext string) bool {

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -452,7 +453,10 @@ func validRelPath(rel string) bool {
 // 前端按 "rels" 字段顺序给出每个文件的相对路径（文件夹上传时是 a/b/c.css），
 // 没有 rels 就退回用 filename，老调用方不受影响。
 func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, uploadTotalMax)
+	// 合计上限跟着"机器档位"走（省流量 200MB / 普通 1GB / 放开 2GB），
+	// 不再是写死的 1GB——小机器上一个 900MB 的包能把盘和流量一起吃掉。
+	lim := currentUploadLimit()
+	r.Body = http.MaxBytesReader(w, r.Body, lim.TotalMax)
 	// 同名文件默认不顶掉，先回一句问"要不要覆盖"；带了这个头才真覆盖。
 	overwrite := r.Header.Get("X-Sanyi-Overwrite") == "1"
 	mr, err := r.MultipartReader()
@@ -475,7 +479,8 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 		if perr != nil {
 			var tooBig *http.MaxBytesError
 			if errors.As(perr, &tooBig) {
-				failJSON(w, "一次传得太多了（合计上限 1GB）。分几批传，或者先打成压缩包再传", 1)
+				failJSON(w, "一次传得太多了（这台机器这一档合计上限 "+humanSize(lim.TotalMax)+
+					"）。分几批传，或者先打成压缩包再传", 1)
 				return
 			}
 			failJSON(w, "传到一半断了（网络不稳？）。已经传上去的文件都还在，重传没传完的就行", 1)
@@ -489,7 +494,7 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(io.LimitReader(part, 4096))
 			rels = append(rels, string(b))
 		case "file":
-			if name, why, clashed := saveOneUpload(part, baseRel, &rels, overwrite); clashed {
+			if name, why, clashed := saveOneUpload(part, baseRel, &rels, overwrite, lim); clashed {
 				conflicts = append(conflicts, name)
 			} else if why != "" {
 				skipped = append(skipped, why)
@@ -539,7 +544,7 @@ func apiFilesUpload(w http.ResponseWriter, r *http.Request) {
 
 // saveOneUpload 落一个文件。返回 (写进去的相对路径, 没传成的原因, 是不是撞了同名文件)。
 // 三项都空/假表示这个 part 根本不是文件，不用管。
-func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string, overwrite bool) (string, string, bool) {
+func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string, overwrite bool, lim uploadLimit) (string, string, bool) {
 	name := part.FileName()
 	if name == "" {
 		return "", "", false
@@ -610,21 +615,45 @@ func saveOneUpload(part *multipart.Part, baseRel string, rels *[]string, overwri
 			return "", short + "（子文件夹建不出来，多半是磁盘满了）", false
 		}
 	}
+	// 进门先看这是什么文件：偷看前 12 个字节判类型（不消耗数据，落盘一个字节不差）。
+	// 视频一律不收——不是嫌大，是流量扛不住；把 .mp4 改成 .jpg 也骗不过这里，
+	// 判断看的是文件头，后缀只是兜底。
+	br := bufio.NewReaderSize(part, 512)
+	head := peekHead(br)
+	kind := sniffUpKind(head, rel)
+	if kind == kindVideo {
+		return "", short + "。" + videoRefusal(), false
+	}
+	// 这一类在这一档里最多让多大。图片、音频按档卡；其余（代码、字体、PDF）跟着合计走。
+	max := lim.limitFor(kind)
+	if max <= 0 || max > uploadPartMax {
+		max = uploadPartMax
+	}
 	// 先写同目录临时文件再改名顶上：中途出错（磁盘满最常见）不会把原来那个
 	// 文件毁成半截。siteCopyIn 全程走站点根句柄，落点不可能跳出去。
-	cr := &countReader{r: io.LimitReader(part, uploadPartMax+1)}
+	// 按类型上限+1 字节把流截住：超了当场停，不会先写完 40MB 再删。
+	// 注意：后面必须读 br 而不是 part —— Peek 已经把开头几个字节吃进 bufio 的缓冲区了，
+	// 再从 part 读就会丢掉文件头（小文件甚至整个变成空文件）。
+	cr := &countReader{r: io.LimitReader(br, max+1)}
 	if err := siteCopyIn(dst, cr, 0o644); err != nil {
 		if undoOverwrite != nil {
 			undoOverwrite()
 		}
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return "", short + "（一次传的合计超过 " + humanSize(lim.TotalMax) + " 了，分几批传）", false
+		}
 		return "", short + "（写入失败，原来那个文件没动，多半是磁盘满了）", false
 	}
-	if cr.n > uploadPartMax {
+	if cr.n > max {
 		_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
 		if undoOverwrite != nil {
 			undoOverwrite()
 		}
-		return "", short + "（单个文件不能超过 256MB）", false
+		if kind == kindImage || kind == kindAudio {
+			return "", lim.sizeRefusal(kind, short, cr.n), false
+		}
+		return "", short + "（单个文件不能超过 " + humanSize(max) + "）", false
 	}
 	// 覆盖时旧文件被挪走了，新写入的是默认 0644。原来那份要是 0640（nginx 能读、别人不能读），
 	// 得给改回去，不然覆盖一次权限就松了。

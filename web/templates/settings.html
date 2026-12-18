@@ -78,6 +78,53 @@
           <div id="guard-external" style="margin-top:16px;font-size:13px;color:var(--text-2)"></div>
         </div>
       </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>网站里能放多大的文件</h3>
+          <span class="sub" id="up-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            管的是往网站里传文件时收多大：<b>图片、音频按下面的档位卡，视频一律不收</b>。<br>
+            视频传 B 站，视频页点「分享 → 嵌入代码」，把那一段贴到网页里——站里只留一行代码，一点流量都不占，还有播放数据。
+          </div>
+          <div id="up-machine" style="font-size:13px;color:var(--text-2);margin-bottom:10px">正在读这台机器的情况…</div>
+          <div id="up-ask" style="display:none;margin-bottom:12px">
+            <div class="field">
+              <label>先问一句：这台机器一个月多少流量？<span style="color:var(--text-2)">（云服务器控制台里有写；不确定就点「不知道」，按紧着用算）</span></label>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+                <button class="btn btn-sm" onclick="pickFlow(300)">300G 以内</button>
+                <button class="btn btn-sm" onclick="pickFlow(500)">300 到 500G</button>
+                <button class="btn btn-sm" onclick="pickFlow(1024)">500G 到 1T</button>
+                <button class="btn btn-sm" onclick="pickFlow(3072)">1T 以上</button>
+                <button class="btn btn-sm" onclick="pickFlow(0)">不限流量</button>
+                <button class="btn btn-sm" onclick="pickFlow(-1)">不知道</button>
+              </div>
+            </div>
+          </div>
+          <div id="up-recommend" style="display:none;margin-bottom:12px" class="hint-box"></div>
+          <div class="field">
+            <label>档位</label>
+            <select id="up-tier" onchange="upTierChanged()">
+              <option value="light">省流量 —— 图片 2MB、音频 10MB、一次合计 200MB</option>
+              <option value="normal">普通 —— 图片 3MB、音频 50MB、一次合计 1GB</option>
+              <option value="open">放开 —— 图片 5MB、音频 500MB、一次合计 2GB</option>
+              <option value="custom">自定义 —— 自己填三个数</option>
+            </select>
+          </div>
+          <div id="up-custom" style="display:none">
+            <div class="field"><label>图片单张上限（MB）</label><input id="up-img" type="number" min="1" max="10240" placeholder="比如 2"></div>
+            <div class="field"><label>音频单个上限（MB）</label><input id="up-aud" type="number" min="1" max="10240" placeholder="比如 10"></div>
+            <div class="field"><label>一次合计上限（MB）</label><input id="up-tot" type="number" min="1" max="10240" placeholder="比如 200"></div>
+          </div>
+          <label style="display:block;margin:12px 0 4px;font-size:13px">
+            <input type="checkbox" id="up-big" onchange="saveBigOK()">
+            临时允许传超大文件（管理员自己传原图/素材用，<b>传完请关掉</b>；视频照样不收）
+          </label>
+          <button class="btn btn-primary" onclick="saveUploadTier()">保存</button>
+          <div id="up-now" style="margin-top:12px;font-size:13px;color:var(--text-2)"></div>
+        </div>
+      </div>
     </div>
     <div style="display:flex;flex-direction:column;gap:16px">
       {{if .IsAdmin}}
@@ -1738,6 +1785,139 @@ loadAISettings();
 loadMailNotify();
 loadFeedbackPanel();
 wlLoad();
+
+// ---------- 网站里能放多大的文件 ----------
+// 只让管理员回答一个问题（月流量多少），剩下的限额由档位定，不给他一堆勾选框。
+var upState = null;
+
+function upHuman(n){
+  if(!n) return "0";
+  if(n >= 1073741824) return (n/1073741824).toFixed(1) + " GB";
+  if(n >= 1048576) return Math.round(n/1048576) + " MB";
+  return Math.round(n/1024) + " KB";
+}
+
+async function loadUploadLimits(){
+  try{
+    var r = await fetch("/api/upload/limits", {credentials:"same-origin"});
+    var j = await r.json();
+    if(j.code !== 0){ return; }
+    upState = j.data;
+    renderUpMachine();
+    renderUpNow();
+    document.getElementById("up-tier").value = upState.limits.tier;
+    upTierChanged();
+    if(!upState.asked){
+      document.getElementById("up-ask").style.display = "";
+    }
+    var rec = upState.recommended;
+    var box = document.getElementById("up-recommend");
+    if(rec && rec.tier && rec.tier !== upState.limits.tier){
+      box.style.display = "";
+      box.innerHTML = "按这台机器的底子，建议用 <b>" + rec.name + "</b> 档：" + rec.reason +
+        ' <button class="btn btn-sm" style="margin-left:8px" onclick="applyTier(\'' + rec.tier + '\')">就按这个</button>';
+    }
+    document.getElementById("up-big").checked = !!upState.limits.big_ok;
+    if(upState.custom){
+      document.getElementById("up-img").value = upState.custom.image_mb || "";
+      document.getElementById("up-aud").value = upState.custom.audio_mb || "";
+      document.getElementById("up-tot").value = upState.custom.total_mb || "";
+    }
+  }catch(e){}
+}
+
+function renderUpMachine(){
+  if(!upState || !upState.machine) return;
+  var m = upState.machine;
+  var flow = upState.flow_gb;
+  var flowText = flow === -1 ? "流量没填" : (flow === 0 ? "流量不限" : "月流量 " + flow + "G");
+  document.getElementById("up-machine").innerHTML = "这台机器：" + m.cores + " 核 · " +
+    m.mem_mb + " MB 内存 · 磁盘还剩 " + m.disk_free_gb + "G · " + flowText;
+}
+
+function renderUpNow(){
+  if(!upState || !upState.limits) return;
+  var l = upState.limits;
+  document.getElementById("up-badge").textContent = l.tier_name + "档";
+  document.getElementById("up-now").innerHTML = "现在生效：图片 " + upHuman(l.image_max) +
+    " 以内 · 音频 " + upHuman(l.audio_max) + " 以内 · <b>视频不收</b> · 一次合计 " +
+    upHuman(l.total_max) + " 以内" +
+    (l.big_ok ? ' <b style="color:#b45309">· 已临时放开，传完记得回来关掉</b>' : "");
+}
+
+function upTierChanged(){
+  var t = document.getElementById("up-tier").value;
+  document.getElementById("up-custom").style.display = (t === "custom") ? "" : "none";
+}
+
+function applyTier(t){
+  document.getElementById("up-tier").value = t;
+  upTierChanged();
+  saveUploadTier();
+}
+
+async function pickFlow(g){
+  // 点一下流量档就行：既记下流量，也按它把档位设好，不用再点保存
+  var tier = "normal";
+  if(g === 0) tier = "open";
+  else if(g === -1) tier = "light";
+  else if(g <= 500) tier = "light";
+  else if(g > 2048) tier = "open";
+  document.getElementById("up-tier").value = tier;
+  upTierChanged();
+  await saveUploadTier(g);
+}
+
+async function saveBigOK(){
+  var body = {tier: document.getElementById("up-tier").value,
+              big_ok: document.getElementById("up-big").checked};
+  // 自定义档连三个数一起带上，不然后端会以为没填、退回预设
+  if(body.tier === "custom"){
+    body.image_mb = parseInt(document.getElementById("up-img").value || "0", 10);
+    body.audio_mb = parseInt(document.getElementById("up-aud").value || "0", 10);
+    body.total_mb = parseInt(document.getElementById("up-tot").value || "0", 10);
+  }
+  if(upState && upState.flow_gb !== -1 && upState.flow_gb !== null){ body.flow_gb = upState.flow_gb; }
+  try{
+    var r = await fetch("/api/upload/limits", {
+      method:"POST", credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    });
+    var j = await r.json();
+    if(j.code !== 0){ throw new Error(j.msg || "没存上"); }
+    Sanyi.toast(body.big_ok ? "已放开，传完记得关掉" : "已关掉");
+    await loadUploadLimits();
+  }catch(e){
+    Sanyi.toast(e.message || "没存上", "err");
+  }
+}
+
+async function saveUploadTier(flowGb){
+  var body = {tier: document.getElementById("up-tier").value};
+  if(body.tier === "custom"){
+    body.image_mb = parseInt(document.getElementById("up-img").value || "0", 10);
+    body.audio_mb = parseInt(document.getElementById("up-aud").value || "0", 10);
+    body.total_mb = parseInt(document.getElementById("up-tot").value || "0", 10);
+  }
+  if(typeof flowGb === "number"){ body.flow_gb = flowGb; }
+  else if(upState && upState.flow_gb !== -1 && upState.flow_gb !== null){ body.flow_gb = upState.flow_gb; }
+  try{
+    var r = await fetch("/api/upload/limits", {
+      method:"POST", credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    });
+    var j = await r.json();
+    if(j.code !== 0){ throw new Error(j.msg || "没存上"); }
+    Sanyi.toast(j.msg || "记下了");
+    await loadUploadLimits();
+  }catch(e){
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+loadUploadLimits();
 
 </script>
 {{end}}
