@@ -336,8 +336,10 @@ func pageAuth(next http.HandlerFunc) http.HandlerFunc {
 		// 还在用初始密码：先押到设置页改掉，别让面板带着初始密码在公网上跑。
 		// 只押管理员：站点管理员的号是管理员开出来的，密码不归他改，押过去只会
 		// 被管理员页闸门弹回仪表盘、再弹回设置页，来回死循环。
+		// /agree 必须放行：新装的机器默认同时"没同意 + 还在用初始密码"，
+		// 这里要是也把同意页押走，就会和上面那条互相踢，浏览器直接报重定向次数过多。
 		if db != nil && db.getSetting("default_password_in_use") == "1" && isAdmin(r) &&
-			r.URL.Path != "/settings" && r.URL.Path != "/logout" {
+			r.URL.Path != "/settings" && r.URL.Path != "/agree" && r.URL.Path != "/logout" {
 			http.Redirect(w, r, "/settings?force=1", http.StatusFound)
 			return
 		}
@@ -425,8 +427,11 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		// 初始密码没改之前，只放开设置相关的接口（改密、看日志），
 		// 其它接口一律拒绝，避免拿着初始密码就能建站、删库。
+		// /api/agree 也放开：新装机默认"没同意 + 还在用初始密码"，两个闸门要是
+		// 互相锁住（同意要改密、改密要同意），人就被关在门外进不来。
 		if db != nil && db.getSetting("default_password_in_use") == "1" &&
-			!strings.HasPrefix(r.URL.Path, "/api/settings") {
+			!strings.HasPrefix(r.URL.Path, "/api/settings") &&
+			r.URL.Path != "/api/agree" {
 			errJSON(w, http.StatusForbidden, codeForbidden, "请先在「系统设置」里改掉初始密码")
 			return
 		}
