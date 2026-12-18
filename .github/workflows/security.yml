@@ -18,9 +18,11 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # v4/v5 这两个大版本是照着 Node.js 20 写的，GitHub 已经把它强制跑在 Node 24 上，
+      # 每次运行都会多一条黄色弃用警告。升到 v6 就是为消掉这条警告，参数没变。
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           check-latest: true
@@ -30,19 +32,23 @@ jobs:
           go vet ./...
           go test -race ./...
 
-      - name: 依赖漏洞（govulncheck，扫二进制）
+      - name: 依赖漏洞（govulncheck）
         run: |
           # 版本写死：这条闸门要的是"可重现"。之前用 @latest，上游一升级规则，
           # 代码没动闸门也变红，谁也不知道到底是谁的问题。
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          # 为什么扫二进制、不扫源码：govulncheck v1.11.0 内部那套 x/tools 认不了
-          # go1.27 的标准库源码，源码模式会报一屏 "requires go1.27 or later" 的语法错，
-          # 在 go1.27 项目上必然红。红的是工具，不是代码——闸门看着在，其实一直没查过。
-          # 2026-12-18 就是靠改成扫二进制，才第一次查出 x/crypto 0.31.0 的 21 个漏洞。
-          # -mode=binary 只看符号表和调用图，不解析源码，不受语法版本影响。
-          # 代价：它查的是"编出来的东西"，所以这里先按发布口径编一个再扫。
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/scan-bin .
-          govulncheck -mode=binary /tmp/scan-bin
+          govulncheck ./...
+
+      # 2026-12-18 记一笔，免得以后再走一遍弯路：
+      # 那天线上 v1.12.0 的 scan 红了，annotation 是
+      #   "sanyi.ensureMirrorKey calls ssh.ParsePrivateKey"
+      # 这正是源码模式查出的真问题（x/crypto 0.31.0 的漏洞 + 从哪条代码路径能被调到），
+      # 不是工具坏了。可我本机复现时看到一片 "requires go1.27 or later" 的语法错，
+      # 就误判成"govulncheck 认不了 go1.27、这道闸门从来没查过"，还据此把这一步改成了
+      # 扫二进制——这个判断是错的。本机之所以报语法错，是因为本机底层 go 是 1.23，
+      # govulncheck 被工具链切换机制降级成 go1.26 编译；CI 上 setup-go 直接装 go1.27.x，
+      # govulncheck 由它编译，源码模式一直是好的。
+      # 结论：源码模式留着（能给出调用路径，比只扫符号有用），漏洞本身在 v1.12.1 已修。
 
       - name: 静态安全扫描（gosec）
         run: |

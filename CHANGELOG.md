@@ -2,23 +2,29 @@
 
 ## v1.12.1（2026-12-18）
 
-安全补丁。CI 那条"依赖漏洞"闸门从上线起就没真正查过东西，这次把它弄通，顺手就查出并修掉了真漏洞。
+安全补丁。CI 的依赖漏洞闸门查出了 x/crypto 的老版本漏洞，这次修掉。
 
 ### x/crypto 0.31.0 的 21 个漏洞
 
-面板用 `golang.org/x/crypto` 做三件事：SSH 推备份到异地机、bcrypt 存密码、ACME 相关加密。0.31.0 这个版本挂着 21 个已公开漏洞（含 SSH 客户端拒绝服务、若干密码学实现问题），修复版本从 0.35.0 一直到 0.58.1 不等。这次直接升到当前最新，一次到底：
+面板用 `golang.org/x/crypto` 做三件事：SSH 推备份到异地机、bcrypt 存密码、ACME 相关加密。0.31.0 这个版本挂着 21 个已公开漏洞（含 SSH 客户端拒绝服务、若干密码学实现问题），修复版本从 0.35.0 一直铺到 0.58.1 不等。这次直接升到当前最新，一次到底：
 
 - `golang.org/x/crypto` 0.31.0 → 0.62.0
 - `golang.org/x/sys` 0.49.0 → 0.51.0（跟着升）
 - `filippo.io/edwards25519` 1.1.0 → 1.2.0（MySQL 驱动的间接依赖，自己也挂一条）
 
-升完重扫：**No vulnerabilities found**。全量测试、vet、gosec 全绿。
+报出来的调用路径是 `sanyi.ensureMirrorKey → ssh.ParsePrivateKey`，也就是"备份推到异地机"这条路，是真能用上的，不是躺着的死代码。升完重扫：**No vulnerabilities found**。全量测试、`-race`、vet、gosec 全绿。
 
-### CI 的漏洞闸门之前是假绿的
+### 闸门是好的，是这次排错本身要走一条弯路（记下来免得再走）
 
-`govulncheck@v1.11.0` 内部那套 `x/tools` 解析不了 go1.27 的标准库源码，源码模式会报一屏 `requires go1.27 or later`。所以那条 job 一直红，但红的原因是"工具跑不起来"，不是"代码有问题"——等于这道闸门从来没查过。这也是上面那 21 个漏洞能一直躺到现在的直接原因。
+v1.12.0 的 scan 红了，annotation 写着 `sanyi.ensureMirrorKey calls ssh.ParsePrivateKey`——这本来就是这道闸门该干的事：既说清哪个依赖有洞，又说清从哪条代码路径能被调到。
 
-改成 `-mode=binary`：先按发布口径编一个 linux/amd64 二进制，再扫它。binary 模式只看符号表和调用图，不解析源码，不受语法版本影响。代价是查的是"编出来的东西"，所以必须先编。
+可我在自己机器上复现时，看到的是一片 `requires go1.27 or later` 的语法错，一度判断成"govulncheck 认不了 go1.27、这道闸门从来没真正查过"，还照着这个判断把这一步改成了扫二进制。这个判断是错的：本机底层 go 是 1.23，govulncheck 被工具链切换机制降级成 go1.26 编译，所以读不懂 go1.27 的源码；CI 上 setup-go 直接装 1.27.x，源码模式一直是好的。
+
+已改回源码模式（能给出调用路径，比只扫符号有用），并把这次的判断过程写进 workflow 注释。
+
+### 顺手
+
+两个工作流里的 `actions/checkout@v4`、`actions/setup-go@v5` 升到 v6。它们原来按 Node.js 20 写的，GitHub 已经强制跑在 Node 24 上，每次运行都多一条黄色弃用警告。参数没动。
 
 ## v1.12.0（2026-12-18）
 
