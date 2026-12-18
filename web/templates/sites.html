@@ -385,6 +385,21 @@ async function openPasteSite() {
   mask.querySelector("#ps-html").focus();
 }
 
+// 域名前面还隔着一层（CDN/加速/别的服务器）时，把话说清楚。
+// 没挂 CDN 的站一个字都不提：没接的人看见 CDN 只会更慌。
+function upstreamHtml(up) {
+  if (!up || up.state === "none" || up.state === "unknown") return "";
+  const loop = up.state === "loop";
+  const c = loop ? "#b91c1c" : "#b45309";
+  const bg = loop ? "#fef2f2" : "#fffbeb";
+  return `<div style="margin-top:12px;padding:14px 16px;border-radius:10px;background:${bg};border-left:4px solid ${c};line-height:1.7">
+    <div style="font-weight:700;color:${c};margin-bottom:6px">${Sanyi.esc(up.title)}</div>
+    <div>${Sanyi.esc(up.detail)}</div>
+    ${up.action ? `<div style="margin-top:6px">${Sanyi.esc(up.action)}</div>` : ""}
+    ${up.can_fix ? `<button class="btn btn-primary btn-sm" id="dg-cdnfix" style="margin-top:10px">帮我按 CDN 模式配好</button>` : ""}
+  </div>`;
+}
+
 // 排障问诊：把该看的看一遍，用人话给一句结论。
 // 不接大模型——这台机器本来就看得到自己的 nginx、端口、文件，比猜更准。
 async function openDiagnose() {
@@ -439,11 +454,11 @@ async function openDiagnose() {
         <div style="font-weight:700;color:${tone};margin-bottom:6px">${r.level === "ok" ? "从里面看是好的" : r.level === "warn" ? "有个隐患" : "问题找到了"}</div>
         <div style="line-height:1.7">${Sanyi.esc(r.verdict)}</div>
       </div>
+      ${upstreamHtml(r.upstream)}
       <div style="margin-top:12px">
         <div style="font-weight:600;margin-bottom:4px">接下来这么做</div>
         <ol style="margin:0;padding-left:20px">${steps}</ol>
-      </div>
-      <div style="margin-top:12px">
+      </div>      <div style="margin-top:12px">
         <button class="btn btn-sm" id="dg-ai">让 AI 用大白话再讲一遍</button>
         <div id="dg-ai-out" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:var(--panel-2);line-height:1.75"></div>
       </div>
@@ -451,6 +466,23 @@ async function openDiagnose() {
         <summary style="cursor:pointer;color:var(--text-2)">看看面板具体查到了什么（${(r.signals || []).length} 项，用时 ${r.elapsed_ms} 毫秒）</summary>
         <div style="margin-top:8px">${rows}</div>
       </details>`;
+
+    // 域名前面还隔着一层的时候，说的话和能点的按钮都在这儿。
+    // 不给开关，只给一句人话加一个按钮：小白不需要知道什么是回源。
+    const fix = out.querySelector("#dg-cdnfix");
+    if (fix) fix.onclick = async () => {
+      fix.disabled = true;
+      fix.textContent = "正在改…";
+      try {
+        await Sanyi.api(`/api/sites/${r.site_id}/cdn-mode`, "POST", {});
+        Sanyi.toast("配好了：这台服务器上的跳转都关了，交给前面那层管");
+        await run();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        fix.disabled = false;
+        fix.textContent = "帮我按 CDN 模式配好";
+      }
+    };
 
     const aiBtn = out.querySelector("#dg-ai");
     if (aiBtn) aiBtn.onclick = async () => {

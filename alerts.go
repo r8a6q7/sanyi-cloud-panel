@@ -132,6 +132,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertDisks(conf.DiskPct)...)
 	out = append(out, alertSites(sites)...)
 	out = append(out, alertCerts(certs, conf.CertDays)...)
+	out = append(out, alertCertRenew(certs)...)
 	out = append(out, alertDatabase(dbCount)...)
 	out = append(out, alertExternalDBs(exts)...)
 	sort.SliceStable(out, func(i, j int) bool {

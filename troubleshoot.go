@@ -38,6 +38,9 @@ type DiagResult struct {
 	Steps    []string     `json:"steps"`
 	Signals  []DiagSignal `json:"signals"`
 	Elapsed  int          `json:"elapsed_ms"`
+	// Upstream 域名前面还有没有一层（CDN/代理），以及会不会打转。
+	// 体检顺带查这一项：小白几乎不会自己去查域名指向，但这一层最能把人坑住。
+	Upstream *UpstreamState `json:"upstream,omitempty"`
 }
 
 // nginxRunning nginx 到底在不在跑。容器里没有 systemd，再退一步看进程。
@@ -350,10 +353,12 @@ func judgeDiagnosis(s Site, sigs []DiagSignal) (level, verdict string, steps []s
 func diagnoseSite(s Site) DiagResult {
 	sigs := collectSignals(s)
 	level, verdict, steps := judgeDiagnosis(s, sigs)
+	up := detectUpstream(s)
 	return DiagResult{
 		SiteID: s.ID, SiteName: s.Name, Domain: s.Domain,
 		DomainCN: domainDisplay(s.Domain),
 		Level:    level, Verdict: verdict, Steps: steps, Signals: sigs,
+		Upstream: &up,
 	}
 }
 

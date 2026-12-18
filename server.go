@@ -492,6 +492,12 @@ func storeGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 查"域名现在指向谁"要连外网跟跳转，最长几秒，而且根本不改台账。
+		// 让它占着全局锁，等于一个查域名的小动作把建站、改配置全堵住。
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/upstream") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 手动触发告警扫描要逐个站点去连（站点多的时候十几秒），而且它自己
 		// 读台账时会拿读锁——在写锁里面再拿读锁会当场锁死。必须整段豁免。
 		if r.Method == http.MethodPost && r.URL.Path == "/api/alerts/scan" {
@@ -781,6 +787,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites/paste", apiAuth(adminOnly(apiSitesPaste)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))
 	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
+	mux.HandleFunc("GET /api/sites/{id}/upstream", apiAuth(adminOnly(apiSiteUpstream)))
+	mux.HandleFunc("POST /api/sites/{id}/cdn-mode", apiAuth(adminOnly(apiSiteCdnMode)))
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
 	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))

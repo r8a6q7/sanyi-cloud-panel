@@ -249,7 +249,7 @@ function dnsBadge(it) {
   // 以前一律写"还没解析"——用户明明配了记录，看着就像面板在胡说。
   if (it.dns === "error") return "DNS 暂时查不到（面板连不上 DNS？）";
   if (it.dns === "none" || !ips) return "还没解析";
-  return "解析到 " + ips + "（不是本机）";
+  return "不在本机（CDN 或别的服务器）";
 }
 
 // 这张证书最终会包含哪些名字。跟后端 certNames 一个规则：
@@ -296,6 +296,7 @@ async function openApply(preferID) {
   const tip = myIP
     ? "这台服务器的公网 IP 是 " + myIP + "。域名后台的 A 记录指到这个 IP，才签得下来。"
     : "这台服务器的公网 IP 没读出来（可能连不上外网），先确认域名 A 记录指向本机。";
+  const cdnTip = "标着「不在本机」的域名多半接在 CDN 上：证书要去 CDN 控制台申请（那边一般也有一键免费证书），在这台服务器上签不下来。";
 
   const lastEmail = localStorage.getItem("sanyi.ssl.email") || "";
   // 一个候选域名都没捞到时（网站还没绑域名，nginx 里就是 server_name _），
@@ -303,7 +304,7 @@ async function openApply(preferID) {
   const fields = [];
   if (items.length) {
     fields.push({ name: "pick", label: "给哪个网站申请", type: "select", value: def, options: opts,
-      hint: hasHit ? tip : (tip + " 下面这些现在都没指到本机，要签哪个就在下面填域名。") });
+      hint: hasHit ? (tip + " " + cdnTip) : (tip + " 下面这些现在都没指到本机，要签哪个就在下面填域名。" + cdnTip) });
   }
   fields.push({
     name: "domain",
@@ -342,7 +343,8 @@ async function openApply(preferID) {
             const go = await Sanyi.confirmDialog({
               title: "这个域名没指到本机",
               message: Sanyi.esc(domain) + " " + where + "，本机是 " + (chk.local_ip || "（没读到）") +
-                "。<br><br>这样申请多半签不下来。要先去域名后台把 A 记录改到本机，等生效（几分钟到几小时）再申请。<br><br>还是要硬着头皮试一次吗？",
+                "。<br><br>这样申请多半签不下来。要先去域名后台把 A 记录改到本机，等生效（几分钟到几小时）再申请。<br><br>" +
+                "如果这个域名接在 CDN 上，就别在这儿试了：去 CDN 控制台申请证书，那边一般也有一键免费的。<br><br>还是要硬着头皮试一次吗？",
               okText: "试一次", cancelText: "先不申请",
             });
             if (!go) return false;
