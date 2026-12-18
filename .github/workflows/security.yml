@@ -54,10 +54,25 @@ jobs:
         run: |
           # 同上，写死版本。升版本是件要单独做、单独看结果的事，不该悄悄发生。
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          # 为什么下面这么绕：gosec 一失败，GitHub 邮件里只有一句
+          # "Process completed with exit code 1"，看的人不知道到底报了哪条规则、哪个文件。
+          # 2026-12-13 到 12-18 那 27 封红叉邮件全是这个毛病——同一批 14 条真告警，
+          # 每次 push 都重跑、都红、都只给一句退出码。这里把每条结果转成 GitHub 注解，
+          # 邮件和页面上直接显示"哪条规则、哪个文件、第几行"。
+          set +e
           gosec -exclude-dir=vendor \
             -exclude=G104,G301,G306,G302,G115 \
             -severity=low -confidence=medium \
-            -fmt=text ./...
+            -fmt=text ./... > /tmp/gosec.txt 2>&1
+          RC=$?
+          cat /tmp/gosec.txt
+          grep -E '^\[[^]]+\] - G[0-9]+' /tmp/gosec.txt | while IFS= read -r line; do
+            file=$(printf '%s\n' "$line" | sed -n 's|^\[\(.*\):[0-9]*\] - .*|\1|p')
+            num=$(printf '%s\n' "$line" | sed -n 's|^\[.*:\([0-9]*\)\] - .*|\1|p')
+            msg=$(printf '%s\n' "$line" | sed -n 's|^\[[^]]*\] - \(.*\)$|\1|p' | cut -c1-400)
+            printf '::error file=%s,line=%s::%s\n' "$file" "$num" "$msg"
+          done
+          exit $RC
 
 # 关于被排除的几条规则（不是“看不见”，是有意不管，理由写在 SECURITY.md）：
 #   G104 未检查的错误      —— 多是 Close()，逐条判过，噪音大于价值
