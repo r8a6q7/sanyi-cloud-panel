@@ -186,6 +186,32 @@
     </table>
   </div>
 </div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>遇到问题？</h3>
+    <span class="sub" id="fb-count">--</span>
+  </div>
+  <div class="card-body">
+    <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">
+      面板把最近出的错都记着：哪个动作、什么提示、出现了几次。
+      点「复制反馈信息」会连版本、系统和这次出错的位置一起复制，域名和 IP 已经打码。
+      <b>面板不会自己往外发任何东西</b>，复制之后发不发、发给谁，你说了算。
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+      <button class="btn btn-primary" onclick="copyFeedback()">复制反馈信息</button>
+      <button class="btn btn-sm" onclick="clearFeedback()">清空记录</button>
+    </div>
+    <div id="fb-list" style="margin-top:8px"></div>
+    <div class="field" style="margin-top:16px">
+      <label>留个联系方式，给用这个面板的人看</label>
+      <div style="display:flex;gap:8px">
+        <input id="fb-contact" placeholder="微信号 / 邮箱，留空就不显示">
+        <button class="btn btn-sm" onclick="saveFeedbackContact()" style="flex:0 0 auto">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
 {{end}}
 </div>
 
@@ -1642,9 +1668,75 @@ async function saveMailNotify() {
   }
 }
 
+/* ---------- 遇到问题？ ---------- */
+// 列出最近出的错。这里只读不写：记录是中间件自己攒的，页面不插手。
+async function loadFeedbackPanel() {
+  const list = document.getElementById("fb-list");
+  const cnt = document.getElementById("fb-count");
+  if (!list) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/recent?limit=8");
+    const items = d.items || [];
+    if (cnt) cnt.textContent = d.total ? "最近 " + d.total + " 条" : "目前没有错误";
+    const box = document.getElementById("fb-contact");
+    if (box && d.contact) box.value = d.contact;
+    if (!items.length) {
+      list.innerHTML = '<div class="sub" style="line-height:1.8">还没有记到错误。真出了错，这里会列出来，点上面的按钮就能把详细信息复制走。</div>';
+      return;
+    }
+    list.innerHTML = items.map(function (it) {
+      const flag = it.panic
+        ? '<span style="color:#c0392b">崩溃</span>'
+        : '<span class="sub">出错</span>';
+      const times = it.count > 1 ? '　×' + it.count : '';
+      return '<div style="font-size:12.5px;line-height:1.85;border-top:1px solid var(--border-soft);padding:8px 0">' +
+        '<span style="font-family:ui-monospace,Consolas,monospace;color:var(--accent);letter-spacing:1px">' +
+        Sanyi.esc(it.code || "") + '</span>　' + flag + '　' + Sanyi.esc(it.action || "") + times +
+        '<div class="sub" style="margin-top:2px">' + Sanyi.esc((it.last_at || "").slice(5, 16)) +
+        '　' + Sanyi.esc(it.detail || "") + '</div></div>';
+    }).join("");
+  } catch (e) {
+    /* 接口没起来就安静点 */
+  }
+}
+
+async function copyFeedback() {
+  await Sanyi.copyFeedback(location.pathname, "");
+}
+
+async function clearFeedback() {
+  const ok = await Sanyi.confirmDialog({
+    title: "清空错误记录",
+    message: "清完这一页就空了，已经复制出去的文本不受影响。确定清？",
+    danger: true,
+    okText: "清空",
+    cancelText: "算了",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/clear", "POST", {});
+    Sanyi.toast(d.msg || "清空了");
+    loadFeedbackPanel();
+  } catch (e) {
+    Sanyi.toast(e.message || "没清掉", "error");
+  }
+}
+
+async function saveFeedbackContact() {
+  const box = document.getElementById("fb-contact");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/contact", "POST", { contact: box.value.trim() });
+    Sanyi.toast(d.msg || "存好了");
+  } catch (e) {
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
 loadOldConfs();
 loadAISettings();
 loadMailNotify();
+loadFeedbackPanel();
 wlLoad();
 
 </script>

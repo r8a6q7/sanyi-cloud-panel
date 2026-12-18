@@ -49,6 +49,14 @@ func main() {
 
 	db = loadStore()
 
+	// 日志同时写一份到 data/logs/panel.log。要在别的启动动作之前接上，
+	// 后面那些"没摆上、被修正了"的提醒才留得下来。
+	setupPanelLog()
+
+	// 上一次跑出来的错误记录读回来，设置页一开就有东西看。
+	loadFeedback()
+	startFeedbackFlusher()
+
 	// 开过面板 HTTPS 之后面板只监听回环，公网只能从 nginx 的 443 进来，
 	// 避免有人绕过 HTTPS 直连 8888 把密码裸传出去。
 	if v := panelListenSetting(explicitHost); v != "" {

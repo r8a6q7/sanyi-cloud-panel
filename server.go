@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -580,16 +581,119 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 // recoverPanic：单个请求 panic 时返回 500，不让整个面板进程退出。
+//
+// 顺带把这次崩溃留个底：记进反馈账本（带堆栈），页面上也给出四位错误码。
+// 用户报"7F3A"的时候，作者在设置页一看就知道是哪个动作崩的。
 func recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if err := recover(); err != nil {
-				log.Printf("请求 %s %s panic: %v", r.Method, r.URL.Path, err)
-				http.Error(w, "服务器内部错误，请查看日志", http.StatusInternalServerError)
+			if rec := recover(); rec != nil {
+				stack := debug.Stack()
+				log.Printf("请求 %s %s panic: %v", r.Method, r.URL.Path, rec)
+				recordPanic(r, rec, stack)
+
+				s, isSnap := w.(*respSnap)
+				if isSnap {
+					s.panicked = true
+					// 已经吐过头了（比如下载到一半崩的），再写就是画蛇添足。
+					if s.status != 0 {
+						return
+					}
+				}
+				code := actionCode(actionName(r.Method, r.URL.Path))
+				if wantsHTML(r) {
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(panicPage(code)))
+					return
+				}
+				errJSON(w, http.StatusInternalServerError, codeInternal,
+					"面板内部出了个错（错误码 "+code+"），刷新再试一次；还不行就把错误码告诉作者")
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// wantsHTML 判断这次请求是有人在看页面，还是接口调用。
+func wantsHTML(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
+		return false
+	}
+	return strings.Contains(r.Header.Get("Accept"), "text/html") || r.Method == http.MethodGet
+}
+
+// panicPage 崩溃页。故意不套模板引擎：模板这时候再炸一次就真没法收场了。
+// 内容极简，只有一件事——把错误码交给用户，让他能原样转给作者。
+func panicPage(code string) string {
+	return `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>面板出了个错</title>
+<style>
+body{margin:0;background:#f6f7f9;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2937}
+.box{max-width:520px;margin:12vh auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px}
+h1{font-size:20px;margin:0 0 12px}
+p{line-height:1.9;color:#4b5563;margin:0 0 14px}
+.code{display:inline-block;font-size:26px;letter-spacing:3px;font-weight:600;color:#0f766e;
+background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:6px 14px;margin:4px 0 16px}
+.btn{display:inline-block;background:#0f766e;color:#fff;border:0;border-radius:8px;
+padding:10px 18px;font-size:15px;cursor:pointer;margin-right:8px;text-decoration:none}
+.btn2{background:#e5e7eb;color:#111827}
+.tip{font-size:13px;color:#6b7280;margin-top:14px}
+</style></head><body>
+<div class="box">
+  <h1>面板自己出了个错</h1>
+  <p>不是你操作错了，也不是网站坏了。刷新一下再试；还不行，把下面这串码发给作者。</p>
+  <div class="code">` + code + `</div>
+  <div>
+    <button class="btn" id="cp">复制反馈信息</button>
+    <a class="btn btn2" href="/dashboard">回首页</a>
+  </div>
+  <p class="tip" id="msg">点「复制反馈信息」会带走版本、系统和这次崩溃的位置，域名和 IP 已经打码。</p>
+</div>
+<script>
+document.getElementById('cp').onclick = async function () {
+  var btn = this, msg = document.getElementById('msg');
+  btn.disabled = true;
+  try {
+    var res = await fetch('/api/feedback/text?code=` + code + `', {headers: {'Accept': 'application/json'}});
+    if (res.status === 401) throw new Error('登录过期了，重新登录再点');
+    var d = await res.json();
+    var text = (d && d.data && d.data.text) || '';
+    if (!text) throw new Error('没拿到内容');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        ta.remove();
+        if (!ok) throw new Error('浏览器拦了');
+      }
+      msg.textContent = '复制好了，直接粘到微信发过去就行。';
+    } catch (e2) {
+      // http 下面板可能不让自动复制，把原文摊出来让人手动选，
+      // 总比只给一句"失败"强。
+      var box = document.getElementById('raw');
+      if (!box) {
+        box = document.createElement('textarea');
+        box.id = 'raw'; box.readOnly = true;
+        box.style.cssText = 'width:100%;height:200px;margin-top:14px;font-size:12px;line-height:1.6;border:1px solid #e5e7eb;border-radius:8px;padding:10px;box-sizing:border-box';
+        document.querySelector('.box').appendChild(box);
+      }
+      box.value = text; box.focus(); box.select();
+      msg.textContent = '浏览器没让自动复制，框里的字已经全选，按 Ctrl+C（手机长按复制）就行。';
+    }
+  } catch (e) {
+    msg.textContent = '没拿到反馈信息（' + e.message + '）。登录面板后去「设置 → 遇到问题」再点一次。';
+  }
+  btn.disabled = false;
+};
+</script>
+</body></html>`
 }
 
 // ---------- 路由 ----------
@@ -611,6 +715,13 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/mail/notify", apiAuth(adminOnly(apiMailNotifyGet)))
 	mux.HandleFunc("POST /api/mail/notify", apiAuth(adminOnly(apiMailNotifySave)))
 	mux.HandleFunc("GET /api/mail/logs", apiAuth(adminOnly(apiMailLogs)))
+
+	// 反馈信息：出错时攒的那点东西。生成文本谁都能用（客户踩坑最多），
+	// 看清单和清空只给管理员。
+	mux.HandleFunc("GET /api/feedback/text", apiAuth(anyRole(apiFeedbackText)))
+	mux.HandleFunc("GET /api/feedback/recent", apiAuth(adminOnly(apiFeedbackRecent)))
+	mux.HandleFunc("POST /api/feedback/clear", apiAuth(adminOnly(apiFeedbackClear)))
+	mux.HandleFunc("POST /api/feedback/contact", apiAuth(adminOnly(apiFeedbackContact)))
 	mux.HandleFunc("GET /dashboard", pageAuth(handleDashboard))
 	mux.HandleFunc("GET /sites", pageAuth(handleSites))
 	mux.HandleFunc("GET /customers", pageAuthAdmin(handleCustomers))
@@ -860,7 +971,11 @@ func newServer() *http.ServeMux {
 	return mux
 }
 
-// buildHandler 组装最终对外 Handler：安全头 → panic 兜底 → 全局数据锁 → 路由。
+// buildHandler 组装最终对外 Handler：
+// 安全头 → 错误记账 → panic 兜底 → 全局数据锁 → 路由。
+//
+// 记账必须夹在 panic 兜底外面：里面那层已经把 panic 变成 500 了，
+// 外面这层只看最终状态码，不用再操心并发和崩溃。
 func buildHandler() http.Handler {
-	return securityHeaders(recoverPanic(storeGuard(newServer())))
+	return securityHeaders(recordErrors(recoverPanic(storeGuard(newServer()))))
 }

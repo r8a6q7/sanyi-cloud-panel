@@ -74,6 +74,9 @@ window.Sanyi = {
   },
 
   // 提示
+  // type 是 error 的时候，顺手在右边挂一个「复制反馈」：
+  // 用户遇到错，点一下就能把版本、系统和这次错误一起复制走，
+  // 不用再让他描述"我是点了哪里然后怎么怎么样"。
   toast(msg, type = "success") {
     let box = document.getElementById("toast-box");
     if (!box) {
@@ -83,13 +86,116 @@ window.Sanyi = {
     }
     const t = document.createElement("div");
     t.className = `toast ${type}`;
-    t.textContent = msg;
+    const span = document.createElement("span");
+    span.textContent = msg;
+    t.appendChild(span);
+    if (type === "error") {
+      const act = document.createElement("button");
+      act.type = "button";
+      act.className = "toast-act";
+      act.textContent = "复制反馈";
+      act.onclick = (ev) => {
+        ev.stopPropagation();
+        Sanyi.copyFeedback(location.pathname, msg);
+      };
+      t.appendChild(act);
+    }
     box.appendChild(t);
+    // 出错的提示多留一会儿，给人时间点那个按钮。
+    const life = type === "error" ? 8000 : 2800;
     setTimeout(() => {
       t.style.opacity = "0";
       t.style.transition = "opacity .3s";
       setTimeout(() => t.remove(), 300);
-    }, 2800);
+    }, life);
+  },
+
+  // 复制反馈信息：向后台要一段已经打好码的话，塞进剪贴板。
+  // 后台拿不到对应的错误记录也没关系，会给环境信息加一句提示，照样能用。
+  async copyFeedback(path = "", msg = "") {
+    const q = new URLSearchParams();
+    if (path) q.set("path", path);
+    if (msg) q.set("msg", msg);
+    let text = "";
+    try {
+      const res = await fetch("/api/feedback/text?" + q.toString(), {
+        headers: { Accept: "application/json" },
+      });
+      if (res.status === 401) {
+        Sanyi.toast("登录过期了，重新登录后再点一次", "error");
+        return;
+      }
+      const d = await res.json();
+      text = (d && d.data && d.data.text) || "";
+      if (!text) throw new Error("后台没给内容");
+    } catch (e) {
+      Sanyi.toast("没拿到反馈信息：" + (e.message || "网络不通"), "error");
+      return;
+    }
+    try {
+      await Sanyi.writeClipboard(text);
+      Sanyi.toast("反馈信息复制好了，粘到微信发过去就行");
+    } catch (e) {
+      // 自动复制被浏览器拦了（http 下常见）。别把人卡这儿：
+      // 把原文摊出来，让他手动全选，效果一样。
+      Sanyi.showCopyFallback(text);
+    }
+  },
+
+  // 手动兜底：弹一个只读框，已经全选好，按 Ctrl+C 就走。
+  showCopyFallback(text) {
+    const old = document.getElementById("copy-fallback");
+    if (old) old.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "copy-fallback";
+    wrap.className = "copy-fallback";
+    wrap.innerHTML =
+      '<div class="cf-box">' +
+      '<div class="cf-head">浏览器没让自动复制，框里的字已经全选，按 Ctrl+C（手机长按复制）就行</div>' +
+      '<textarea class="cf-text" readonly></textarea>' +
+      '<div class="cf-foot">' +
+      '<button type="button" class="btn btn-sm cf-all">再全选一次</button>' +
+      '<button type="button" class="btn btn-sm cf-close">关掉</button>' +
+      "</div></div>";
+    document.body.appendChild(wrap);
+    const ta = wrap.querySelector(".cf-text");
+    ta.value = text;
+    wrap.querySelector(".cf-all").onclick = function () {
+      ta.focus();
+      ta.select();
+    };
+    wrap.querySelector(".cf-close").onclick = function () {
+      wrap.remove();
+    };
+    ta.focus();
+    ta.select();
+  },
+
+  // 写剪贴板。面板多半跑在 http 上，navigator.clipboard 在那种环境是禁用的，
+  // 所以必须有老办法兜底，否则用户点了半天没反应。
+  async writeClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch (e) {
+        /* 继续走老办法 */
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } finally {
+      ta.remove();
+    }
+    if (!ok) throw new Error("浏览器拦了复制，手动选中也能粘");
   },
 
   // 确认框（hideCancel:true 时只留一个「知道了」按钮，用于纯通知）

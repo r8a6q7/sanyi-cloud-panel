@@ -328,7 +328,33 @@ table.table { width: 100%; border-collapse: collapse; }
   background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent);
   padding: 11px 16px; border-radius: var(--radius-s); font-size: 13px; color: var(--text);
   box-shadow: var(--shadow); min-width: 220px; max-width: 360px; animation: slideIn .25s ease;
+  display: flex; align-items: center; gap: 10px;
 }
+.toast > span { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+/* 出错提示上挂的「复制反馈」：小、但要看得见，别跟正文抢地方 */
+.toast-act {
+  flex: 0 0 auto; background: transparent; border: 1px solid var(--border);
+  color: var(--accent); font-size: 12px; padding: 3px 9px; border-radius: 6px;
+  cursor: pointer; white-space: nowrap;
+}
+.toast-act:hover { background: var(--panel); }
+
+/* 自动复制被浏览器拦下时的手动兜底：整屏压暗，中间一个只读框，字已全选 */
+.copy-fallback {
+  position: fixed; inset: 0; background: rgba(0,0,0,.42); z-index: 9999;
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.copy-fallback .cf-box {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-s);
+  box-shadow: var(--shadow); width: min(560px, 100%); padding: 16px 18px;
+}
+.copy-fallback .cf-head { font-size: 13px; color: var(--text-2); line-height: 1.7; margin-bottom: 10px; }
+.copy-fallback .cf-text {
+  width: 100%; height: 260px; resize: vertical; font-size: 12.5px; line-height: 1.7;
+  font-family: ui-monospace, Consolas, monospace; color: var(--text);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
+}
+.copy-fallback .cf-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
 .toast.success { border-left-color: var(--green); }
 .toast.error { border-left-color: var(--red); }
 @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
