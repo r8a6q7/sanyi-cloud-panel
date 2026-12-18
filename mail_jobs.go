@@ -74,50 +74,66 @@ func planMails(today time.Time) []mailTask {
 	if !mailNotifyReady(conf) {
 		return nil
 	}
-	day := today.Format(dateLayout)
 	out := make([]mailTask, 0, 4)
 
-	// 1) 客户：到期前 7 天、前 1 天、到期停站
+	// 1) 客户：到期前 7 天内一封、前 1 天一封、到期停站一封
+	//
+	// 记录一律按「站点」记，不按客户记：一个老板手底下三个站，
+	// 按客户记的话，第一个站停站时记上一笔，第二个站再停就不吭声了。
+	// 提醒只认「发过没有」，不认「是不是正日子」——面板关机一天，
+	// 正好错过第 7 天，按日子卡就永远不发了，客户到被停站才知道。
 	for _, s := range db.Sites {
 		if s.CustomerID == 0 || strings.TrimSpace(s.ExpiresAt) == "" {
 			continue
 		}
 		c := findCustomer(s.CustomerID)
-		if c == nil || !strings.Contains(c.Email, "@") {
+		if c == nil || !validMailbox(c.Email) {
+			// 邮箱空着、或是 a@b 这种填错的：发也发不出去，
+			// 每一轮都试一遍只会把台账刷满、把日志刷屏。
 			continue
 		}
 		if siteIsExpired(s, today) {
-			// 停站通知一辈子一封；续费时清了记录，下次再到期才会再发。
-			if c.MailSent["expired"] == "" {
+			// 停站通知一个站一辈子一封；续费时清了记录，下次再到期才会再发。
+			key := fmt.Sprintf("mail_expired:%d", s.ID)
+			if c.MailSent[key] == "" {
 				sub, body := mailExpiredText(*c, s)
 				out = append(out, mailTask{
 					Kind: "expired", CustomerID: c.ID, To: c.Email,
-					Subject: sub, Body: body, MarkKey: "expired",
+					Subject: sub, Body: body, MarkKey: key,
 				})
 			}
 			continue
 		}
-		switch days := daysUntilExpiry(s, today); days {
-		case 7:
-			if c.MailSent["expiring7"] != day {
-				sub, body := mailExpiringText(*c, s, 7)
+		days := daysUntilExpiry(s, today)
+		if days < 1 {
+			// 到期当天不算过期（当天还能用），这一天不发新提醒；
+			// 明天起 siteIsExpired 接手，走停站那一封。
+			continue
+		}
+		if days <= 7 && days > 1 {
+			key := fmt.Sprintf("mail_expiring7:%d", s.ID)
+			if c.MailSent[key] == "" {
+				sub, body := mailExpiringText(*c, s, days)
 				out = append(out, mailTask{
 					Kind: "expiring7", CustomerID: c.ID, To: c.Email,
-					Subject: sub, Body: body, MarkKey: "expiring7",
+					Subject: sub, Body: body, MarkKey: key,
 				})
 			}
-		case 1:
-			if c.MailSent["expiring1"] != day {
+			continue
+		}
+		if days == 1 {
+			key := fmt.Sprintf("mail_expiring1:%d", s.ID)
+			if c.MailSent[key] == "" {
 				sub, body := mailExpiringText(*c, s, 1)
 				out = append(out, mailTask{
 					Kind: "expiring1", CustomerID: c.ID, To: c.Email,
-					Subject: sub, Body: body, MarkKey: "expiring1",
+					Subject: sub, Body: body, MarkKey: key,
 				})
 			}
 		}
 	}
 
-	// 2) 证书：剩 15 天、剩 3 天各一封，发给管理员。
+	// 2) 证书：剩 15 天、剩 3 天各一封，已经过期的补一封，都发给管理员。
 	if validMailbox(conf.To) {
 		for _, cert := range db.Certs {
 			t := parseCertDate(cert.ValidTo)
@@ -125,11 +141,12 @@ func planMails(today time.Time) []mailTask {
 				continue
 			}
 			days := dayGap(t, today)
-			if days <= 0 {
-				continue
-			}
 			gate := 0
 			switch {
+			case days <= 0:
+				// 已经过期了也要吭声。以前这里直接跳过，结果是
+				// "证书到期前提醒了、真过期了反倒没动静"，最该报的时候哑了。
+				gate = -1
 			case days <= 3:
 				gate = 3
 			case days <= 15:
@@ -148,6 +165,24 @@ func planMails(today time.Time) []mailTask {
 			})
 		}
 	}
+
+	// 3) 证书换过之后，旧证书那些"发过没发过"的记录留着没用了。
+	// 不清的话，一台机器上一年换十几张证书，设置表就越滚越大，全塞进 store.json。
+	for k := range db.Settings {
+		if !strings.HasPrefix(k, "mail_cert:") {
+			continue
+		}
+		alive := false
+		for _, cert := range db.Certs {
+			if strings.HasPrefix(k, "mail_cert:"+cert.Domain+":"+cert.ValidTo+":") {
+				alive = true
+				break
+			}
+		}
+		if !alive {
+			delete(db.Settings, k)
+		}
+	}
 	return out
 }
 
@@ -155,7 +190,7 @@ func planMails(today time.Time) []mailTask {
 
 // enqueueMail 往待发队列里塞一封。调用方负责 db.save()。
 func enqueueMail(customerID int, kind, to, subject, body string) {
-	if customerID <= 0 || !strings.Contains(to, "@") {
+	if customerID <= 0 || !validMailbox(to) {
 		return
 	}
 	db.MailQueue = append(db.MailQueue, MailQueueItem{
@@ -343,7 +378,7 @@ func digestLines(today time.Time) []string {
 	}
 	var noMail []string
 	for _, c := range db.Customers {
-		if strings.Contains(c.Email, "@") {
+		if validMailbox(c.Email) {
 			continue
 		}
 		hasSite := false

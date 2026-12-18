@@ -229,7 +229,7 @@ func recordRenewal(siteID int, amount float64, months int, method, note string, 
 	// 这里只入队不发送——发信是网络活儿，不能占着锁、也不能让页面等着。
 	if c := findCustomer(s.CustomerID); c != nil {
 		c.MailSent = nil
-		if strings.Contains(c.Email, "@") {
+		if validMailbox(c.Email) {
 			sub, body := mailRenewalText(*c, *s)
 			enqueueMail(c.ID, "renewal", c.Email, sub, body)
 		}

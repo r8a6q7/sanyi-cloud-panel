@@ -93,8 +93,25 @@ func mailRenewalText(c Customer, s Site) (string, string) {
 	return subject, body
 }
 
-// mailCertText 证书要到期了，发给管理员。
+// mailCertText 证书要到期了（或已经过期），发给管理员。
 func mailCertText(domain, validTo string, days int) (string, string) {
+	if days <= 0 {
+		over := -days
+		when := "今天"
+		if over > 1 {
+			when = fmt.Sprintf("%d 天前", over)
+		}
+		subject := fmt.Sprintf("证书过期了：%s（%s到期）", domain, when)
+		body := fmt.Sprintf(`%s 的 HTTPS 证书 %s 就到期了，现在已经过期。
+
+现在用 https 打开这个站，浏览器会先拦一道"此网站不安全"的红页，很多人看见这个就直接关掉了。
+
+登录面板 → 网站加密锁 → 一键续期（或者重新申请一张），点一下就行；续完那道红页立马就没了。
+
+—— %s
+`, domain, validTo, brandName())
+		return subject, body
+	}
 	subject := fmt.Sprintf("证书提醒：%s 还有 %d 天到期", domain, days)
 	body := fmt.Sprintf(`%s 的 HTTPS 证书到 %s 就到期了，还剩 %d 天。
 

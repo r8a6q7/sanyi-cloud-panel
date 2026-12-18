@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/base64"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -89,14 +90,25 @@ func TestPlanMailsExpiringOncePerDay(t *testing.T) {
 			}
 
 			// 发过就记上，同一天再算不能再出
-			db.Customers[0].MailSent = map[string]string{"expiring7": today.Format(dateLayout)}
+			db.Customers[0].MailSent = map[string]string{"mail_expiring7:1": today.Format(dateLayout)}
 			if got := planMails(today); len(got) != 0 {
 				t.Fatalf("发过了不该再发，实际 %+v", got)
 			}
 
-			// 明天再看，7 天变了，这一档也不再触发（只在正好 7 天那天发）
+			// 明天再看：已经记过这一档，不再发第二封（记的是"发过没有"，不是"几号"）
 			if got := planMails(today.AddDate(0, 0, 1)); len(got) != 0 {
-				t.Fatalf("过了 7 天那一档不该再发，实际 %+v", got)
+				t.Fatalf("发过之后第二天不该再发，实际 %+v", got)
+			}
+
+			// 面板关机错过第 7 天：第 5 天才开机，没记过的站要补一封，不能就此哑掉
+			db.Customers[0].MailSent = nil
+			db.Sites[0].ExpiresAt = today.AddDate(0, 0, 5).Format(dateLayout)
+			got := planMails(today)
+			if len(got) != 1 || got[0].Kind != "expiring7" {
+				t.Fatalf("错过第 7 天，剩 5 天该补一封，实际 %+v", got)
+			}
+			if !strings.Contains(got[0].Subject, "5 天") {
+				t.Fatalf("补发的信该写还剩 5 天，实际标题 %q", got[0].Subject)
 			}
 
 			// 剩 1 天再来一封
@@ -139,13 +151,23 @@ func TestPlanMailsExpiredOnlyOnceEver(t *testing.T) {
 				ExpiresAt: today.AddDate(0, 0, -1).Format(dateLayout),
 			}}
 			got := planMails(today)
-			if len(got) != 1 || got[0].Kind != "expired" || got[0].MarkKey != "expired" {
+			if len(got) != 1 || got[0].Kind != "expired" || got[0].MarkKey != "mail_expired:1" {
 				t.Fatalf("过期站该出一封停站通知，实际 %+v", got)
 			}
-			db.Customers[0].MailSent = map[string]string{"expired": today.Format(dateLayout)}
-			// 停站通知一辈子一封，隔一天也不该再发
+			db.Customers[0].MailSent = map[string]string{"mail_expired:1": today.Format(dateLayout)}
+			// 停站通知一个站一辈子一封，隔一天也不该再发
 			if again := planMails(today.AddDate(0, 0, 3)); len(again) != 0 {
 				t.Fatalf("停站通知不该反复发，实际 %+v", again)
+			}
+
+			// 同一个老板的第二个站也到期了：按客户记的话这里就不吭声了，必须还发
+			db.Sites = append(db.Sites, Site{
+				ID: 2, Name: "zhang2", Domain: "zhang2.com", CustomerID: c.ID,
+				ExpiresAt: today.AddDate(0, 0, -1).Format(dateLayout),
+			})
+			again := planMails(today)
+			if len(again) != 1 || again[0].Kind != "expired" || again[0].MarkKey != "mail_expired:2" {
+				t.Fatalf("第二个站到期也该单独发一封，实际 %+v", again)
 			}
 		})
 	})
@@ -205,7 +227,7 @@ func TestRunMailRoundReallySends(t *testing.T) {
 			if len(db.MailLogs) != 1 || !db.MailLogs[0].OK {
 				t.Fatalf("台账该记一条成功，实际 %+v", db.MailLogs)
 			}
-			if db.Customers[0].MailSent["expiring7"] != today.Format(dateLayout) {
+			if db.Customers[0].MailSent["mail_expiring7:1"] != today.Format(dateLayout) {
 				t.Fatalf("该记下今天发过，实际 %+v", db.Customers[0].MailSent)
 			}
 
@@ -283,13 +305,11 @@ func TestRenewalQueuesMailAndClearsMarks(t *testing.T) {
 func TestMailQueueGivesUpAfterThreeTries(t *testing.T) {
 	withTestDBPath(t, func() {
 		withTestDB(t, func() {
-			// 先起一台再关掉，拿一个必定连不上的端口
-			srv := startFakeSMTP(t, fakeOpt{})
-			deadPort := srv.Port
-			srv.Close()
-
-			db.Settings["alert_mail_server"] = "127.0.0.1"
-			db.Settings["alert_mail_port"] = itoa(deadPort)
+			// 用一个保证解析不出来的域名（.invalid 是 RFC 保留的测试域）。
+			// 以前是"起个假服务器再关掉、拿它那个端口"，那个端口回头可能
+			// 被同一台机器上的别的进程抢走，测试就会偶发地"连上了、发了出去"。
+			db.Settings["alert_mail_server"] = "panel-smtp-test.invalid"
+			db.Settings["alert_mail_port"] = "25"
 			db.Settings["alert_mail_mode"] = "plain"
 			db.Settings["alert_mail_from"] = "panel@x.com"
 			db.Settings["alert_mail_to"] = "boss@y.com"
@@ -341,5 +361,148 @@ func TestMailLogKeepsRecent(t *testing.T) {
 		if len(db.MailLogs) != maxMailLogs {
 			t.Fatalf("台账该只留 %d 条，实际 %d", maxMailLogs, len(db.MailLogs))
 		}
+	})
+}
+
+// 邮箱填错了（a@b 这种），不许算成任务：算出来的话每轮都发、每轮都失败，
+// 台账一会儿就刷满，日志也跟着滚屏。
+func TestPlanMailsBadEmailNeverSent(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			srv := mailSetup(t, true)
+			defer srv.Close()
+			today := startOfDay(time.Now())
+			c, _ := addCustomer("邮箱填错的客户", "", "", "", "")
+			db.Customers[0].Email = "zhang@localhost" // 没有点，按格式算填错
+			db.Sites = []Site{{
+				ID: 1, Name: "z", Domain: "z.com", CustomerID: c.ID,
+				ExpiresAt: today.AddDate(0, 0, 7).Format(dateLayout),
+			}}
+
+			if got := planMails(today); len(got) != 0 {
+				t.Fatalf("邮箱格式不对不该算出发信任务，实际 %+v", got)
+			}
+			if n := runMailRound(time.Now()); n != 0 {
+				t.Fatalf("不该真的去发，实际发了 %d 封", n)
+			}
+			if len(db.MailLogs) != 0 {
+				t.Fatalf("不该往台账里写失败记录，实际 %+v", db.MailLogs)
+			}
+		})
+	})
+}
+
+// 证书已经过期了，更得吭声——以前这里直接跳过，最该报的时候哑了。
+func TestPlanMailsCertExpiredStillWarns(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			srv := mailSetup(t, true)
+			defer srv.Close()
+			today := startOfDay(time.Now())
+			db.Certs = []SSLCert{{
+				ID: 1, Domain: "old.com",
+				ValidTo: today.AddDate(0, 0, -4).Format(dateLayout),
+			}}
+
+			got := planMails(today)
+			if len(got) != 1 || got[0].Kind != "cert" {
+				t.Fatalf("过期证书该给管理员发一封，实际 %+v", got)
+			}
+			if !strings.Contains(got[0].Subject, "过期") {
+				t.Fatalf("标题得说清是过期了，实际 %q", got[0].Subject)
+			}
+			// 发过就记上，同一张证书不再天天报
+			db.Settings[got[0].GlobalKey] = today.Format(dateLayout)
+			if again := planMails(today); len(again) != 0 {
+				t.Fatalf("同一张过期证书不该反复发，实际 %+v", again)
+			}
+		})
+	})
+}
+
+// 证书换掉以后，旧证书那些"发过没发过"的记录要清掉，不然设置表越滚越大。
+func TestPlanMailsCleansStaleCertKeys(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			srv := mailSetup(t, true)
+			defer srv.Close()
+			today := startOfDay(time.Now())
+			db.Settings["mail_cert:gone.com:2026-01-01:15"] = "2026-01-01"
+			db.Settings["mail_cert:gone.com:2026-01-01:3"] = "2026-01-01"
+			db.Certs = []SSLCert{{
+				ID: 1, Domain: "new.com",
+				ValidTo: today.AddDate(0, 0, 10).Format(dateLayout),
+			}}
+
+			planMails(today)
+
+			if _, ok := db.Settings["mail_cert:gone.com:2026-01-01:15"]; ok {
+				t.Fatal("旧证书的记录该被清掉，实际还在")
+			}
+			if _, ok := db.Settings["mail_cert:gone.com:2026-01-01:3"]; ok {
+				t.Fatal("旧证书的记录该被清掉，实际还在")
+			}
+			// 顺手确认没把别的设置清掉
+			if db.Settings["alert_mail_server"] == "" {
+				t.Fatal("清旧记录时误伤了别的设置")
+			}
+		})
+	})
+}
+
+// 开关接口走一遍：读 → 开 → 再读 → 关。顺带确认"邮箱没填全"的时候
+// 打开会被明确告知发不出去，而不是让人以为开了就能发。
+func TestMailNotifyAPIRoundTrip(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+
+			get := func() string {
+				w := httptest.NewRecorder()
+				apiMailNotifyGet(w, asAdmin(httptest.NewRequest("GET", "/api/mail/notify", nil)))
+				if w.Code != 200 {
+					t.Fatalf("读状态该 200，实际 %d", w.Code)
+				}
+				return w.Body.String()
+			}
+			post := func(body string) string {
+				w := httptest.NewRecorder()
+				r := asAdmin(httptest.NewRequest("POST", "/api/mail/notify", strings.NewReader(body)))
+				r.Header.Set("Content-Type", "application/json")
+				apiMailNotifySave(w, r)
+				return w.Body.String()
+			}
+
+			if b := get(); !strings.Contains(b, `"on":false`) {
+				t.Fatalf("默认该是关着的，实际 %s", b)
+			}
+
+			// 邮箱还没填，打开要明确说"填好之前发不出去"
+			if b := post(`{"on":true}`); !strings.Contains(b, "填好之前") {
+				t.Fatalf("邮箱没填全时该提示发不出去，实际 %s", b)
+			}
+			if db.getSetting("mail_notify_on") != "1" {
+				t.Fatal("开关该已经打开")
+			}
+			if b := get(); !strings.Contains(b, `"on":true`) {
+				t.Fatalf("再读该是开着的，实际 %s", b)
+			}
+
+			if b := post(`{"on":false}`); !strings.Contains(b, "关掉") {
+				t.Fatalf("关掉该有明确回话，实际 %s", b)
+			}
+			if db.getSetting("mail_notify_on") != "0" {
+				t.Fatal("开关该已经关上")
+			}
+
+			// 没带 on 字段：拒绝，不能悄悄当成关
+			db.Settings["mail_notify_on"] = "1"
+			if b := post(`{}`); !strings.Contains(b, "没说要开还是关") {
+				t.Fatalf("缺字段该拒绝，实际 %s", b)
+			}
+			if db.getSetting("mail_notify_on") != "1" {
+				t.Fatal("被拒的请求不该改动开关")
+			}
+		})
 	})
 }

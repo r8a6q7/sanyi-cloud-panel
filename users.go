@@ -209,7 +209,11 @@ func apiUsersAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "身份只有两种：管理员、站点管理员", 1)
 		return
 	}
+	// 先查重、再写入，中间必须一把锁：不加锁的话两个人同时提交同名账号，
+	// 两边都查到"没人用"，最后库里出现两个同名号。
+	storeMu.Lock()
 	if db.findUser(username) != nil {
+		storeMu.Unlock()
 		failJSON(w, "这个用户名已经有人用了，换一个", 1)
 		return
 	}
@@ -223,6 +227,7 @@ func apiUsersAdd(w http.ResponseWriter, r *http.Request) {
 	// 加人的动作本身就是"我要用多人模式"，顺手把开关打开，免得出现"加了人却登不上"。
 	db.Settings["multi_user_enabled"] = "1"
 	db.save()
+	storeMu.Unlock()
 	if s := sessionOf(r); s != nil {
 		db.logOp(s.Username, "新增账号", username+"（"+roleCn(role)+"）")
 	}
@@ -375,12 +380,16 @@ func apiUsersDelete(w http.ResponseWriter, r *http.Request) {
 func apiMultiUserToggle(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	enabled := strVal(m, "enabled") == "1"
+	// 设置表是全站共读的（发信循环、定时任务都在读），写它必须拿全局锁，
+	// 不然正好撞上别人在读，Go 的 map 并发读写会直接把进程崩掉，不给 recover 机会。
+	storeMu.Lock()
 	if enabled {
 		db.Settings["multi_user_enabled"] = "1"
 	} else {
 		db.Settings["multi_user_enabled"] = "0"
 	}
 	db.save()
+	storeMu.Unlock()
 	if s := sessionOf(r); s != nil {
 		act := "启用多人使用"
 		if !enabled {

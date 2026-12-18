@@ -8,20 +8,38 @@ import (
 	"net/http"
 )
 
-// apiMailNotifyGet 客户提醒的状态 + 最近发信台账。
-func apiMailNotifyGet(w http.ResponseWriter, r *http.Request) {
-	c := loadMailConf()
+// mailLogsNewestFirst 把发信台账倒过来（新的在上）。调用方持锁。
+func mailLogsNewestFirst() []MailLog {
 	logs := make([]MailLog, 0, maxMailLogs)
 	for i := len(db.MailLogs) - 1; i >= 0; i-- {
+		if len(logs) >= maxMailLogs {
+			break
+		}
 		logs = append(logs, db.MailLogs[i])
 	}
+	return logs
+}
+
+// apiMailNotifyGet 客户提醒的状态 + 最近发信台账。
+func apiMailNotifyGet(w http.ResponseWriter, r *http.Request) {
+	// 这里读的设置、台账、队列，发信循环那头也在动。
+	// 不加锁就直接读 map/切片，撞上写就是 concurrent map read and map write，
+	// 整台面板当场 fatal 退出去——这种错不给第二次机会。
+	storeMu.RLock()
+	c := loadMailConf()
+	on := mailNotifyOn()
+	ready := mailNotifyReady(c)
+	nq := len(db.MailQueue)
+	logs := mailLogsNewestFirst()
+	storeMu.RUnlock()
+
 	okJSON(w, map[string]any{
-		"on":     mailNotifyOn(),
-		"ready":  mailNotifyReady(c),
+		"on":     on,
+		"ready":  ready,
 		"server": c.Server,
 		"from":   c.From,
 		"to":     c.To,
-		"queue":  len(db.MailQueue),
+		"queue":  nq,
 		"logs":   logs,
 	}, "ok")
 }
@@ -34,20 +52,25 @@ func apiMailNotifySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := boolFromAny(m["on"], false)
+
+	storeMu.Lock()
 	if on {
 		db.Settings["mail_notify_on"] = "1"
 	} else {
 		db.Settings["mail_notify_on"] = "0"
 	}
 	db.save()
+	c := loadMailConf()
+	ready := mailNotifyReady(c)
+	storeMu.Unlock()
+
 	act := "关掉客户邮件提醒"
 	if on {
 		act = "打开客户邮件提醒"
 	}
 	db.logOp(sessionOf(r).Username, "改客户邮件提醒", act)
 
-	c := loadMailConf()
-	if on && !mailNotifyReady(c) {
+	if on && !ready {
 		okJSON(w, nil, "打开了，但上面「发到邮箱」还没填全，填好之前一封信也发不出去")
 		return
 	}
@@ -60,9 +83,9 @@ func apiMailNotifySave(w http.ResponseWriter, r *http.Request) {
 
 // apiMailLogs 单独拉发信台账。
 func apiMailLogs(w http.ResponseWriter, r *http.Request) {
-	logs := make([]MailLog, 0, maxMailLogs)
-	for i := len(db.MailLogs) - 1; i >= 0; i-- {
-		logs = append(logs, db.MailLogs[i])
-	}
-	okJSON(w, map[string]any{"items": logs, "count": len(logs), "queue": len(db.MailQueue)}, "ok")
+	storeMu.RLock()
+	logs := mailLogsNewestFirst()
+	nq := len(db.MailQueue)
+	storeMu.RUnlock()
+	okJSON(w, map[string]any{"items": logs, "count": len(logs), "queue": nq}, "ok")
 }
