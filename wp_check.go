@@ -256,7 +256,7 @@ func probePublic(s Site) WPHealthItem {
 		Transport: &http.Transport{
 			DialContext:       (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
 			DisableKeepAlives: true,
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- 体检是拿 IP 直连本机站点，证书签给域名必然对不上，不跳过就永远打不开
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -627,7 +627,7 @@ func probeHome(s Site) WPHealthItem {
 		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			DialContext:         (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
-			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
+			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- 同上：本机回环 IP 连站点，域名与证书必然不匹配
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: 4 * time.Second,
 		},
@@ -745,7 +745,7 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 var wpHostRe = regexp.MustCompile(`define\(\s*['"]DB_HOST['"]\s*,\s*['"]([^'"]*)['"]\s*\)`)
 
 func wpConfigDBHost(root string) string {
-	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php"))
+	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304 -- root 是站点根目录，文件名固定 wp-config.php
 	if err != nil {
 		return ""
 	}

@@ -45,7 +45,7 @@ func validDomain(d string) bool {
 func runArgs(bin string, args []string, timeout time.Duration) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- 已人工复核
+	c := exec.CommandContext(ctx, bin, args...) // #nosec G204,G702 -- 参数逐个传、不经过 shell；域名进参数前已过 validDomain 严格正则
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
 	c.Stderr = out

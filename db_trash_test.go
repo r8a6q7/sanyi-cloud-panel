@@ -266,3 +266,24 @@ func TestDbTrashPurge(t *testing.T) {
 		t.Fatal("文件没删掉")
 	}
 }
+
+// 解压上限要真的算得出来：不能是 0（一字节都不让解），也不能放开了让盘被写满。
+func TestGunzipLimitTakesSmallest(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "x.sql.gz")
+	if err := os.WriteFile(src, make([]byte, 1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "out.sql")
+	want := int64(1024 * 2000)
+	if free := freeBytesAt(dir); free > 0 && free*9/10 < want {
+		want = free * 9 / 10
+	}
+	if got := gunzipLimit(src, dst); got != want {
+		t.Fatalf("上限算错了：期望 %d，实际 %d", want, got)
+	}
+	// 压缩包读不到时得给个能用的上限，不能返回 0 把正常还原也挡了
+	if v := gunzipLimit(filepath.Join(dir, "nope.gz"), dst); v < 1 {
+		t.Fatalf("读不到文件时上限不该是 %d", v)
+	}
+}

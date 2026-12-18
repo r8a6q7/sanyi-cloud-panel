@@ -304,10 +304,10 @@ func syncWordPressDBPassword(root, dbName, newPass string) ([]string, error) {
 			return sub[1] + "'" + esc + "'" + sub[4]
 		})
 		bak := p + ".sanyi-bak-" + time.Now().Format("20060102-150405")
-		if err := os.WriteFile(bak, raw, 0o600); err != nil { // #nosec G304 -- 同上
+		if err := os.WriteFile(bak, raw, 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
 			return done, fmt.Errorf("旧配置备份不出来，为防写坏，这次没动它")
 		}
-		if err := os.WriteFile(p, []byte(replaced), 0o600); err != nil { // #nosec G304 -- 同上
+		if err := os.WriteFile(p, []byte(replaced), 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
 			return done, fmt.Errorf("配置文件写不进去")
 		}
 		done = append(done, p)

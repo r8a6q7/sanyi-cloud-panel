@@ -1069,7 +1069,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				localConf := filepath.Join(nginxConfDir(), s.Name+".conf")
-				prevConf, prevErr := os.ReadFile(localConf)
+				prevConf, prevErr := os.ReadFile(localConf) // #nosec G304 -- localConf 由站点名拼出，站点名已过 safeToken
 				_ = os.WriteFile(localConf, []byte(conf), 0o644)
 				// 只有运行中的站点才同步到系统 nginx；停用的站点保持摘除状态。
 				if s.Status == 1 {
@@ -1560,7 +1560,7 @@ func siteOwnHomepage(root string) string {
 		}
 		// 只读开头几 KB 判断，别把几十兆的首页整个读进内存
 		head := ""
-		if f, e := os.Open(p); e == nil {
+		if f, e := os.Open(p); e == nil { // #nosec G304 -- 站点根目录下的固定文件名 index.html/htm/php
 			b := make([]byte, 4096)
 			k, _ := f.Read(b)
 			f.Close()

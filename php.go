@@ -273,7 +273,7 @@ func firstExisting(paths ...string) string {
 }
 
 func fileExists(p string) bool {
-	st, err := os.Stat(p)
+	st, err := os.Stat(p) // #nosec G703 -- p 只可能是 PHP 版本目录下的固定文件名或系统 PHP 路径
 	return err == nil && !st.IsDir()
 }
 

@@ -146,7 +146,7 @@ func apiWhiteLabelLogo(w http.ResponseWriter, r *http.Request) {
 	}
 	tmp := filepath.Join(wlBrandingPath(), "logo"+ext+".tmp")
 	dst := filepath.Join(wlBrandingPath(), "logo"+ext)
-	out, err := os.Create(tmp)
+	out, err := os.Create(tmp) // #nosec G304 -- tmp 在面板自己的品牌目录下，扩展名只可能是 .png/.jpg/.svg
 	if err != nil {
 		failJSON(w, "写不进文件："+err.Error(), 1)
 		return

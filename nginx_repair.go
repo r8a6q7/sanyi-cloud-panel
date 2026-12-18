@@ -135,7 +135,7 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 			continue
 		}
 		local := filepath.Join(nginxConfDir(), s.Name+".conf")
-		if raw, err := os.ReadFile(local); err == nil {
+		if raw, err := os.ReadFile(local); err == nil { // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
 			// 本地这份要是面板自己生成的，就先拿台账重写一遍再谈发布。
 			// 上一次发布失败会在本地留下一份"根本没生效"的配置（端口改了、系统里还是老样子），
 			// 照它补发等于把错的又搬上去一次——真出过这种事：配置占住了面板自己的端口，
@@ -238,7 +238,7 @@ func rescuePanelPort() {
 			continue
 		}
 		local := filepath.Join(nginxConfDir(), e.Name())
-		raw, rerr := os.ReadFile(local)
+		raw, rerr := os.ReadFile(local) // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
 		if rerr != nil || !strings.Contains(string(raw), "# 三亿控云生成") {
 			continue
 		}

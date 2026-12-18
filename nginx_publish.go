@@ -85,7 +85,7 @@ func publishNginx(name, localConf string) error {
 // 错配置就这样被搬回去，严重时（比如端口改成了面板自己的）会把面板锁死。
 func restoreConfFile(path string, prev []byte, prevErr error) {
 	if prevErr == nil {
-		_ = os.WriteFile(path, prev, 0o644)
+		_ = os.WriteFile(path, prev, 0o644) // #nosec G703 -- path 由站点名拼出，站点名进门前已过 safeToken，不含 / 和 ..
 		return
 	}
 	_ = os.Remove(path)

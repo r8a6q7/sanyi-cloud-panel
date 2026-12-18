@@ -64,6 +64,30 @@ func dbTrashExpireAt(t time.Time) string {
 	return t.Add(dbTrashKeepDays * 24 * time.Hour).Format("2006-01-02 15:04:05")
 }
 
+// gunzipLimit 算一个压缩包解开后最多认多大。三样取小：
+//
+//	压缩包大小的 2000 倍（正常 SQL 备份几十倍封顶；重复度极高的表能到两三百倍，这一档是给它留的余量）
+//	16 GiB（绝对天花板，防着超大文件把盘写满）
+//	所在地磁盘剩余空间的九成（盘本来就快满了，更不能让它解）
+//
+// 文件读不到就按天花板算，宁可放过也不误杀正常备份。
+func gunzipLimit(src, dst string) int64 {
+	const hardCap = int64(16) << 30
+	lim := hardCap
+	if st, err := os.Stat(src); err == nil && st.Size() > 0 {
+		if v := st.Size() * 2000; v > 0 && v < lim {
+			lim = v
+		}
+	}
+	if free := freeBytesAt(filepath.Dir(dst)); free > 0 && free*9/10 < lim {
+		lim = free * 9 / 10
+	}
+	if lim < 1 {
+		lim = 1
+	}
+	return lim
+}
+
 // gunzipTo 把 .gz 解开写成普通文件。用标准库而不是调 gzip 命令，
 // 少一个外部依赖，测试里也好造数据。
 func gunzipTo(src, dst string) error {
@@ -81,10 +105,19 @@ func gunzipTo(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, zr); err != nil {
+	// 解压要设上限，不然一个几十 KB 的备份能把盘写满：gzip 的膨胀倍数没有上限，
+	// 有人故意做个"解压炸弹"放进来，看起来人畜无害，一还原就把整台机器拖死。
+	// 正常数据库备份（SQL 文本）压缩比 5~15 倍，给 200 倍余量已经很宽了。
+	limit := gunzipLimit(src, dst)
+	if _, err := io.Copy(out, io.LimitReader(zr, limit+1)); err != nil {
 		out.Close()
 		_ = os.Remove(dst)
 		return fmt.Errorf("解压到一半失败：%v", err)
+	}
+	if st, serr := os.Stat(dst); serr == nil && st.Size() > limit {
+		out.Close()
+		_ = os.Remove(dst)
+		return fmt.Errorf("这个备份解开后大得离谱（超过上限），不像正常备份，先不还原")
 	}
 	if err := out.Close(); err != nil {
 		_ = os.Remove(dst)
