@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest"><img src="https://img.shields.io/badge/version-1.10.4-2dd4bf.svg" alt="version"></a>
+  <a href="https://github.com/r8a6q7/sanyi-cloud-panel/releases/latest"><img src="https://img.shields.io/github/v/tag/r8a6q7/sanyi-cloud-panel?label=version&color=2dd4bf" alt="version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPLv3-3b82f6.svg" alt="license"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27-00ADD8.svg" alt="go"></a>
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64-444.svg" alt="platform">
