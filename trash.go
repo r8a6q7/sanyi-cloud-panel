@@ -442,7 +442,7 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 		}
 	}
 	s.Status = 1
-	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 	if cerr != nil {
 		return "", cerr
 	}

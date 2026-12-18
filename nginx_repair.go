@@ -69,7 +69,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 		if err != nil {
 			failed++
 			continue
@@ -145,7 +145,7 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 				if domain == "" {
 					domain = s.Name
 				}
-				conf, rerr := renderNginxConf(s.Name, domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+				conf, rerr := renderNginxConf(s.Name, domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 				if rerr == nil && string(raw) != conf {
 					if werr := os.WriteFile(local, []byte(conf), 0o644); werr == nil {
 						raw = []byte(conf)
@@ -179,7 +179,7 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+		conf, err := renderNginxConf(s.Name, domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 		if err != nil {
 			failed++
 			continue
@@ -275,7 +275,7 @@ func rescuePanelPort() {
 		if domain == "" {
 			domain = name
 		}
-		conf, cerr := renderNginxConf(name, domain, siteDocRoot(*s), want, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+		conf, cerr := renderNginxConf(name, domain, siteDocRoot(*s), want, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 		if cerr != nil {
 			log.Printf("启动自救：站点 %s 的配置没能重新生成：%v", name, cerr)
 			continue

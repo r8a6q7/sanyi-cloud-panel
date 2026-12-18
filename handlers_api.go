@@ -997,16 +997,17 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				s.ForceHTTPS = want
 			}
-			// 「让 www 当主地址」：开之前先看有没有能覆盖两个名字的证书。
-			// 只覆盖一个名字就开，跳到 www 那边浏览器报不安全，比不开还糟。
+			// 地址归一：0 不归一 / 1 www 当主 / 2 裸域当主。
+			// 开之前先看有没有能覆盖两个名字的证书——只覆盖一个名字就开，
+			// 跳过去浏览器报不安全，比不开还糟。
 			if v, ok := m["prefer_www"]; ok {
 				want := intFromAny(v, s.PreferWWW)
-				if want > 1 {
-					want = 1
+				if want < 0 || want > 2 {
+					want = 0
 				}
-				// 只在「从关到开」时拦。已经开着、这次没动这个开关的
+				// 只在「方向变了」时拦。已经开着、这次没动这个开关的
 				// （比如只改备注），别拿证书的事把整张表单挡回来。
-				if want == 1 && s.PreferWWW != 1 {
+				if want != 0 && want != s.PreferWWW {
 					if why := checkPreferWWW(*s, want); why != "" {
 						failJSON(w, why, 1)
 						return
@@ -1063,7 +1064,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				s.PreferWWW != origSite.PreferWWW ||
 				s.Status != origSite.Status
 			if needPublish {
-				conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), sitePortOf(*s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+				conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(*s), sitePortOf(*s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 				if cerr != nil {
 					failJSON(w, cerr.Error(), 1)
 					return
@@ -1175,10 +1176,10 @@ func forceHTTPSForSite(name string) bool {
 	return false
 }
 
-// checkPreferWWW 能不能开「让 www 当主地址」。空串表示能开，
-// 否则是一句人话的拦人理由。
+// checkPreferWWW 能不能做地址归一。want：0 不归一 / 1 www 当主 / 2 裸域当主。
+// 空串表示能开，否则是一句人话的拦人理由。
 func checkPreferWWW(s Site, want int) string {
-	if want != 1 {
+	if want != 1 && want != 2 {
 		return ""
 	}
 	d := strings.ToLower(strings.TrimSpace(s.Domain))
@@ -1188,14 +1189,22 @@ func checkPreferWWW(s Site, want int) string {
 	if sitePortOf(s) != 80 {
 		return "这个站走的是 " + itoa(sitePortOf(s)) + " 端口，别人是带端口号访问它的，自动跳转用不上"
 	}
-	apex := strings.TrimPrefix(d, "www.")
+	hasWWW := strings.HasPrefix(d, "www.") && len(d) > 4
+	apex := d
+	if hasWWW {
+		apex = strings.TrimPrefix(d, "www.")
+	}
 	canon := "www." + apex
+	mainName := "www"
+	if want == 2 {
+		mainName = "不带 www 的那个"
+	}
 	if !certCoversHost(apex) && !certCoversHost(canon) {
 		return "这个站还没有 https 证书。先去「网站加密锁」申请一张，申请时选「要：一张证书管两个名字」，再回来开这个开关"
 	}
 	if !certCoversHost(apex) || !certCoversHost(canon) {
-		return "现在这张证书只管一个名字。要让 www 当主地址，得有一张同时管 " + apex + " 和 " + canon +
-			" 的证书，不然跳到 www 会提示不安全。去「网站加密锁」再申请一次，选「要：一张证书管两个名字」"
+		return "现在这张证书只管一个名字。要让" + mainName + "当主地址，得有一张同时管 " + apex + " 和 " + canon +
+			" 的证书，不然跳过去会提示不安全。去「网站加密锁」再申请一次，选「要：一张证书管两个名字」"
 	}
 	return ""
 }
@@ -1225,17 +1234,18 @@ func certCoversHost(host string) bool {
 	return false
 }
 
-// preferWWWForSite 同上，查"是不是让 www 当主地址"。拿不到就当没开。
-func preferWWWForSite(name string) bool {
+// preferWWWForSite 查这个站现在要哪种归一：0 不归一 / 1 www 为主 / 2 裸域为主。
+// 拿不到就当没开。
+func preferWWWForSite(name string) int {
 	if db == nil {
-		return false
+		return 0
 	}
 	for _, s := range db.Sites {
 		if s.Name == name {
-			return s.PreferWWW == 1
+			return s.PreferWWW
 		}
 	}
-	return false
+	return 0
 }
 
 // renderNginxConf 生成一个站点的 nginx 配置。
@@ -1244,12 +1254,18 @@ func preferWWWForSite(name string) bool {
 // nginxOpts 是配置生成的额外选项。用可变参数是为了不惊动一大票老调用点：
 // 不传就是以前的行为，传了才多出对应能力。
 type nginxOpts struct {
-	// PreferWWW 让 www 当唯一主地址，裸域 301 过去。
-	PreferWWW bool
+	// PreferWWW 地址归一方向：0 不归一（两个地址各开各的），
+	// 1 让 www 当唯一主地址、裸域 301 过去，2 反过来让裸域当唯一主地址、www 301 过来。
+	// 以前只有 0/1 两种，用户填的是裸域名时没法"裸域为主"——一条龙要做到
+	// 填哪个就以哪个为准，所以这里扩成三态。
+	PreferWWW int
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
-	preferWWW := len(opts) > 0 && opts[0].PreferWWW
+	preferWWW := 0
+	if len(opts) > 0 {
+		preferWWW = opts[0].PreferWWW
+	}
 	// 域名写成中文 nginx 认不出来（server_name 里放中文，等于谁都不匹配）。
 	// 台账里存的本来就是 ASCII，这里再兜一次：从备份导入的旧数据可能带中文。
 	domain = strings.TrimSpace(domain)
@@ -1289,17 +1305,28 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	}
 	plainServerName := serverName
 
-	// 「让 www 当主地址」：主 server 只认 www，裸域另开一个 server 专门挪过去。
+	// 「只留一个地址」：主 server 只认主地址，另一个另开一个 server 专门挪过去。
+	// 方向跟着 preferWWW 走：1 = www 当主（裸域跳过去），2 = 裸域当主（www 跳过来）。
 	// 只对绑了域名、走 80 的站有意义——靠端口访问的站没人用域名找它。
-	canonHost, apexHost := "", ""
-	if preferWWW && domain != "" && port == 80 {
-		if strings.HasPrefix(domain, "www.") && len(domain) > 4 {
-			canonHost, apexHost = domain, strings.TrimPrefix(domain, "www.")
-		} else {
-			canonHost, apexHost = "www."+domain, domain
+	canonHost, otherHost := "", ""
+	if preferWWW != 0 && domain != "" && port == 80 {
+		hasWWW := strings.HasPrefix(domain, "www.") && len(domain) > 4
+		apex := domain
+		if hasWWW {
+			apex = strings.TrimPrefix(domain, "www.")
 		}
-		if apexHost == "" || canonHost == apexHost {
-			canonHost, apexHost = "", ""
+		if preferWWW == 1 {
+			canonHost = "www." + apex
+			if hasWWW {
+				canonHost = domain
+			}
+			otherHost = apex
+		} else {
+			canonHost = apex
+			otherHost = "www." + apex
+		}
+		if otherHost == "" || canonHost == otherHost {
+			canonHost, otherHost = "", ""
 		}
 	}
 	if canonHost != "" {
@@ -1323,11 +1350,11 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	cp, kp := siteCertFor(domain)
 	useHTTPS := cp != "" && kp != ""
 
-	// 兜底：要跳 www，但手上这张证书并不覆盖 www（改了域名、证书被换掉、
+	// 兜底：要做地址归一，但手上这张证书并不覆盖主地址（改了域名、证书被换掉、
 	// 台账被外部改过都可能这样）。这时候还跳过去，浏览器只会甩一串证书警告，
 	// 比不跳更糟。宁可按老样子两个名字都认，等证书补上来自动恢复。
 	if canonHost != "" && useHTTPS && !certCoversHost(canonHost) {
-		canonHost, apexHost = "", ""
+		canonHost, otherHost = "", ""
 		serverName = plainServerName
 	}
 
@@ -1341,8 +1368,9 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		}
 	}
 
-	// 裸域那一个 server：只干两件事——放行证书续期验证、把访问挪到 www。
-	// 验证路径一定要留：acme 是往站点根写文件再从 80 取回来，裸域这边
+	// 另一个地址那一个 server（归一到 www 时是裸域，归一到裸域时是 www）：
+	// 只干两件事——放行证书续期验证、把访问挪到主地址。
+	// 验证路径一定要留：acme 是往站点根写文件再从 80 取回来，这边
 	// 全跳走，续期就抓不到文件，三个月后证书到期全站打不开。
 	jump80, jump443 := "", ""
 	if canonHost != "" {
@@ -1350,10 +1378,10 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		if forceHTTPS && useHTTPS {
 			scheme = "https"
 		}
-		jump80 = "# 三亿控云生成 - 站点 " + name + "（裸域挪到 www）\n" +
+		jump80 = "# 三亿控云生成 - 站点 " + name + "（" + otherHost + " 挪到 " + canonHost + "）\n" +
 			"server {\n" +
 			"    listen 80;\n" +
-			"    server_name " + apexHost + ";\n" +
+			"    server_name " + otherHost + ";\n" +
 			"    location ^~ /.well-known/acme-challenge/ {\n" +
 			"        root " + root + ";\n" +
 			"        default_type text/plain;\n" +
@@ -1364,10 +1392,10 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			"    }\n" +
 			"}\n"
 		if useHTTPS {
-			jump443 = "# 三亿控云生成 - 站点 " + name + "（裸域 https 也挪到 www）\n" +
+			jump443 = "# 三亿控云生成 - 站点 " + name + "（" + otherHost + " 的 https 也挪到 " + canonHost + "）\n" +
 				"server {\n" +
 				"    listen 443 ssl;\n" +
-				"    server_name " + apexHost + ";\n" +
+				"    server_name " + otherHost + ";\n" +
 				"    ssl_certificate     " + cp + ";\n" +
 				"    ssl_certificate_key " + kp + ";\n" +
 				"    ssl_protocols TLSv1.2 TLSv1.3;\n" +

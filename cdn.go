@@ -69,7 +69,7 @@ func detectUpstream(s Site) UpstreamState {
 	st.Hops = len(hops)
 	st.CdnName = cdnName
 
-	busy := s.ForceHTTPS == 1 || s.PreferWWW == 1
+	busy := s.ForceHTTPS == 1 || s.PreferWWW != 0
 	res := judgeUpstream(pointsLocal, pointsTo, looped, len(hops), cdnName, busy)
 	res.Domain = domain
 	return res
@@ -274,7 +274,7 @@ func republishSiteConf(s Site) error {
 	}
 	port := sitePortOf(s)
 	conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion,
-		s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW == 1})
+		s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 	if err != nil {
 		return err
 	}

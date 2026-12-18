@@ -21,17 +21,23 @@
     <div>证书到期前会自动续期；万一没续上，点那一行的「续期」就行。</div>
   </div>
 </details>
-<!-- 点了「开始申请」弹窗一关就什么都没了，得干等十几秒到一分钟，不知道跑没跑。
-     这块进度条常驻在页面顶部：点完就出现，几步跑到头再自动刷新。 -->
+<!-- 以前点完「申请」就只剩一句"稍等"，关掉页面再回来什么也看不到，面板一升级
+     连上次成没成都查不到。现在这块是常驻的：正在跑就显示进度，跑完了显示结果
+     （成功给地址和到期日，失败给原因和下一步），结果存在服务器上，重启也还在。 -->
 <div id="ssl-progress" class="card" style="display:none;margin-bottom:16px;border-color:var(--accent);padding:16px 18px">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
     <b id="ssl-pg-title" style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在申请证书</b>
-    <span id="ssl-pg-pct" class="mono" style="font-size:13px;color:var(--text-2);flex:none">0%</span>
+    <div style="display:flex;align-items:center;gap:10px;flex:none">
+      <span id="ssl-pg-pct" class="mono" style="font-size:13px;color:var(--text-2)">0%</span>
+      <button id="ssl-pg-fold" class="btn" style="padding:2px 8px;font-size:12px" onclick="sslFoldToggle()">收起</button>
+    </div>
   </div>
-  <div style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden">
+  <div id="ssl-pg-barwrap" style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden">
     <div id="ssl-pg-bar" style="height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
   </div>
   <div id="ssl-pg-stage" style="margin-top:10px;font-size:13px;color:var(--text-2);line-height:1.6">正在准备……</div>
+  <ol id="ssl-pg-steps" style="list-style:none;margin:10px 0 0;padding:0;font-size:13px;line-height:1.9"></ol>
+  <div id="ssl-pg-result" style="margin-top:10px;font-size:13px;line-height:1.7"></div>
 </div>
 
 {{if .Certs}}
@@ -133,17 +139,28 @@ function openAddCert() {
 
 // 申请/续期现在都在后台跑：这里轮询进度，跑完自动刷新页面。
 //
-// 以前只弹一个 toast 就没了，接下来一分钟页面一点动静都没有——
-// 用户不知道是还在跑、还是已经失败了。现在顶部有个进度条，
-// 跟着后端的 step（1 准备 / 2 申请 / 3 装配置 / 4 完成）走。
+// 用户要的不只是"有进度条"，而是"关掉页面回来也知道成没成、卡在哪"。
+// 所以三件事一起做：五步逐一打勾、失败给原因和下一步、结果由后端落盘，
+// 页面一进来先问后端"上次什么情况"，不是只认内存里的 running。
 let sslTimer = null;
+let sslFolded = false;
 
-// 阶段文字折成百分比。宁可画得保守一点，也别一下跳到 90% 然后卡住。
-function sslPct(step, running) {
-  if (!running) return 100;
-  if (step >= 3) return 82;
-  if (step === 2) return 45;
-  return 12;
+function sslSteps(s) {
+  return (s && s.steps) || [];
+}
+
+// 百分比按"完成了几步"算。正在做的那步只算半格，宁可画保守也别冲到 90% 卡住。
+function sslPct(s) {
+  const steps = sslSteps(s);
+  if (!steps.length) return s.running ? 12 : 100;
+  let done = 0, running = 0;
+  steps.forEach((t) => {
+    if (t.state === "ok") done++;
+    else if (t.state === "run") running = 1;
+  });
+  if (s.fail) return Math.round((done / steps.length) * 100);
+  if (!s.running) return 100;
+  return Math.min(96, Math.round(((done + running * 0.5) / steps.length) * 100));
 }
 
 function sslProgressShow(on) {
@@ -152,35 +169,114 @@ function sslProgressShow(on) {
   box.style.display = on ? "" : "none";
 }
 
-function sslProgressPaint(s) {
+// 收起 / 展开。收起只藏细节，标题和结论一直留着——
+// 用户下次进页面第一眼就知道"上次成没成"。
+function sslFoldToggle() {
+  sslFolded = !sslFolded;
+  ["ssl-pg-barwrap", "ssl-pg-stage", "ssl-pg-steps", "ssl-pg-result"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = sslFolded ? "none" : "";
+  });
+  const btn = document.getElementById("ssl-pg-fold");
+  if (btn) btn.textContent = sslFolded ? "展开" : "收起";
+}
+
+function sslStepsPaint(s) {
+  const box = document.getElementById("ssl-pg-steps");
+  if (!box) return;
+  const steps = sslSteps(s);
+  if (!steps.length) { box.innerHTML = ""; return; }
+  box.innerHTML = steps.map((t) => {
+    let icon = "○", color = "var(--text-3)";
+    if (t.state === "ok") { icon = "✓"; color = "#22c55e"; }
+    else if (t.state === "run") { icon = "●"; color = "var(--accent)"; }
+    else if (t.state === "fail") { icon = "✕"; color = "#e05b4a"; }
+    const note = t.note ? ' <span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(t.note) + "</span>" : "";
+    const dim = t.state === "wait" ? "var(--text-3)" : "var(--text)";
+    return '<li style="color:' + dim + '">' +
+      '<span style="display:inline-block;width:18px;color:' + color + '">' + icon + "</span>" +
+      Sanyi.esc(t.title) + note + "</li>";
+  }).join("");
+}
+
+function sslResultPaint(s) {
+  const box = document.getElementById("ssl-pg-result");
+  if (!box) return;
+  box.innerHTML = "";
+  if (s.running) return;
+  if (s.ok === 1) {
+    const host = s.last_domain || s.domain;
+    const hostShow = s.last_domain_cn || s.domain_cn || host;
+    let h = '<div style="color:#22c55e"><b>签好了</b></div>';
+    if (s.last_msg) h += "<div>" + Sanyi.esc(s.last_msg) + "</div>";
+    h += "<div>";
+    if (host) {
+      h += '<a href="https://' + Sanyi.esc(host) + '" target="_blank" rel="noopener">https://' +
+        Sanyi.esc(hostShow) + '</a>　';
+    }
+    if (s.expires_at) h += "有效期到 <b>" + Sanyi.esc(s.expires_at) + "</b>　";
+    if (s.finished_at) h += '<span style="color:var(--text-3)">' + Sanyi.esc(s.finished_at) + " 完成</span>";
+    h += "</div>";
+    box.innerHTML = h;
+    return;
+  }
+  if (s.fail) {
+    let h = '<div style="color:#e05b4a"><b>没签成</b>';
+    if (s.finished_at) h += '　<span style="color:var(--text-3);font-weight:400">' + Sanyi.esc(s.finished_at) + "</span>";
+    h += "</div>";
+    // 前半句是"怎么办"，冒号后面是发证机构原话（英文），小字放下面
+    const cut = String(s.fail).indexOf("：");
+    const head = cut > 0 ? s.fail.slice(0, cut) : s.fail;
+    const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
+    h += "<div>" + Sanyi.esc(head) + "</div>";
+    if (rest) h += '<div style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</div>";
+    if (s.next_hint) h += '<div style="margin-top:6px"><b>接下来：</b>' + Sanyi.esc(s.next_hint) + "</div>";
+    h += '<div style="margin-top:6px;color:var(--text-3)">改好之后再点一次「申请免费证书」就行。</div>';
+    box.innerHTML = h;
+    return;
+  }
+  if (s.finished_at) {
+    box.innerHTML = '<span style="color:var(--text-3)">上次任务没留下明确结果（' +
+      Sanyi.esc(s.finished_at) + "）</span>";
+  }
+}
+
+function sslPanelPaint(s) {
   const bar = document.getElementById("ssl-pg-bar");
   const pct = document.getElementById("ssl-pg-pct");
   const stage = document.getElementById("ssl-pg-stage");
   const title = document.getElementById("ssl-pg-title");
   const box = document.getElementById("ssl-progress");
   if (!bar || !pct || !stage || !title || !box) return;
-  if (s.fail) {
-    title.textContent = "没签成";
+  sslProgressShow(true);
+  const host = s.domain_cn || s.domain || s.last_domain_cn || s.last_domain || "";
+  if (s.running) {
+    title.textContent = host ? "正在给 " + host + " 申请证书" : "正在申请证书";
+    box.style.borderColor = "var(--accent)";
+    bar.style.background = "var(--accent)";
+  } else if (s.fail) {
+    const failed = s.last_domain_cn || s.last_domain;
+    title.textContent = "上次没签成" + (failed ? "：" + failed : "");
     box.style.borderColor = "#e05b4a";
     bar.style.background = "#e05b4a";
-    pct.textContent = "";
-    bar.style.width = "100%";
-    // 前半句是"怎么办"，冒号后面是发证机构原话（英文），小字放下面，别喧宾夺主
-    const cut = String(s.fail).indexOf("：");
-    const head = cut > 0 ? s.fail.slice(0, cut) : s.fail;
-    const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
-    stage.innerHTML = "<b>" + Sanyi.esc(head) + "</b>" +
-      (rest ? '<br><span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</span>" : "") +
-      '<br><span style="color:var(--text-3)">按上面说的改好，再点一次"申请免费证书"就行。</span>';
-    return;
+  } else if (s.ok === 1) {
+    title.textContent = "上次签好了" + (host ? "：" + host : "");
+    box.style.borderColor = "#22c55e";
+    bar.style.background = "#22c55e";
+  } else {
+    title.textContent = host ? "上次申请：" + host : "证书申请";
+    box.style.borderColor = "var(--border)";
+    bar.style.background = "var(--accent)";
   }
-  title.textContent = s.domain ? ("正在给 " + Sanyi.esc(s.domain) + " 申请证书") : "正在申请证书";
-  box.style.borderColor = "var(--accent)";
-  bar.style.background = "var(--accent)";
-  const p = sslPct(s.step || 1, !!s.running);
+  const p = sslPct(s);
   bar.style.width = p + "%";
-  pct.textContent = p + "%";
-  stage.textContent = s.stage || "正在准备……";
+  pct.textContent = s.running ? p + "%" : "";
+  pct.style.display = s.running ? "" : "none";
+  stage.textContent = s.running ? (s.stage || "正在准备……") : "";
+  stage.style.display = s.running ? "" : "none";
+  sslStepsPaint(s);
+  sslResultPaint(s);
+  if (sslFolded) sslFoldToggle();
 }
 
 function pollSSL() {
@@ -189,21 +285,18 @@ function pollSSL() {
     let s;
     try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
     if (s.running) {
-      sslProgressShow(true);
-      sslProgressPaint(s);
+      sslPanelPaint(s);
       return;
     }
     clearInterval(sslTimer); sslTimer = null;
+    sslPanelPaint(s);
     if (s.fail) {
-      sslProgressShow(true);
-      sslProgressPaint(s);
       Sanyi.toast("没成：" + s.fail, "error");
       return;
     }
-    if (s.last_domain) {
-      sslProgressPaint({ step: 4, running: false, stage: "签好了，正在刷新页面", domain: s.last_domain });
+    if (s.ok === 1) {
       Sanyi.toast(s.last_msg || "证书任务完成", "success");
-      setTimeout(() => location.reload(), 1200);
+      setTimeout(() => location.reload(), 1500);
       return;
     }
     sslProgressShow(false);
@@ -212,18 +305,21 @@ function pollSSL() {
   sslTimer = setInterval(tick, 1500);
 }
 
-// 打开页面先看一眼：万一任务还在跑（比如刷新过、换了台设备），
-// 进度条要接着显示，不能当成没事一样。
+// 打开页面先看一眼后端：正在跑就接着画进度；跑完了（成功或失败）也要把
+// 上次结果摆出来。以前这里只在 running 时才有反应，用户关掉页面回来一片空白，
+// 根本不知道上次签没签成——这就是"点完就没反馈"的根子。
 (function () {
   if (!document.getElementById("ssl-progress")) return;
   (async () => {
     let s;
     try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
+    if (!s) return;
     if (s.running) {
-      sslProgressShow(true);
-      sslProgressPaint(s);
+      sslPanelPaint(s);
       pollSSL();
+      return;
     }
+    if (s.finished_at) sslPanelPaint(s);
   })();
 })();
 
@@ -359,8 +455,7 @@ async function openApply(preferID) {
         if ((data.email || "").trim()) localStorage.setItem("sanyi.ssl.email", data.email.trim());
         Sanyi.toast("已经开始了，上面有进度条");
         // 立刻把进度条亮出来，别等下一次轮询
-        sslProgressShow(true);
-        sslProgressPaint({ step: 1, running: true, domain: domain || "", stage: "准备中" });
+        sslPanelPaint({ running: true, domain: domain || "", stage: "准备中", steps: [] });
         pollSSL();
       } catch (e) { Sanyi.toast(e.message, "error"); return false; }
     },
@@ -439,12 +534,7 @@ async function delCert(id, domain) {
   try { await Sanyi.api(`/api/ssl/${id}`, "DELETE"); Sanyi.toast("证书已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 
-// 页面打开时如果后台还有证书任务在跑，接着轮询
-(async () => {
-  try {
-    const s = await Sanyi.api("/api/ssl/status");
-    if (s.running) { Sanyi.toast(s.stage || "证书任务在跑，页面会自己刷新"); pollSSL(); }
-  } catch (e) {}
-})();
+// 页面打开时的那次轮询已经在上面统一做了（在跑的接着画、跑完的显示结果），
+// 这里不再重复查。
 </script>
 {{end}}

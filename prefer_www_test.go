@@ -21,7 +21,7 @@ func TestPreferWWWBlocks(t *testing.T) {
 			putMultiCert(t, "example.com", []string{"example.com", "www.example.com"})
 			root := t.TempDir()
 			conf, err := renderNginxConf("demo", "example.com", root, 80, 0, "", true,
-				nginxOpts{PreferWWW: true})
+				nginxOpts{PreferWWW: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +75,7 @@ func TestPreferWWWWithoutCertStaysHTTP(t *testing.T) {
 		withTestDB(t, func() {
 			db.Certs = nil
 			conf, err := renderNginxConf("demo", "example.com", t.TempDir(), 80, 0, "", true,
-				nginxOpts{PreferWWW: true})
+				nginxOpts{PreferWWW: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +95,7 @@ func TestPreferWWWIgnoredOnOtherPort(t *testing.T) {
 			db.Certs = nil
 			putMultiCert(t, "example.com", []string{"example.com", "www.example.com"})
 			conf, err := renderNginxConf("demo", "example.com", t.TempDir(), 8081, 0, "", false,
-				nginxOpts{PreferWWW: true})
+				nginxOpts{PreferWWW: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestPreferWWWDomainAlreadyWWW(t *testing.T) {
 			db.Certs = nil
 			putMultiCert(t, "www.example.com", []string{"www.example.com", "example.com"})
 			conf, err := renderNginxConf("demo", "www.example.com", t.TempDir(), 80, 0, "", false,
-				nginxOpts{PreferWWW: true})
+				nginxOpts{PreferWWW: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,6 +178,64 @@ func TestCheckPreferWWW(t *testing.T) {
 				if !strings.Contains(got, c.hit) {
 					t.Errorf("%s：拦人理由里应该有「%s」，实际 %q", c.name, c.hit, got)
 				}
+			}
+		})
+	})
+}
+
+// TestPreferApex 反方向：裸域当唯一地址，www 301 跳过来。
+// 用户填的是裸域名时（一条龙里最常见），就得按这个方向归一，
+// 不能一律把人推到 www 去。
+func TestPreferApex(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			db.Certs = nil
+			putMultiCert(t, "example.com", []string{"example.com", "www.example.com"})
+			root := t.TempDir()
+			conf, err := renderNginxConf("demo", "example.com", root, 80, 0, "", true,
+				nginxOpts{PreferWWW: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(conf, "server_name example.com www.example.com;") {
+				t.Fatal("归一开着，主块不该同时认两个名字")
+			}
+			if !strings.Contains(conf, "server_name example.com;") {
+				t.Fatal("主块应该只认裸域")
+			}
+			if !strings.Contains(conf, "return 301 https://example.com$request_uri;") {
+				t.Fatal("www 没跳回裸域，或者把路径丢了")
+			}
+			if n := strings.Count(conf, "server_name www.example.com;"); n != 2 {
+				t.Fatalf("www 应该有一个 80 和一个 443 的跳转块，实际 %d 个", n)
+			}
+			if n := strings.Count(conf, "return 301 https://example.com$request_uri;"); n != 2 {
+				t.Fatalf("80 和 443 都该跳回裸域，实际 %d 处", n)
+			}
+			if n := strings.Count(conf, "/.well-known/acme-challenge/"); n != 2 {
+				t.Fatalf("续期验证路径应该放行两次，实际 %d 处", n)
+			}
+		})
+	})
+}
+
+// 站点台账里本来就是 www.example.com 的，归一方向也要能反过来算。
+func TestPreferApexFromWWWDomain(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			db.Certs = nil
+			putMultiCert(t, "www.example.com", []string{"example.com", "www.example.com"})
+			root := t.TempDir()
+			conf, err := renderNginxConf("demo", "www.example.com", root, 80, 0, "", true,
+				nginxOpts{PreferWWW: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(conf, "server_name example.com;") {
+				t.Fatal("主块应该只认裸域")
+			}
+			if !strings.Contains(conf, "return 301 https://example.com$request_uri;") {
+				t.Fatal("www 没跳回裸域")
 			}
 		})
 	})

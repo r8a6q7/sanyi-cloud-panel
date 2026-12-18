@@ -11,6 +11,10 @@
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
     粘贴网页建站
   </button>
+  <button class="btn" onclick="openOnboard()" title="域名已经解析到这台服务器了？从这里一次做完：建站、签证书、把 www 和不带 www 合成一个地址。每一步都能先不做">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+    域名已经解析过来了
+  </button>
   <button class="btn" onclick="openDiagnose()" title="网站打不开、白屏、报 502 的时候，点这儿让面板把该看的都看一遍，用人话告诉你哪儿不对">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     打不开了？查一下
@@ -19,6 +23,18 @@
 {{end}}
 
 {{define "content"}}
+{{if .IsAdmin}}
+<!-- 上一条龙：跑着的时候一直挂着，跑完也留个回看入口。
+     用户最怕的是"关掉页面就不知道成没成"，所以做完的也得能点回结果。 -->
+<div id="ob-running-tip" class="hint-box" style="display:none;border-color:#9ec5fe;background:#eef5ff">
+  <b id="ob-running-title">一条龙建站还在跑</b>
+  <div id="ob-running-body" style="margin-top:6px;color:#0b3d91;font-size:13px;line-height:1.7"></div>
+  <div style="margin-top:10px;display:flex;gap:8px">
+    <button class="btn btn-sm" onclick="openOnboardRunning()" id="ob-running-btn">看进度</button>
+    <button class="btn btn-sm" onclick="obHideTip()" id="ob-running-hide" style="display:none">不用看了</button>
+  </div>
+</div>
+{{end}}
 {{if .IsAdmin}}
 <!-- 重装面板之后最容易撞的坑：系统里还躺着上一版的站点配置，
      它会让 nginx 校验失败、新站一个都建不起来。这里主动挑出来给个一键清理。 -->
@@ -1029,5 +1045,339 @@ async function renewSite(id) {
     },
   });
 }
+// ===== 一条龙建站向导 =====
+//
+// 用户的原话："域名解析过来后一条龙"。但一条龙不能是"一个大按钮闷头干"：
+// 证书可能签不下来，跳转可能还没准备好。所以做成四步：认域名 → 勾清单 →
+// 逐项打勾 → 结果页。每一项都能"先不做"，失败的只那一项标红，已建好的站不拆。
+//
+// 进度和结果都在后端落盘，关掉页面再回来、面板重启过，都还看得见。
+let obMask = null, obTimer = null, obCheckData = null, obWant = { cert: true, redirect: true };
+
+function openOnboard() {
+  if (obMask) { obMask.remove(); }
+  obWant = { cert: true, redirect: true };
+  obCheckData = null;
+  obMask = Sanyi._createModal(`<div class="modal modal-lg">
+    <div class="modal-head"><h3>一条龙建站</h3><button class="close" data-ob-close>×</button></div>
+    <div class="modal-body" id="ob-body"></div>
+    <div class="modal-foot" id="ob-foot"></div>
+  </div>`);
+  obMask.querySelectorAll("[data-ob-close]").forEach(function (b) {
+    b.onclick = function () { closeOnboard(); };
+  });
+  obMask.onclick = function (e) { if (e.target === obMask) closeOnboard(); };
+  obRenderStep1();
+}
+
+function closeOnboard() {
+  if (obTimer) { clearInterval(obTimer); obTimer = null; }
+  if (obMask) { obMask.remove(); obMask = null; }
+  // 关掉弹窗顺手刷一下顶部那条提示：刚做完的能立刻看到"办好了/哪项没成"
+  if (document.getElementById("ob-running-tip")) obProbeRunning();
+}
+
+function obBody() { return document.getElementById("ob-body"); }
+function obFoot() { return document.getElementById("ob-foot"); }
+
+// ---- 第 1 步：说域名 ----
+function obRenderStep1() {
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:12px">
+      把已经解析到这台服务器的域名填进来。带 http:// 也行，我会自己收拾。<br>
+      查完会分开告诉你两条记录的情况：<b>不带 www 的</b>和<b>带 www 的</b>，各自指没指过来。
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:200px;margin:0">
+        <input id="ob-domain" placeholder="比如 example.com 或 www.example.com" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn" onclick="obCheck()">查一下</button>
+    </div>
+    <div id="ob-out" style="margin-top:14px"></div>`;
+  obFoot().innerHTML = `
+    <button class="btn" data-ob-close>先不弄了</button>
+    <button class="btn btn-primary" id="ob-next" disabled onclick="obRenderStep2()">下一步</button>`;
+  const inp = document.getElementById("ob-domain");
+  inp.focus();
+  inp.addEventListener("keydown", function (e) { if (e.key === "Enter") obCheck(); });
+}
+
+function obRow(t) {
+  let color = "#8a8f98", icon = "?";
+  if (t.state === "point") { color = "#22c55e"; icon = "✓"; }
+  else if (t.state === "none") { color = "#e8a33d"; icon = "!"; }
+  else if (t.state === "other") { color = "#e8a33d"; icon = "!"; }
+  return `<div style="display:flex;gap:8px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border-soft)">
+    <span style="color:${color};flex:none;width:14px;font-weight:700">${icon}</span>
+    <div style="min-width:0">
+      <div class="mono" style="font-size:13px;word-break:break-all">${Sanyi.esc(t.host_cn || t.host)}</div>
+      <div style="font-size:12px;color:var(--text-2);line-height:1.6">${Sanyi.esc(t.line)}</div>
+    </div></div>`;
+}
+
+async function obCheck() {
+  const v = (document.getElementById("ob-domain").value || "").trim();
+  if (!v) { Sanyi.toast("先填个域名", "error"); return; }
+  const out = document.getElementById("ob-out");
+  out.innerHTML = '<span style="color:var(--text-3);font-size:13px">正在查解析，几秒钟……</span>';
+  let d;
+  try {
+    d = await Sanyi.api("/api/onboard/check?domain=" + encodeURIComponent(v));
+  } catch (e) {
+    out.innerHTML = '<div style="color:#e05b4a;font-size:13px">' + Sanyi.esc(e.message) + "</div>";
+    return;
+  }
+  obCheckData = d;
+  const tone = (d.taken_site || !d.can_go) ? "#e05b4a" : (d.both_ok ? "#22c55e" : "#e8a33d");
+  const bg = (d.taken_site || !d.can_go) ? "#fdecea" : (d.both_ok ? "#e9f8ee" : "#fff7e6");
+  out.innerHTML = obRow(d.apex) + obRow(d.www) + `
+    <div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:${bg};color:${tone};font-size:13px;line-height:1.7">
+      ${Sanyi.esc(d.advice)}
+    </div>
+    <div style="margin-top:8px;font-size:12px;color:var(--text-2);line-height:1.7">
+      ${Sanyi.esc(d.port80_line)}<br>
+      外面能不能连进来，得看云厂商的安全组有没有放行 80，面板从服务器里面测不出来。
+    </div>`;
+  const next = document.getElementById("ob-next");
+  if (next) next.disabled = !(d.can_go || d.own_site);
+  if (next && d.own_site) next.textContent = "给这个站补证书和地址";
+}
+
+// ---- 第 2 步：清单确认 ----
+function obItem(key, title, desc, canSkip, on) {
+  const btn = canSkip
+    ? `<button class="btn btn-sm" id="ob-btn-${key}" onclick="obToggle('${key}')">${on ? "先不做" : "要做"}</button>`
+    : '<span style="font-size:12px;color:var(--text-3);flex:none">必须有</span>';
+  return `<div id="ob-row-${key}" style="display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--border-soft)">
+    <div style="flex:1;min-width:0">
+      <div style="font-size:13px"><b>${title}</b></div>
+      <div style="font-size:12px;color:var(--text-2);line-height:1.7">${desc}</div>
+    </div>${btn}</div>`;
+}
+
+function obRenderStep2() {
+  const d = obCheckData;
+  if (!d) { obRenderStep1(); return; }
+  const apexShow = d.apex.host_cn || d.apex.host;
+  const wwwShow = d.www.host_cn || d.www.host;
+  const mainShow = d.main_is_www ? wwwShow : apexShow;
+  const otherShow = d.main_is_www ? apexShow : wwwShow;
+  const dir = "访问 " + otherShow + " 会自动跳到 " + mainShow;
+  const dirNote = d.both_ok
+    ? dir + "，两个地址都还在，只是合到一个上"
+    : dir + "（另一条解析还没加，这条现在跳不过去，这次先不做也行）";
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:6px">
+      下面几件事，想做的就留着，不想做的点右边「先不做」。跳过的不影响其它项，回过神来了在网站设置里都能补。
+    </div>
+    ${obItem("build", "建这个站", "建目录、写配置、开日志，网站马上就能打开", false, true)}
+    ${obItem("cert", "顺手把证书签了，只走 https", "免费的，到期前自动续。签不下来不影响建站，站照样能打开，只是还是 http", true, obWant.cert)}
+    ${obItem("redirect", "www 和不带 www 只留一个地址", Sanyi.esc(dirNote), true, obWant.redirect)}
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:180px;margin:0">
+        <label style="font-size:12px;color:var(--text-2)">网站名（就是目录名，别用中文）</label>
+        <input id="ob-name" value="${Sanyi.esc(d.site_name)}" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field" style="flex:1;min-width:180px;margin:0">
+        <label style="font-size:12px;color:var(--text-2)">邮箱（可选，证书出问题会通知到这里）</label>
+        <input id="ob-email" placeholder="不填也行" autocomplete="off" spellcheck="false">
+      </div>
+    </div>`;
+  obFoot().innerHTML = `
+    <button class="btn" onclick="obRenderStep1()">上一步</button>
+    <button class="btn btn-primary" onclick="obStart(this)">就这样，开始做</button>`;
+  obTogglePaint();
+}
+
+function obToggle(key) {
+  obWant[key] = !obWant[key];
+  obTogglePaint();
+}
+
+function obTogglePaint() {
+  ["cert", "redirect"].forEach(function (k) {
+    const b = document.getElementById("ob-btn-" + k);
+    const row = document.getElementById("ob-row-" + k);
+    if (b) b.textContent = obWant[k] ? "先不做" : "要做";
+    if (row) row.style.opacity = obWant[k] ? "1" : "0.55";
+  });
+}
+
+async function obStart(btn) {
+  const d = obCheckData;
+  if (!d) return;
+  const name = (document.getElementById("ob-name").value || "").trim();
+  if (!name) { Sanyi.toast("网站名不能空着", "error"); return; }
+  const email = (document.getElementById("ob-email").value || "").trim();
+  const payload = { domain: d.domain, do_cert: !!obWant.cert, do_redirect: !!obWant.redirect, email: email };
+  if (!d.own_site) payload.site_name = name;
+  if (btn) { btn.disabled = true; btn.textContent = "正在开始……"; }
+  try {
+    await Sanyi.api(d.own_site ? "/api/onboard/repair" : "/api/onboard/run", "POST", payload);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "就这样，开始做"; }
+    return;
+  }
+  obRenderStep3();
+  obPoll();
+}
+
+// ---- 第 3 步：逐项打勾 ----
+function obRenderStep3() {
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:10px">
+      开始做了。每一步做完会自己打勾；没成的只红那一项，已经建好的站不会拆。
+      <b>这会儿你可以关掉页面</b>，回来看结果还在。
+    </div>
+    <div style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden;margin-bottom:12px">
+      <div id="ob-bar" style="height:100%;width:6%;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
+    </div>
+    <div id="ob-steps" style="font-size:13px;line-height:1.9"></div>`;
+  obFoot().innerHTML = `<button class="btn" data-ob-close>放到后台，关掉</button>`;
+  obMask.querySelectorAll("[data-ob-close]").forEach(function (b) {
+    b.onclick = function () { closeOnboard(); };
+  });
+}
+
+function obStepsPaint(s) {
+  const box = document.getElementById("ob-steps");
+  if (!box) return;
+  const steps = s.steps || [];
+  box.innerHTML = steps.map(function (t) {
+    let icon = "○", color = "var(--text-3)", dim = "var(--text-3)";
+    if (t.state === "ok") { icon = "✓"; color = "#22c55e"; dim = "var(--text)"; }
+    else if (t.state === "run") { icon = "●"; color = "var(--accent)"; dim = "var(--text)"; }
+    else if (t.state === "fail") { icon = "✕"; color = "#e05b4a"; dim = "var(--text)"; }
+    else if (t.state === "skip") { icon = "—"; color = "var(--text-3)"; dim = "var(--text-3)"; }
+    const note = t.note ? '<div style="color:var(--text-3);font-size:12px;padding-left:20px;line-height:1.6">' + Sanyi.esc(t.note) + "</div>" : "";
+    return '<div style="padding:4px 0"><span style="display:inline-block;width:20px;color:' + color + '">' + icon + "</span>" +
+      '<span style="color:' + dim + '">' + Sanyi.esc(t.title) + "</span>" + note + "</div>";
+  }).join("");
+  const bar = document.getElementById("ob-bar");
+  if (bar && steps.length) {
+    let done = 0;
+    steps.forEach(function (t) { if (t.state === "ok" || t.state === "skip") done++; });
+    if (s.running) done += 0.5;
+    const p = Math.min(98, Math.round((done / steps.length) * 100));
+    bar.style.width = (s.running ? Math.max(6, p) : 100) + "%";
+  }
+}
+
+function obPoll() {
+  if (obTimer) return;
+  const tick = async function () {
+    let s;
+    try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { return; }
+    if (document.getElementById("ob-steps")) obStepsPaint(s);
+    if (!s.running && s.finished_at) {
+      clearInterval(obTimer); obTimer = null;
+      obRenderStep4(s);
+    }
+  };
+  tick();
+  obTimer = setInterval(tick, 1500);
+}
+
+// ---- 第 4 步：结果 ----
+function obRenderStep4(s) {
+  const okBuild = (s.steps || []).some(function (t) { return t.key === "build" && t.state === "ok"; });
+  const certStep = (s.steps || []).find(function (t) { return t.key === "cert"; }) || {};
+  const redStep = (s.steps || []).find(function (t) { return t.key === "redirect"; }) || {};
+  const host = s.main_host || s.domain || "";
+  const hostShow = s.main_host_cn || host;
+  const url = s.main_url || (host ? "http://" + host + "/" : "");
+  // 链接得用 xn-- 那个才点得开，给人看的是中文
+  const urlShow = url.replace(host, hostShow);
+  let h = "";
+  if (s.ok === 1) {
+    h += '<div style="font-size:15px;font-weight:700;color:#22c55e;margin-bottom:10px">都办好了</div>';
+  } else if (okBuild) {
+    h += '<div style="font-size:15px;font-weight:700;color:#e8a33d;margin-bottom:10px">网站能用，有的事没成</div>';
+  } else {
+    h += '<div style="font-size:15px;font-weight:700;color:#e05b4a;margin-bottom:10px">没成</div>';
+  }
+  h += '<div style="font-size:13px;line-height:1.9">';
+  if (okBuild) {
+    h += "<div>网站建好了：" + (url ? '<a href="' + Sanyi.esc(url) + '" target="_blank" rel="noopener">' + Sanyi.esc(urlShow) + "</a>" : "") + "</div>";
+  }
+  if (certStep.state === "ok") {
+    h += "<div>证书签好了" + (s.cert_expires ? "，有效期到 <b>" + Sanyi.esc(s.cert_expires) + "</b>" : "") + "</div>";
+  } else if (certStep.state === "fail") {
+    h += '<div style="color:#e05b4a">证书没签成：' + Sanyi.esc(certStep.note || "") + "</div>";
+    h += '<div style="color:var(--text-2);font-size:12px">站现在是 http，能正常打开。回头在「网站加密锁」里再点一次就能补上。</div>';
+  } else if (certStep.state === "skip") {
+    h += '<div style="color:var(--text-2)">证书这次没做，站现在是 http。</div>';
+  }
+  if (redStep.state === "ok") {
+    h += "<div>地址已经合成一个：" + Sanyi.esc(s.redirect_msg || "") + "</div>";
+  } else if (redStep.state === "fail") {
+    h += '<div style="color:#e05b4a">地址没合并成：' + Sanyi.esc(redStep.note || "") + "</div>";
+  } else if (redStep.state === "skip") {
+    h += '<div style="color:var(--text-2)">地址归一这次没做；两个地址现在都能打开，不影响用。</div>';
+  }
+  if (s.fail) {
+    h += '<div style="margin-top:8px;padding:9px 11px;border-radius:8px;background:#fff7e6;color:#8a5b00;font-size:12px;line-height:1.7">' + Sanyi.esc(s.fail) + "</div>";
+  }
+  h += "</div>";
+  obBody().innerHTML = h;
+  obFoot().innerHTML = `
+    <button class="btn" onclick="closeOnboard()">知道了</button>
+    <button class="btn btn-primary" onclick="location.reload()">去看看网站</button>`;
+  Sanyi.toast(s.ok === 1 ? "一条龙都办好了" : "做完了，有几项没成，看结果", s.ok === 1 ? "success" : "error");
+}
+
+// 进页面时如果上一条龙还在跑，顶部挂个条子。
+// 不自动弹窗——用户可能是来干别的事的，让他自己点进来看。
+// 页面上那条"最近一次一条龙"的提示：正在跑就报进度，跑完了留个回看入口。
+// 用户的原话是"关掉面板就不知道成没成"，所以做完的也不能悄悄消失。
+function obHideTip() {
+  const tip = document.getElementById("ob-running-tip");
+  if (tip) tip.style.display = "none";
+}
+
+async function obProbeRunning() {
+  const tip = document.getElementById("ob-running-tip");
+  if (!tip) return;
+  let s;
+  try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { return; }
+  if (!s || (!s.running && !s.finished_at)) { tip.style.display = "none"; return; }
+  const title = document.getElementById("ob-running-title");
+  const bodyEl = document.getElementById("ob-running-body");
+  const btn = document.getElementById("ob-running-btn");
+  const hide = document.getElementById("ob-running-hide");
+  const who = s.domain_cn || s.domain || "这个域名";
+  if (s.running) {
+    const cur = (s.steps || []).find(function (t) { return t.state === "run"; });
+    if (title) title.textContent = "一条龙建站还在跑";
+    bodyEl.textContent = who + "：" + (cur ? cur.title : (s.stage || "正在做"));
+    if (btn) btn.textContent = "看进度";
+    if (hide) hide.style.display = "none";
+    tip.style.borderColor = "#9ec5fe";
+    tip.style.background = "#eef5ff";
+  } else {
+    if (title) title.textContent = s.ok === 1 ? "上次的一条龙办好了" : "上次的一条龙有几项没成";
+    bodyEl.textContent = who + (s.finished_at ? "（" + s.finished_at + " 做完的）" : "") +
+      (s.ok === 1 ? "：网站、证书都就位了" : (s.fail || "点开看是哪一步没成"));
+    if (btn) btn.textContent = "看结果";
+    if (hide) hide.style.display = "";
+    tip.style.borderColor = s.ok === 1 ? "#a7e0b8" : "#f0a8a1";
+    tip.style.background = s.ok === 1 ? "#eefaf1" : "#fdecea";
+  }
+  tip.style.display = "";
+}
+
+async function openOnboardRunning() {
+  openOnboard();
+  obRenderStep3();
+  let s;
+  try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { s = null; }
+  if (s && !s.running && s.finished_at) { obRenderStep4(s); return; }
+  if (s) obStepsPaint(s);
+  obPoll();
+}
+
+if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
+
 </script>
 {{end}}

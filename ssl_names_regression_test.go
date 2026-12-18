@@ -146,7 +146,7 @@ func TestRenderDropsJumpWhenCertMissesWWW(t *testing.T) {
 			db.Certs = []SSLCert{{ID: 1, Domain: "example.com", CertPath: cp, KeyPath: kp}}
 
 			conf, err := renderNginxConf("demo", "example.com", t.TempDir(), 80, 0, "", true,
-				nginxOpts{PreferWWW: true})
+				nginxOpts{PreferWWW: 1})
 			if err != nil {
 				t.Fatal(err)
 			}

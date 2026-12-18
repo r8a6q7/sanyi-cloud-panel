@@ -931,6 +931,13 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites/orphans/disable", apiAuth(adminOnly(apiSiteOrphansDisable)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 
+	// 一条龙建站：域名解析过来以后，建站+签证书+地址归一一次做完。
+	// 每项都能"先不做"，所以它不是"一个大按钮"，而是带确认清单的向导。
+	mux.HandleFunc("GET /api/onboard/check", apiAuth(adminOnly(apiOnboardCheck)))
+	mux.HandleFunc("POST /api/onboard/run", apiAuth(adminOnly(apiOnboardRun)))
+	mux.HandleFunc("POST /api/onboard/repair", apiAuth(adminOnly(apiOnboardRepair)))
+	mux.HandleFunc("GET /api/onboard/status", apiAuth(anyRole(apiOnboardStatus)))
+
 	// API - Docker
 	mux.HandleFunc("GET /api/docker", apiAuth(adminOnly(apiDockerList)))
 	mux.HandleFunc("POST /api/docker/install", apiAuth(adminOnly(apiDockerInstall)))

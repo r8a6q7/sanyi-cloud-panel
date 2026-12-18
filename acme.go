@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"log"
 	"net/mail"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -80,11 +82,29 @@ func acmeEnv() []string {
 
 // acmeRun 跑一次 acme.sh。所有签发、续期、装证书都得走这里——
 // 直接 runArgs 会丢 HOME，证书会存到奇怪的地方去。
+// acmeRun 跑一条 acme.sh 命令，超时就整组杀掉。
+//
+// 为什么要单独处理超时：acme.sh 自己会再 fork 一层（子 shell 里跑 curl），
+// 只杀最外层的话，读输出用的管道还握在孙子进程手里，Run 会一直等下去。
+// 实测后果是"正在申请证书"永远不结束，比没有进度还难受。
+// 所以这里把进程放进独立进程组，超时直接 kill 整个组，并给管道 5 秒兜底关闭。
 func acmeRun(bin string, args []string, timeout time.Duration) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- bin 来自 findAcmeBin，参数由程序内部拼
 	c.Env = acmeEnv()
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error {
+		if c.Process == nil {
+			return nil
+		}
+		// 负号表示"整个进程组"，把 acme.sh 的子孙一起收掉
+		if err := syscall.Kill(-c.Process.Pid, syscall.SIGKILL); err != nil {
+			return c.Process.Kill()
+		}
+		return nil
+	}
+	c.WaitDelay = 5 * time.Second
 	out := &capBuffer{limit: 128 << 10}
 	c.Stdout = out
 	c.Stderr = out
@@ -93,6 +113,11 @@ func acmeRun(bin string, args []string, timeout time.Duration) (string, int, err
 	if ee, ok := err.(*exec.ExitError); ok {
 		code = ee.ExitCode()
 	} else if err != nil && ctx.Err() != nil {
+		return strings.TrimSpace(out.String()), -1, fmt.Errorf("执行超时")
+	} else if err != nil && errors.Is(err, exec.ErrWaitDelay) {
+		return strings.TrimSpace(out.String()), -1, fmt.Errorf("执行超时")
+	}
+	if ctx.Err() == context.DeadlineExceeded {
 		return strings.TrimSpace(out.String()), -1, fmt.Errorf("执行超时")
 	}
 	return strings.TrimSpace(out.String()), code, err
