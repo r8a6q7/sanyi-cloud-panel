@@ -48,8 +48,16 @@ done
 
 # 标签不在远端就别往下走：GitHub 会拿当前分支头自动造一个标签，
 # 造出来的标签和本地那个不是一回事，后面全对不上。
-if ! curl -s -o /dev/null -w "%{http_code}" -H "$AUTH" "$API/git/refs/tags/$TAG" | grep -q '^200$'; then
-  echo "远端还没有标签 $TAG。先推：git push origin $TAG"; exit 1
+# 查三次：传完大文件之后 GitHub 偶尔会把紧跟的请求挡一下，一次不通不代表没标签。
+TAGOK=0
+for i in 1 2 3; do
+  C=$(curl -s --max-time 20 -o /dev/null -w "%{http_code}" -H "$AUTH" "$API/git/refs/tags/$TAG" || echo 000)
+  if [ "$C" = "200" ]; then TAGOK=1; break; fi
+  echo "  查标签第 $i 次没通（HTTP ${C}），等 3 秒再试"
+  sleep 3
+done
+if [ "$TAGOK" != "1" ]; then
+  echo "远端查不到标签 $TAG。先推：git push origin $TAG"; exit 1
 fi
 
 # 正文取 CHANGELOG 里这一节，省得两边各写一遍、写着写着就不一样了
@@ -95,7 +103,7 @@ for f in sanyi-panel-linux-amd64 sanyi-panel-linux-arm64 sanyi-panel-web.tar.gz 
   echo "  上传 $f …"
   CODE=$(curl -s -o /tmp/._gh_up.json -w "%{http_code}" -X POST \
     -H "$AUTH" -H "Content-Type: application/octet-stream" \
-    --data-binary "@$OUT/$f" "$UP/releases/$RID/assets?name=$f")
+    --retry 2 --max-time 900 --data-binary "@$OUT/$f" "$UP/releases/$RID/assets?name=$f")
   if [ "$CODE" != "201" ]; then
     echo "  上传 $f 失败（HTTP $CODE）"; head -c 300 /tmp/._gh_up.json; echo; rm -f /tmp/._gh_up.json; exit 1
   fi
