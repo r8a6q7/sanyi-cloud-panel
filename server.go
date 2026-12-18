@@ -921,6 +921,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/ssl", apiAuth(adminOnly(apiSSLAdd)))
 	mux.HandleFunc("DELETE /api/ssl/{id}", apiAuth(adminOnly(apiSSLDelete)))
 	mux.HandleFunc("POST /api/ssl/apply", apiAuth(adminOnly(apiSSLApply)))
+	mux.HandleFunc("POST /api/ssl/dns/start", apiAuth(adminOnly(apiSSLApplyDNS)))
+	mux.HandleFunc("POST /api/ssl/dns/finish", apiAuth(adminOnly(apiSSLApplyDNSFinish)))
 	mux.HandleFunc("GET /api/ssl/status", apiAuth(anyRole(apiSSLStatus)))
 	// 申请证书时的域名候选池：把 nginx 里写着、DNS 又真指向本机的域名捞出来，
 	// 省得用户对着一串空下拉框自己敲。只读，管理员才看得到站点归属。

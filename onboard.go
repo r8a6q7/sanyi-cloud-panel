@@ -869,7 +869,7 @@ func runOnboard(req onboardRequest, user string) {
 	storeMu.Unlock()
 	switch {
 	case !certOK && req.DoCert:
-		onboardJob.finish(-1, "网站建好了，但证书没签下来（原因在上面那一步）。站能访问，只是还是 http；回头在「网站加密锁」里再点一次就行")
+		onboardJob.finish(-1, "网站建好了，但证书没签下来（原因在上面那一步）。站能访问，只是还是 http；去「网站加密锁」再点一次就行——要是老是说 80 端口连不上，那儿有个「换个方式签（加 TXT 记录）」的按钮，不碰 80 端口也能签")
 	case !redirectDone && req.DoRedirect && certOK:
 		onboardJob.finish(-1, "网站和证书都好了，只有地址归一没成（原因在上面那一步）。两个地址现在都能打开，不影响用")
 	default:

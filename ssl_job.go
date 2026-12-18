@@ -64,6 +64,12 @@ type sslJobState struct {
 	expiresAt  string // 这次签下来的证书到期日，结果卡片直接显示
 	ok         int    // 1 成功 / -1 失败 / 0 还没有结果
 	steps      []sslStepState
+	// 手动 TXT 验证（80 端口连不进来时才用）：
+	// phase 为空是正常流程；"dns" 表示已经要到 TXT 记录，正等用户去域名后台加上。
+	// 这时候 running 是 false——我们没在跑，是在等人家动手。
+	phase      string
+	dnsRecords []dnsTxtRecord
+	email      string
 }
 
 var sslJob = &sslJobState{}
@@ -83,6 +89,10 @@ type sslJobFile struct {
 	StartedAt  string         `json:"started_at,omitempty"`
 	FinishedAt string         `json:"finished_at,omitempty"`
 	ExpiresAt  string         `json:"expires_at,omitempty"`
+	// 手动 TXT 模式：等用户加记录时要跨重启活着，否则一升级就得重新要记录
+	Phase      string         `json:"phase,omitempty"`
+	DNSRecords []dnsTxtRecord `json:"dns_records,omitempty"`
+	Email      string         `json:"email,omitempty"`
 }
 
 const sslJobFileName = "ssl_job.json"
@@ -125,6 +135,8 @@ func (b *sslJobState) begin(domain string) bool {
 	b.taskID = randomToken()
 	b.names = nil
 	b.steps = newSSLSteps()
+	b.phase = ""
+	b.dnsRecords = nil
 	if len(b.steps) > 0 {
 		b.steps[0].State = stepRun
 		b.steps[0].At = b.startedAt
@@ -236,6 +248,7 @@ func (b *sslJobState) fileLocked() sslJobFile {
 		Step: b.step, Steps: steps, OK: b.ok, Fail: b.fail,
 		LastDomain: b.lastDomain, LastMsg: b.lastMsg,
 		StartedAt: b.startedAt, FinishedAt: b.finishedAt, ExpiresAt: b.expiresAt,
+		Phase: b.phase, DNSRecords: b.dnsRecords, Email: b.email,
 	}
 }
 
@@ -296,6 +309,9 @@ func loadSSLJob() {
 	sslJob.startedAt = f.StartedAt
 	sslJob.finishedAt = f.FinishedAt
 	sslJob.expiresAt = f.ExpiresAt
+	sslJob.phase = f.Phase
+	sslJob.dnsRecords = f.DNSRecords
+	sslJob.email = f.Email
 	sslJob.running = false
 	if len(sslJob.steps) == 0 {
 		sslJob.steps = newSSLSteps()
@@ -306,6 +322,8 @@ func loadSSLJob() {
 		sslJob.fail = "面板重启（升级或机器重启）把这次申请打断了，没跑完。再点一次「申请证书」就行"
 		sslJob.finishedAt = now()
 		sslJob.stage = "被打断"
+		sslJob.phase = ""
+		sslJob.dnsRecords = nil
 		for i := range sslJob.steps {
 			if sslJob.steps[i].State == stepRun {
 				sslJob.steps[i].State = stepFail
@@ -346,6 +364,8 @@ func (b *sslJobState) snapshot() map[string]any {
 		"started_at":     b.startedAt,
 		"finished_at":    b.finishedAt,
 		"expires_at":     b.expiresAt,
+		"phase":          b.phase,
+		"dns_records":    b.dnsRecords,
 	}
 }
 
@@ -358,7 +378,7 @@ func sslNextHint(fail string) string {
 		return ""
 	case strings.Contains(fail, "80"), strings.Contains(f, "timeout"), strings.Contains(f, "超时"),
 		strings.Contains(f, "拒绝"), strings.Contains(f, "connect"), strings.Contains(f, "connection"):
-		return "多半是 80 端口外面连不进来（安全组没放行、云厂商拦了未备案的 80，或者域名接在 CDN 上）。先放行 80 再点一次；放不开的话，也可以用「TXT 验证」那条路。"
+		return "多半是 80 端口外面连不进来（安全组没放行、云厂商拦了未备案的 80，或者域名接在 CDN 上）。先放行 80 再点一次；放不开就点下面那个「换个方式签（加 TXT 记录）」，那条路不碰 80 端口。"
 	case strings.Contains(f, "dns"), strings.Contains(fail, "解析"), strings.Contains(f, "nxdomain"):
 		return "域名解析还没指到这台机器。去买域名的地方加一条 A 记录，等几分钟生效后再点一次。"
 	case strings.Contains(fail, "被拒"), strings.Contains(f, "rate"), strings.Contains(f, "too many"),
@@ -430,6 +450,12 @@ func runSSLApply(domain string, names []string, email, user string) {
 	}
 
 	sslJob.setStep(3, "证书拿到了，正在装到面板并重发站点配置")
+	finishCertInstall(cert, domain, user)
+}
+
+// finishCertInstall 签发成功之后的那半段：记台账、重发站点配置、写结果。
+// 普通申请和手动 TXT 验证都走这一段，保证两条路的收尾完全一样。
+func finishCertInstall(cert *SSLCert, domain, user string) {
 	storeMu.Lock()
 	upsertCert(cert)
 	db.logOp(user, "申请证书", domain)

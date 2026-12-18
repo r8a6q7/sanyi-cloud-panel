@@ -204,6 +204,10 @@ function sslResultPaint(s) {
   if (!box) return;
   box.innerHTML = "";
   if (s.running) return;
+  // 手动 TXT 验证是有"中间站"的：已经要到记录、等你去域名后台加。
+  // 这一步既不 running 也没结果，必须单独画，否则页面看着像什么都没发生。
+  const phase = String(s.phase || "");
+  if (phase.indexOf("dns") === 0) { sslDnsPaint(s, phase); return; }
   if (s.ok === 1) {
     const host = s.last_domain || s.domain;
     const hostShow = s.last_domain_cn || s.domain_cn || host;
@@ -232,6 +236,15 @@ function sslResultPaint(s) {
     if (rest) h += '<div style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</div>";
     if (s.next_hint) h += '<div style="margin-top:6px"><b>接下来：</b>' + Sanyi.esc(s.next_hint) + "</div>";
     h += '<div style="margin-top:6px;color:var(--text-3)">改好之后再点一次「申请免费证书」就行。</div>';
+    // 80 端口从外面进不来是常见死路（云厂商安全组没放行、家里宽带被运营商封），
+    // 这条路走着走着就永远失败。给一条不靠 80 端口的备用路，别让用户干瞪眼。
+    const d = s.last_domain || s.domain || "";
+    h += '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">' +
+      '<div style="color:var(--text-3);font-size:12px;line-height:1.8">80 端口实在放不开？点这个按钮，换成 TXT 记录验证，' +
+      "整条路不碰 80 端口。代价是要你自己去域名后台加一条记录——面板不替你加，也不存你家域名服务商的密码。</div>" +
+      (d ? '<button class="btn btn-sm" style="margin-top:6px" onclick="sslDNSStart(\'' +
+        Sanyi.esc(d).replace(/'/g, "\\'") + "')\">换个方式签（加 TXT 记录）</button>" : "") +
+      "</div>";
     box.innerHTML = h;
     return;
   }
@@ -239,6 +252,105 @@ function sslResultPaint(s) {
     box.innerHTML = '<span style="color:var(--text-3)">上次任务没留下明确结果（' +
       Sanyi.esc(s.finished_at) + "）</span>";
   }
+}
+
+// ---------- 手动 TXT 验证（不碰 80 端口的那条路） ----------
+//
+// 为什么让用户自己加记录：自动加要面板存域名服务商的 API 密钥，
+// 那等于把整个域名交出管理权。这条路的代价就是手动一步，换来账号里不留后门。
+let _sslDnsRecs = [];
+
+function sslDnsPaint(s, phase) {
+  const box = document.getElementById("ssl-pg-result");
+  if (!box) return;
+  _sslDnsRecs = s.dns_records || [];
+  let h = "";
+  if (phase === "dns-failed") {
+    const fail = String(s.fail || "");
+    const cut = fail.indexOf("：");
+    h += '<div style="color:#e05b4a"><b>记录验不过去</b></div>';
+    h += "<div>" + Sanyi.esc(cut > 0 ? fail.slice(0, cut) : fail) + "</div>";
+    if (cut > 0) {
+      h += '<div style="color:var(--text-3);font-size:12px;word-break:break-all">' +
+        Sanyi.esc(fail.slice(cut + 1)) + "</div>";
+    }
+  }
+  if (!_sslDnsRecs.length) {
+    box.innerHTML = h + '<div style="color:var(--text-3);margin-top:6px">' +
+      "这次没留下要加的记录，回到上面重新点一次「申请免费证书」。</div>";
+    return;
+  }
+  h += '<div style="margin-top:6px"><b>最后一步：去域名后台加一条 TXT 记录</b></div>';
+  h += '<div style="color:var(--text-3);font-size:12px;line-height:1.8">' +
+    "打开买域名那家（阿里云、腾讯云、华为云之类）的「域名解析」，点添加记录：类型选 <b>TXT</b>，" +
+    "主机记录填 <b>_acme-challenge</b>，记录值原样粘进去（别加空格）。<br>" +
+    "加完不用守着——DNS 要一两分钟才生效。头一下点「加好了」很可能验不过，那不是加错了，过两分钟再点一次。" +
+    "发证机构那边每小时最多试 5 次，别连着点，点多了会锁一小时。</div>";
+  _sslDnsRecs.forEach((r, i) => {
+    const full = r.name_cn || r.name || "";
+    const host = String(r.name || "").split(".")[0] || "_acme-challenge";
+    h += '<div style="margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:10px">' +
+      '<div style="font-size:12px;color:var(--text-3)">主机记录</div>' +
+      '<div style="display:flex;gap:8px;align-items:center"><code style="flex:1">' + Sanyi.esc(host) + "</code>" +
+      '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'host\')">复制</button></div>' +
+      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">记录值</div>' +
+      '<div style="display:flex;gap:8px;align-items:center">' +
+      '<code style="flex:1;word-break:break-all">' + Sanyi.esc(r.value) + "</code>" +
+      '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'value\')">复制</button></div>' +
+      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">完整名字（服务商要填全的就用这个）</div>' +
+      '<div style="word-break:break-all;font-size:13px">' + Sanyi.esc(full) + "</div>" +
+      "</div>";
+  });
+  h += '<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+    '<button class="btn btn-primary" onclick="sslDnsFinish()">加好了，继续</button>' +
+    '<span style="color:var(--text-3);font-size:12px">点了以后十几秒到一分钟，验过了证书就装上了</span></div>';
+  box.innerHTML = h;
+}
+
+function sslDnsCopy(i, which) {
+  const r = _sslDnsRecs[i];
+  if (!r) return;
+  const host = String(r.name || "").split(".")[0] || "_acme-challenge";
+  const text = which === "value" ? String(r.value || "") : host;
+  const ok = () => Sanyi.toast("复制好了", "success");
+  const bad = () => Sanyi.toast("浏览器不让自动复制，长按上面那行选中复制", "error");
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(bad);
+      return;
+    }
+  } catch (e) { /* 落到下面 */ }
+  bad();
+}
+
+async function sslDnsFinish() {
+  const box = document.getElementById("ssl-pg-result");
+  try {
+    await Sanyi.api("/api/ssl/dns/finish", "POST", {});
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  if (box) box.innerHTML = '<div style="color:var(--text-3)">正在让发证机构去查那条记录……</div>';
+  pollSSL();
+}
+
+// sslDNSStart 普通方式走不通时用：先要到 TXT 记录，不马上签。
+async function sslDNSStart(domain, siteId) {
+  if (!domain && !siteId) {
+    Sanyi.toast("没拿到域名，回上面重新申请一次", "error");
+    return;
+  }
+  Sanyi.toast("正在跟发证机构要一条 TXT 记录……");
+  try {
+    await Sanyi.api("/api/ssl/dns/start", "POST", { domain: domain || "", site_id: siteId || 0, with_www: true });
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  sslProgressShow(true);
+  sslPanelPaint({ running: true, domain: domain || "", stage: "正在要 TXT 记录", steps: [] });
+  pollSSL();
 }
 
 function sslPanelPaint(s) {
@@ -250,10 +362,20 @@ function sslPanelPaint(s) {
   if (!bar || !pct || !stage || !title || !box) return;
   sslProgressShow(true);
   const host = s.domain_cn || s.domain || s.last_domain_cn || s.last_domain || "";
+  const phase = String(s.phase || "");
   if (s.running) {
     title.textContent = host ? "正在给 " + host + " 申请证书" : "正在申请证书";
     box.style.borderColor = "var(--accent)";
     bar.style.background = "var(--accent)";
+  } else if (phase === "dns-failed") {
+    title.textContent = "TXT 记录没验过" + (host ? "：" + host : "");
+    box.style.borderColor = "#e05b4a";
+    bar.style.background = "#e05b4a";
+  } else if (phase === "dns") {
+    // 这一档最容易让人以为"卡住了"：面板什么都没在跑，是在等人去域名后台动手
+    title.textContent = "在等你加一条 TXT 记录" + (host ? "：" + host : "");
+    box.style.borderColor = "#f59e0b";
+    bar.style.background = "#f59e0b";
   } else if (s.fail) {
     const failed = s.last_domain_cn || s.last_domain;
     title.textContent = "上次没签成" + (failed ? "：" + failed : "");
@@ -290,6 +412,8 @@ function pollSSL() {
     }
     clearInterval(sslTimer); sslTimer = null;
     sslPanelPaint(s);
+    // 停在"等你加 TXT 记录"这一步：没跑完，也没失败，得把人留住看记录
+    if (String(s.phase || "").indexOf("dns") === 0) return;
     if (s.fail) {
       Sanyi.toast("没成：" + s.fail, "error");
       return;
@@ -319,7 +443,7 @@ function pollSSL() {
       pollSSL();
       return;
     }
-    if (s.finished_at) sslPanelPaint(s);
+    if (s.finished_at || String(s.phase || "").indexOf("dns") === 0) sslPanelPaint(s);
   })();
 })();
 
