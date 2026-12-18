@@ -33,6 +33,81 @@
   </div>
 </div>
 
+<!-- ============ 备份存到别处 ============ -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>备份存到别处</h3>
+    <span class="sub">
+      <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
+      <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>备份现在只在这台机器上。</b> 盘坏了、机器被人重装了、欠费被回收了，备份跟着一起没。
+      在这儿指个地方，往后每次备份做完，自动多送一份过去。
+    </div>
+    <div class="field">
+      <label>送到哪儿</label>
+      <select id="mirror-mode" onchange="renderMirrorFields()">
+        <option value="off">不用，就存本机</option>
+        <option value="dir">这台机器的另一个目录（U 盘、NAS、挂载的云盘）</option>
+        <option value="ssh">另一台服务器（走 SSH，面板自己送过去）</option>
+      </select>
+    </div>
+
+    <div id="mirror-dir-box" style="display:none">
+      <div class="field">
+        <label>目录（要完整的绝对路径）</label>
+        <input id="mirror-dir" placeholder="/mnt/usb/backup">
+        <span class="hint">这个目录不存在的话，面板会自己建。U 盘没插着的时候会推送失败，页面会告诉你原因。</span>
+      </div>
+    </div>
+
+    <div id="mirror-ssh-box" style="display:none">
+      <div class="field">
+        <label>服务器地址</label>
+        <input id="mirror-host" placeholder="203.0.113.10 或 backup.example.com">
+      </div>
+      <div class="field">
+        <div class="row-2">
+          <div>
+            <label>SSH 端口</label>
+            <input id="mirror-port" type="number" min="1" max="65535" value="22">
+          </div>
+          <div>
+            <label>登录用户</label>
+            <input id="mirror-user" placeholder="root">
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label>对方机器上的目录</label>
+        <input id="mirror-remote-dir" placeholder="/root/sanyi-backup">
+        <span class="hint">不存在会自己建，路径里不要有空格。</span>
+      </div>
+      <div class="hint-box" style="margin:6px 0 14px">
+        <b>第一次要贴一次钥匙，以后就不用管了。</b><br>
+        把下面这一行整行复制，贴到对方服务器 <span class="mono">~/.ssh/authorized_keys</span> 文件的最后（用 root 登录就贴到 <span class="mono">/root/.ssh/authorized_keys</span>）。
+        面板不保存也不发送任何密码。
+        <div class="mono" id="mirror-pubkey" style="margin:10px 0;padding:10px;background:var(--bg-2);border-radius:6px;word-break:break-all;font-size:12px;line-height:1.6">（保存后这里出现一行公钥）</div>
+        <button class="btn btn-sm" onclick="copyPubKey(this)">复制这一行</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>那边最多留几份</label>
+      <input id="mirror-keep" type="number" min="1" max="60" value="7">
+      <span class="hint">多留几份保险，但别把对方的盘塞满。默认 7 份。</span>
+    </div>
+
+    <div style="margin-top:6px">
+      <button class="btn btn-primary" onclick="saveMirror(this)">保存</button>
+    </div>
+    <div id="mirror-status" style="margin-top:12px;display:none"></div>
+  </div>
+</div>
+
 <!-- ============ 诊断包 ============ -->
 <div class="card" style="margin-top:16px">
   <div class="card-head">
@@ -56,6 +131,123 @@
   </div>
 </div>
 {{end}}
+
+<script>
+// ===== 备份存到别处 =====
+const MIRROR_LABEL = { off: "只存本机", dir: "另一个目录", ssh: "另一台服务器" };
+
+function renderMirrorFields() {
+  const mode = document.getElementById("mirror-mode").value;
+  document.getElementById("mirror-dir-box").style.display = mode === "dir" ? "" : "none";
+  document.getElementById("mirror-ssh-box").style.display = mode === "ssh" ? "" : "none";
+}
+
+function renderMirrorStatus(d) {
+  const box = document.getElementById("mirror-status");
+  if (!d || d.mode === "off") { box.style.display = "none"; return; }
+  box.style.display = "";
+  if (!d.last_at) {
+    box.innerHTML = `<div class="hint-box">还没送过。等下一次备份做完，或者点上面「把最近一份马上送过去」试一下。</div>`;
+    return;
+  }
+  const ok = d.last_ok === "1";
+  const head = ok
+    ? `上次送成功：${Sanyi.esc(d.last_at)}，文件 ${Sanyi.esc(d.last_file || "")}`
+    : `上次没送成：${Sanyi.esc(d.last_at)}`;
+  const detail = ok ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.last_err || "原因没记下来")}</div>`;
+  box.innerHTML = `<div class="alert ${ok ? "alert-tip" : "alert-warn"}"><b>${head}</b>${detail}</div>`;
+}
+
+async function loadMirror() {
+  try {
+    const d = await Sanyi.api("/api/backup/mirror");
+    document.getElementById("mirror-mode").value = d.mode || "off";
+    document.getElementById("mirror-dir").value = d.dir || "";
+    document.getElementById("mirror-host").value = d.host || "";
+    document.getElementById("mirror-port").value = d.port || 22;
+    document.getElementById("mirror-user").value = d.user || "";
+    document.getElementById("mirror-remote-dir").value = d.remote_dir || "";
+    document.getElementById("mirror-keep").value = d.keep || 7;
+    if (d.public_key) document.getElementById("mirror-pubkey").textContent = d.public_key;
+    renderMirrorFields();
+    renderMirrorStatus(d);
+  } catch (e) {
+    // 配置读不出来不该挡着备份列表，静静失败
+  }
+}
+
+function mirrorForm() {
+  return {
+    mode: document.getElementById("mirror-mode").value,
+    dir: document.getElementById("mirror-dir").value.trim(),
+    host: document.getElementById("mirror-host").value.trim(),
+    port: parseInt(document.getElementById("mirror-port").value || "22", 10),
+    user: document.getElementById("mirror-user").value.trim(),
+    remote_dir: document.getElementById("mirror-remote-dir").value.trim(),
+    keep: parseInt(document.getElementById("mirror-keep").value || "7", 10),
+  };
+}
+
+async function saveMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "保存中…";
+  try {
+    const r = await Sanyi.api("/api/backup/mirror", "POST", mirrorForm());
+    if (r && r.public_key) document.getElementById("mirror-pubkey").textContent = r.public_key;
+    Sanyi.toast("记下了", "success");
+    loadMirror();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function testMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "试着连…";
+  try {
+    await Sanyi.api("/api/backup/mirror/test", "POST", {});
+    Sanyi.toast("通了，能往那儿送", "success");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function pushMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "送着…";
+  try {
+    const r = await Sanyi.api("/api/backup/mirror/push", "POST", {});
+    Sanyi.toast((r && r.file) ? "送过去了：" + r.file : "送过去了", "success");
+    loadMirror();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadMirror();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function copyPubKey(btn) {
+  const txt = document.getElementById("mirror-pubkey").textContent.trim();
+  if (!txt || txt.startsWith("（")) { Sanyi.toast("先点保存，公钥才生成出来", "error"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    Sanyi.toast("复制好了，去对方服务器粘上", "success");
+  } catch (e) {
+    Sanyi.toast("浏览器不让复制，手动选中那一行复制吧", "error");
+  }
+}
+</script>
 
 {{define "scripts"}}
 <script>
@@ -428,6 +620,7 @@ document.getElementById("diag-body").addEventListener("click", async (ev) => {
 
 loadBackups();
 loadDiags();
+loadMirror();
 // 重新打开页面时如果后台还有备份在跑，接着显示进度（不再弹旧结果）
 (async () => {
   try {

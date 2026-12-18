@@ -884,6 +884,11 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(adminOnly(apiBackupRestore)))
 	mux.HandleFunc("POST /api/backups/cleanup", apiAuth(adminOnly(apiBackupCleanup)))
 	mux.HandleFunc("DELETE /api/backups/{id}", apiAuth(adminOnly(apiBackupDelete)))
+	// 备份存到别处（另一块盘 / 另一台服务器）
+	mux.HandleFunc("GET /api/backup/mirror", apiAuth(adminOnly(apiBackupMirrorGet)))
+	mux.HandleFunc("POST /api/backup/mirror", apiAuth(adminOnly(apiBackupMirrorSave)))
+	mux.HandleFunc("POST /api/backup/mirror/test", apiAuth(adminOnly(apiBackupMirrorTest)))
+	mux.HandleFunc("POST /api/backup/mirror/push", apiAuth(adminOnly(apiBackupMirrorPush)))
 
 	// API - 诊断包
 	mux.HandleFunc("GET /api/diagnose", apiAuth(adminOnly(apiDiagnoseList)))

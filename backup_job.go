@@ -202,5 +202,10 @@ func runBackupJob(m map[string]any, rel, user string) {
 	if kind == "selective" {
 		hint = "备份完成（" + humanSize(size) + "）。这个包里可能有证书私钥和库密码，别放网盘"
 	}
+	// 开了"备份存到别处"就先送一份，再报完成：这样"备份完成"这句话出口的时候，
+	// 另一份已经在路上或者已经明确知道没送到。送失败不改这次备份的结果，只多一句说明。
+	if msg := mirrorPushWithin(fpath); msg != "" {
+		hint += "；" + msg
+	}
 	backupJob.succeed(item.ID, hint)
 }
