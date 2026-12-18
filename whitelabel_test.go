@@ -57,9 +57,21 @@ func TestVerifyWhiteLabel(t *testing.T) {
 	if _, err := verifyWhiteLabel(tampered, today); err == nil {
 		t.Fatal("载荷被改了还能过，等于授权能随便改")
 	}
-	// 签名换掉
-	if _, err := verifyWhiteLabel(parts[0]+"."+parts[1]+"."+parts[2][:len(parts[2])-2]+"AA", today); err == nil {
+	// 签名换掉：改签名段中间一个字符。
+	// 不能拿最后两个字符做手脚——base64 末位有几位是填充位，Go 解码时不当错误，
+	// 改出同一个字节串，这条用例就会偶发地"改了还能过"（实测两百次里错十二次）。
+	sig := parts[2]
+	mid := len(sig) / 2
+	flip := byte('B')
+	if sig[mid] == 'B' {
+		flip = 'C'
+	}
+	badSig := sig[:mid] + string(flip) + sig[mid+1:]
+	if _, err := verifyWhiteLabel(parts[0]+"."+parts[1]+"."+badSig, today); err == nil {
 		t.Fatal("签名被改了还能过")
+	}
+	if badSig == sig {
+		t.Fatal("签名没改动，这条用例白测")
 	}
 	// 别人拿另一把钥匙签的
 	_, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
