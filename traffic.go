@@ -320,8 +320,17 @@ func runTrafficRound(nowT time.Time) {
 	saveTrafficLocked(st)
 }
 
-// trafficSummary 给页面用的一份数。
+// trafficSummary 给页面用的一份数。自己拿锁，给后台任务和测试用。
 func trafficSummary() map[string]any {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
+	return trafficSummaryLocked()
+}
+
+// trafficSummaryLocked 同上，但不碰全局锁：调用方必须已经持有 storeMu
+// （读锁即可）。REST 的 GET 请求由 storeGuard 统一持读锁，handler 必须走这个版本
+// ——在那里再 RLock 是同一把锁重入，碰上写请求排队就卡死。
+func trafficSummaryLocked() map[string]any {
 	nowT := time.Now()
 	trafficMu.Lock()
 	st := loadTrafficLocked(nowT.Format("2006-01"))
@@ -350,9 +359,7 @@ func trafficSummary() map[string]any {
 	// 上限：管理员填过的月流量。没填（-1）或填 0（不限）都不算百分比。
 	limitGB := -1
 	if db != nil {
-		storeMu.RLock()
 		limitGB = intValOf(db.Settings[setUploadFlowGB])
-		storeMu.RUnlock()
 	}
 	if limitGB == 0 {
 		limitGB = -1

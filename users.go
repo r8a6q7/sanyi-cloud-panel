@@ -209,11 +209,14 @@ func apiUsersAdd(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "身份只有两种：管理员、站点管理员", 1)
 		return
 	}
-	// 先查重、再写入，中间必须一把锁：不加锁的话两个人同时提交同名账号，
-	// 两边都查到"没人用"，最后库里出现两个同名号。
-	storeMu.Lock()
+	// 查重和写入要原子：两个请求同时提交同名账号，各查各的都"没人用"，
+	// 库里就会出现两个同名号。这层原子性由最外层的 storeGuard 保证——
+	// 这条路由是 POST，它已经给整段请求拿了全局写锁。
+	//
+	// 这里千万别再 storeMu.Lock()：同一把锁不可重入，重入就是当场自锁，
+	// 这个请求永远不返回、之后连登录页都排队，只能重启面板。真机上踩过
+	// （点「加一个账号」整站卡住，healthz 还活着）。handler 里一律不再拿全局锁。
 	if db.findUser(username) != nil {
-		storeMu.Unlock()
 		failJSON(w, "这个用户名已经有人用了，换一个", 1)
 		return
 	}
@@ -227,7 +230,6 @@ func apiUsersAdd(w http.ResponseWriter, r *http.Request) {
 	// 加人的动作本身就是"我要用多人模式"，顺手把开关打开，免得出现"加了人却登不上"。
 	db.Settings["multi_user_enabled"] = "1"
 	db.save()
-	storeMu.Unlock()
 	if s := sessionOf(r); s != nil {
 		db.logOp(s.Username, "新增账号", username+"（"+roleCn(role)+"）")
 	}
@@ -258,6 +260,12 @@ func apiUsersUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	m := jsonBody(r)
 	self := currentUser(r)
+	// 先留一份"动手之前"的名字。改的正好是自己时，target 和 self 是同一个对象，
+	// 不先留底，下面写操作日志就会记成新名字，事后查不出是谁改的。
+	actorName := ""
+	if self != nil {
+		actorName = self.Username
+	}
 
 	// 有人会以为"分配网站给谁"是在改账号时传一个站点列表。真这么做的话，
 	// 下面的代码不认识这个字段，会静默忽略、还回一句"账号已更新"，
@@ -265,6 +273,27 @@ func apiUsersUpdate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := m["site_ids"]; ok {
 		failJSON(w, "分配网站不在账号这里改。去「我的网站」点那个站的「改」，把「归谁管」选成这个人", 1)
 		return
+	}
+
+	// 登录用户名：传了、且跟现在不一样才改。
+	// 在线状态不用动：会话里的名字每次请求都从台账重新读（readSession），
+	// 改完这一个请求之后的日志、页面就都是新名字，下次登录也用新名字。
+	renameFrom, renameMsg := "", ""
+	if name := strings.TrimSpace(strVal(m, "username")); name != "" && name != target.Username {
+		if !userNameRe.MatchString(name) {
+			failJSON(w, "用户名只能用字母、数字、下划线，3 到 32 位，不能用中文", 1)
+			return
+		}
+		// 查重按不分大小写算：admin 和 Admin 在登录时是两个号，可人眼看不出区别，
+		// 以后自己都记不清哪个是哪个。新建账号那条老路仍是精确比较，这里只收紧本路径。
+		for i := range db.Users {
+			if db.Users[i].ID != target.ID && strings.EqualFold(db.Users[i].Username, name) {
+				failJSON(w, "这个用户名已经有人用了（大小写不同也算同一个），换一个", 1)
+				return
+			}
+		}
+		renameFrom, renameMsg = target.Username, target.Username+" → "+name
+		target.Username = name
 	}
 
 	// 密码：非空才改
@@ -322,9 +351,17 @@ func apiUsersUpdate(w http.ResponseWriter, r *http.Request) {
 
 	db.save()
 	if self != nil {
-		db.logOp(self.Username, "修改账号", target.Username)
+		if renameMsg != "" {
+			db.logOp(actorName, "改登录用户名", renameMsg)
+		}
+		db.logOp(actorName, "修改账号", target.Username)
 	}
-	okJSON(w, nil, "账号已更新")
+	msg := "账号已更新"
+	if renameMsg != "" {
+		msg = "账号已更新。登录名从 " + renameFrom + " 换成了 " + target.Username +
+			"：对方已经登录着的不用管，下次登录用新名字；旧名字从这一刻起登不进来"
+	}
+	okJSON(w, nil, msg)
 }
 
 func apiUsersDelete(w http.ResponseWriter, r *http.Request) {
@@ -380,16 +417,15 @@ func apiUsersDelete(w http.ResponseWriter, r *http.Request) {
 func apiMultiUserToggle(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	enabled := strVal(m, "enabled") == "1"
-	// 设置表是全站共读的（发信循环、定时任务都在读），写它必须拿全局锁，
-	// 不然正好撞上别人在读，Go 的 map 并发读写会直接把进程崩掉，不给 recover 机会。
-	storeMu.Lock()
+	// 设置表是全站共读的，写它不能被别人读撞上——这层保护由 storeGuard 提供：
+	// 这条路由是 POST，它已经给整段请求拿了全局写锁。
+	// 这里不能再 storeMu.Lock()，那是同一把不可重入锁重入，等于自锁。
 	if enabled {
 		db.Settings["multi_user_enabled"] = "1"
 	} else {
 		db.Settings["multi_user_enabled"] = "0"
 	}
 	db.save()
-	storeMu.Unlock()
 	if s := sessionOf(r); s != nil {
 		act := "启用多人使用"
 		if !enabled {

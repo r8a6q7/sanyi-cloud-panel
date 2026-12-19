@@ -22,16 +22,15 @@ func mailLogsNewestFirst() []MailLog {
 
 // apiMailNotifyGet 客户提醒的状态 + 最近发信台账。
 func apiMailNotifyGet(w http.ResponseWriter, r *http.Request) {
-	// 这里读的设置、台账、队列，发信循环那头也在动。
-	// 不加锁就直接读 map/切片，撞上写就是 concurrent map read and map write，
-	// 整台面板当场 fatal 退出去——这种错不给第二次机会。
-	storeMu.RLock()
+	// 这里读的设置、台账、队列，发信循环那头也在动，必须有锁兜着。
+	// 但锁是 storeGuard 给的：这条路由是 GET，它已经给整段请求拿了全局读锁。
+	// 这里再 storeMu.RLock() 是同一把锁重入——平时能过，只要恰好有写请求排队，
+	// 这个读锁就会卡在自己身上，直到超时。handler 里一律不再拿全局锁。
 	c := loadMailConf()
 	on := mailNotifyOn()
 	ready := mailNotifyReady(c)
 	nq := len(db.MailQueue)
 	logs := mailLogsNewestFirst()
-	storeMu.RUnlock()
 
 	okJSON(w, map[string]any{
 		"on":     on,
@@ -53,7 +52,8 @@ func apiMailNotifySave(w http.ResponseWriter, r *http.Request) {
 	}
 	on := boolFromAny(m["on"], false)
 
-	storeMu.Lock()
+	// 写设置要挡住并发读：这条路由是 POST，storeGuard 已经拿着全局写锁了，
+	// 这里再 storeMu.Lock() 就是不可重入锁重入，当场自锁、整站排队，只能重启。
 	if on {
 		db.Settings["mail_notify_on"] = "1"
 	} else {
@@ -62,7 +62,6 @@ func apiMailNotifySave(w http.ResponseWriter, r *http.Request) {
 	db.save()
 	c := loadMailConf()
 	ready := mailNotifyReady(c)
-	storeMu.Unlock()
 
 	act := "关掉客户邮件提醒"
 	if on {
@@ -83,9 +82,8 @@ func apiMailNotifySave(w http.ResponseWriter, r *http.Request) {
 
 // apiMailLogs 单独拉发信台账。
 func apiMailLogs(w http.ResponseWriter, r *http.Request) {
-	storeMu.RLock()
+	// 同 apiMailNotifyGet：读锁由 storeGuard 给，这里不再自己拿。
 	logs := mailLogsNewestFirst()
 	nq := len(db.MailQueue)
-	storeMu.RUnlock()
 	okJSON(w, map[string]any{"items": logs, "count": len(logs), "queue": nq}, "ok")
 }

@@ -1091,6 +1091,8 @@ function editUser(id) {
     title: "改账号：" + u.username,
     submitText: "保存",
     fields: [
+      { name: "username", label: "登录用户名", value: u.username,
+        hint: "字母数字下划线，3-32 位。改完对方下次登录用新名字；他正登录着的话不用重登，也不用改密码" },
       { name: "role", label: "身份", type: "select", value: u.role, options: [
         { value: "site", label: "站点管理员（只能管分给他的网站）" },
         { value: "admin", label: "管理员（全部权限）" },
@@ -1103,6 +1105,7 @@ function editUser(id) {
     ],
     onSubmit: async (v) => {
       const body = { role: v.role, status: v.status };
+      if (v.username && v.username !== u.username) body.username = v.username;
       if (v.password) body.password = v.password;
       try {
         await Sanyi.api("/api/users/" + id, "PUT", body);
