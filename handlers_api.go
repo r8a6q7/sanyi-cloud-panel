@@ -1094,20 +1094,35 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			db.save()
 			_, _ = ensureDefaultServer()
 			db.logOp(sessionOf(r).Username, "更新站点", itoa(id))
+			// 域名/端口/https/归一这四个一变，WordPress 库里记的地址就过期了。
+			// 不改的话，访客打开域名会被 WordPress 301 甩回老地址，
+			// 证书和归一看着都白做了（详见 wp_site_addr_sync.go 开头）。
+			addrChanged := s.Domain != origSite.Domain ||
+				sitePortOf(*s) != sitePortOf(origSite) ||
+				s.ForceHTTPS != origSite.ForceHTTPS ||
+				s.PreferWWW != origSite.PreferWWW
+			snap := *s
+			addrNote := wpAddrSyncNote(snap, addrChanged)
+			withNote := func(msg string) string {
+				if addrNote == "" {
+					return msg
+				}
+				return msg + "。" + addrNote
+			}
 			// 解绑域名这种事得说清楚"现在怎么打开"，不然用户以为把站改坏了
 			if oldDomain != "" && strings.TrimSpace(s.Domain) == "" {
 				now := sitePortOf(*s)
 				switch {
 				case now != 80 && now != oldPort:
-					okJSON(w, nil, "域名已解绑。80 端口已经被别的网站占着，这个站自动换到 "+itoa(now)+" 了，用 IP:"+itoa(now)+" 打开")
+					okJSON(w, nil, withNote("域名已解绑。80 端口已经被别的网站占着，这个站自动换到 "+itoa(now)+" 了，用 IP:"+itoa(now)+" 打开"))
 				case now == 80:
-					okJSON(w, nil, "域名已解绑，这个站现在用服务器 IP 直接打开")
+					okJSON(w, nil, withNote("域名已解绑，这个站现在用服务器 IP 直接打开"))
 				default:
-					okJSON(w, nil, "域名已解绑，这个站现在用 IP:"+itoa(now)+" 打开")
+					okJSON(w, nil, withNote("域名已解绑，这个站现在用 IP:"+itoa(now)+" 打开"))
 				}
 				return
 			}
-			okJSON(w, nil, "站点已更新")
+			okJSON(w, nil, withNote("站点已更新"))
 			return
 		}
 	}

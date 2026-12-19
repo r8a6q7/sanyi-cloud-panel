@@ -863,17 +863,47 @@ func runOnboard(req onboardRequest, user string) {
 		}
 	}
 
+	// 4.5) 把 WordPress 库里记的站点地址对齐。
+	// 一条龙把域名、https、地址归一这几样刚定下来，库里要是还记着 IP:端口，
+	// 访客一打开就被 WordPress 301 甩回去——证书白签、归一白设。
+	addrNote := ""
+	storeMu.Lock()
+	var siteSnap Site
+	siteFound := false
+	for i := range db.Sites {
+		if db.Sites[i].ID == siteID {
+			siteSnap = db.Sites[i]
+			siteFound = true
+			break
+		}
+	}
+	storeMu.Unlock()
+	if siteFound {
+		changed, note := syncWordPressForSite(siteSnap)
+		if changed {
+			storeMu.Lock()
+			db.logOp(user, "同步 WordPress 地址", siteSnap.Name)
+			storeMu.Unlock()
+		} else if note != "" {
+			addrNote = "另外：" + note
+		}
+	}
+
 	// 5) 收尾
 	storeMu.Lock()
 	db.logOp(user, "一条龙建站", req.Domain+" → "+siteName)
 	storeMu.Unlock()
+	tail := ""
+	if addrNote != "" {
+		tail = "。" + addrNote
+	}
 	switch {
 	case !certOK && req.DoCert:
-		onboardJob.finish(-1, "网站建好了，但证书没签下来（原因在上面那一步）。站能访问，只是还是 http；去「网站加密锁」再点一次就行——要是老是说 80 端口连不上，那儿有个「换个方式签（加 TXT 记录）」的按钮，不碰 80 端口也能签")
+		onboardJob.finish(-1, "网站建好了，但证书没签下来（原因在上面那一步）。站能访问，只是还是 http；去「网站加密锁」再点一次就行——要是老是说 80 端口连不上，那儿有个「换个方式签（加 TXT 记录）」的按钮，不碰 80 端口也能签"+tail)
 	case !redirectDone && req.DoRedirect && certOK:
-		onboardJob.finish(-1, "网站和证书都好了，只有地址归一没成（原因在上面那一步）。两个地址现在都能打开，不影响用")
+		onboardJob.finish(-1, "网站和证书都好了，只有地址归一没成（原因在上面那一步）。两个地址现在都能打开，不影响用"+tail)
 	default:
-		onboardJob.finish(1, "")
+		onboardJob.finish(1, tail)
 	}
 }
 

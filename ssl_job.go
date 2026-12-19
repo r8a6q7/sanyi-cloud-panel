@@ -479,6 +479,10 @@ func finishCertInstall(cert *SSLCert, domain, user string) {
 		return
 	}
 	sslJob.markStep(5, stepOK, "网站已经用上新证书")
+	// 证书一装好，这个站"该有的地址"就从 http 变成 https。
+	// WordPress 库里还记着 http:// 的话，访客打开 https 会被 WP 301 甩回 http，
+	// 看着像证书没生效。这一步顺手把库里的地址对齐。
+	addrNote := syncWordPressForDomain(cert.Domain)
 	// 证书管的名字可能有两个，给用户看中文，别甩一串 xn--
 	done := cnOr(cert.Domain, cert.Domain)
 	if len(cert.Domains) > 1 {
@@ -492,7 +496,11 @@ func finishCertInstall(cert *SSLCert, domain, user string) {
 	if len(cert.Domains) > 1 {
 		tail = " 现在都能访问了"
 	}
-	sslJob.succeed(domain, "证书申请成功，已经装好。"+done+tail)
+	msg := "证书申请成功，已经装好。" + done + tail
+	if addrNote != "" {
+		msg += "。另外，" + addrNote
+	}
+	sslJob.succeed(domain, msg)
 }
 
 // runSSLRenew 后台续期。
@@ -564,5 +572,11 @@ func runSSLRenew(domain string, force bool, user string) {
 	if until != "" {
 		sslJob.setExpiry(until)
 	}
-	sslJob.succeed(domain, "证书已续期。新证书有效期已经更新")
+	msg := "证书已续期。新证书有效期已经更新"
+	// 续期后同样对一遍 WordPress 地址：这次可能才把 www 带进来，
+	// 站点从"只有 http"变成"有 https"的情况也在这一句里收口。
+	if note := syncWordPressForDomain(domain); note != "" {
+		msg += "。另外，" + note
+	}
+	sslJob.succeed(domain, msg)
 }
