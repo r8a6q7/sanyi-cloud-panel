@@ -188,7 +188,7 @@ func checkArchiveFits(archive, destRoot string) error {
 // 落盘之后 nginx 默认会把目标内容原样吐到公网上。自己打的备份包则要保留，
 // 软的链接也是站点的一部分（wp-content/cache 之类）。
 //
-// 跳过而不是整包拒绝：宝塔的站经常带几个无害的软链接，整包拒了用户就卡死在这，
+// 跳过而不是整包拒绝：从别的面板搬来的站经常带几个无害的软链接，整包拒了用户就卡死在这，
 // 而且他也不知道怎么改包。跳过了顶多少一个链接，站照样能跑。
 func extractTarGz(archive, destRoot string, skipLinks bool) (skipped int, err error) {
 	if err := checkArchiveFits(archive, destRoot); err != nil {

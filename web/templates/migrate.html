@@ -1,4 +1,4 @@
-{{define "page_title"}}从宝塔搬过来{{end}}
+{{define "page_title"}}从其他面板搬过来{{end}}
 {{define "crumb"}}把旧面板上的网站和数据库接过来，原来的东西一个都不删{{end}}
 
 {{define "content"}}
@@ -16,7 +16,7 @@
   <div class="card-head">
     <div>
       <h3>一、这台机器上已经有的站</h3>
-      <p class="sub">从宝塔卸下来之后，网站文件还在原来的目录里。这里能看见它们，勾上就能接管</p>
+      <p class="sub">从旧面板卸下来之后，网站文件还在原来的目录里。这里能看见它们，勾上就能接管</p>
     </div>
     <button class="btn" id="rescan-btn" onclick="scan()">重新扫一遍</button>
   </div>
@@ -30,7 +30,7 @@
   <div class="card-head">
     <div>
       <h3>二、从别的机器整台搬过来</h3>
-      <p class="sub">旧机器（宝塔那台）上跑一条命令，网站、数据库、证书打成一个包，传到这儿一次导完</p>
+      <p class="sub">旧机器（跑着旧面板的那台）上跑一条命令，网站、数据库、证书打成一个包，传到这儿一次导完</p>
     </div>
     <button class="btn btn-primary" onclick="pickPkg()">上传迁移包</button>
   </div>
@@ -44,7 +44,7 @@
         <b>第 3 步</b>：点右上角「上传迁移包」把它传进来，勾要搬的站点，一次导完。
       </div>
     </div>
-    <div id="pkg-wrap"><p class="sub">还没传包。单个站的包也能传（宝塔「备份」里导出的一般在 /www/backup/site 和 /www/backup/database）</p></div>
+    <div id="pkg-wrap"><p class="sub">还没传包。单个站的包也能传（旧面板「备份」里导出的一般在 /www/backup/site 和 /www/backup/database）</p></div>
   </div>
 </div>
 {{end}}
@@ -76,7 +76,7 @@ function renderEnv() {
   const box = document.getElementById("env-box");
   if (!e.note) { box.innerHTML = ""; return; }
   // 只有"能直接干"的时候才是中性提示，其余都得让人看见。
-  // 宝塔面板进程还在跑是最危险的一条（抢端口、抢配置），必须标红。
+  // 旧面板进程还在跑是最危险的一条（抢端口、抢配置），必须标红。
   const bad = e.panel_alive || e.nginx_alive || (!e.nginx_ok && e.web_count > 0);
   let extra = "";
   if (e.warn) {

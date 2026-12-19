@@ -56,7 +56,7 @@ type fleetPreview struct {
 }
 
 // readFleetManifest 在解开的包里找 manifest.json。
-// 宝塔的包常带一层目录，所以"根目录"和"唯一子目录"两处都找。
+// 旧面板的包常带一层目录，所以"根目录"和"唯一子目录"两处都找。
 func readFleetManifest(xdir string) (*fleetManifest, string, error) {
 	cands := []string{xdir}
 	if ents, err := os.ReadDir(xdir); err == nil && len(ents) == 1 && ents[0].IsDir() {
@@ -333,7 +333,7 @@ func apiMigrateImportFleet(w http.ResponseWriter, r *http.Request) {
 
 // importBtCert 把旧机器带过来的证书装上。
 //
-// 目录里可能是宝塔的 privkey.pem + fullchain.pem，也可能是别的面板的
+// 目录里可能是旧面板的 privkey.pem + fullchain.pem，也可能是别的面板的
 // key.pem + cert.pem，几种常见名字都认。装之前照样验一遍：
 // 解析得了、私钥能和证书对上，才写进台账并重发 nginx——一对错的证书
 // 会让整台机器的 nginx 起不来，不能先装上再说。
@@ -383,7 +383,7 @@ func importBtCert(srcDir, domain string) (string, error) {
 		return "", fmt.Errorf("%s", why)
 	}
 
-	// 宝塔那边申请的证书通常一张管 www + 裸域两个名字，
+	// 旧面板那边申请的证书通常一张管 www + 裸域两个名字，
 	// 名单要照证书文件里的 SAN 记下来，不然绑 www 的站搬过来 https 就哑了。
 	names := readCertDNSNames(cp)
 
@@ -398,7 +398,7 @@ func importBtCert(srcDir, domain string) (string, error) {
 			db.Certs[i].CertPath = cp
 			db.Certs[i].KeyPath = kp
 			db.Certs[i].Domains = names
-			db.Certs[i].Remark = "从宝塔整机包导入"
+			db.Certs[i].Remark = "从旧面板整机包导入"
 			db.Certs[i].CreatedAt = now()
 			updated = true
 			break
@@ -408,7 +408,7 @@ func importBtCert(srcDir, domain string) (string, error) {
 		db.Certs = append(db.Certs, SSLCert{
 			ID: db.next("ssl_certs"), Domain: domain, Domains: names, Issuer: issuer,
 			ValidFrom: vf, ValidTo: vt, Status: "valid",
-			CertPath: cp, KeyPath: kp, Remark: "从宝塔整机包导入", CreatedAt: now(),
+			CertPath: cp, KeyPath: kp, Remark: "从旧面板整机包导入", CreatedAt: now(),
 		})
 	}
 	db.save()

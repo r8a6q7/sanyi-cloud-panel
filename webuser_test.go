@@ -8,7 +8,7 @@ import (
 )
 
 // 站点文件的属主必须跟着 nginx/php 的运行用户走。
-// 以前这里写死 www-data：宝塔是 www、OpenCloudOS 是 nginx，两边都 chown 失败，
+// 以前这里写死 www-data：旧面板是 www、OpenCloudOS 是 nginx，两边都 chown 失败，
 // 表现是"WordPress 装好了，但文件权限没改对"——站其实装好了，用户以为整块坏了。
 
 func TestDetectWebUserFindsRealAccount(t *testing.T) {

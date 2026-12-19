@@ -1,4 +1,4 @@
-// 宝塔搬迁：把旧面板上的站和库，接过来。
+// 旧面板搬迁：把旧面板上的站和库，接过来。
 //
 // 为什么单独做一个文件、单独做一个页面：这事跟日常建站不是一个心智。
 // 建站是"从零开始"，搬迁是"别把我的东西弄坏"——用户在这一步最紧张，
@@ -6,12 +6,12 @@
 //
 // 两种现场，处理方式完全不同：
 //
-//	一、同一台机器：宝塔卸了，网站文件、nginx 配置、数据库都还在原地。
+//	一、同一台机器：旧面板卸了，网站文件、nginx 配置、数据库都还在原地。
 //	   这时候不该重新灌一遍数据（几百 MB 白搬，还可能覆盖），
 //	   只要把现有的东西登记进台账，再把 nginx 配置换成面板这一套就能接管。
 //	   这条路不碰一个网站文件、不碰一行库数据。
 //
-//	二、另一台机器：用户从宝塔导出备份包传上来，解包 → 建站 → 灌数据。
+//	二、另一台机器：用户从旧面板导出备份包传上来，解包 → 建站 → 灌数据。
 //
 // 两条路守同一条铁律：已经在跑的东西绝不覆盖。宁可少收编一个，
 // 也不能让用户原来的站出问题。
@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	// 宝塔的几个固定落点。写死而不做成可配置，是为了不给"读到别的目录"留口子。
+	// 旧面板的几个固定落点。写死而不做成可配置，是为了不给"读到别的目录"留口子。
 	btPanelDir   = "/www/server/panel"
 	btNginxBin   = "/www/server/nginx/sbin/nginx"
 	btVhostDir   = "/www/server/panel/vhost/nginx"
@@ -72,17 +72,17 @@ type adoptItem struct {
 	Reason string `json:"reason"`
 }
 
-// btEnv 这台机器上宝塔留下的痕迹。先看清楚现场再动手。
+// btEnv 这台机器上旧面板留下的痕迹。先看清楚现场再动手。
 type btEnv struct {
-	PanelAlive    bool   `json:"panel_alive"`    // 宝塔面板的进程还在跑（最危险）
+	PanelAlive    bool   `json:"panel_alive"`    // 旧面板的进程还在跑（最危险）
 	PanelLeftover bool   `json:"panel_leftover"` // 目录还在但进程没了，只是残留
-	NginxAlive    bool   `json:"nginx_alive"`    // 宝塔自带的 nginx 还在（这个最要命）
+	NginxAlive    bool   `json:"nginx_alive"`    // 旧面板自带的 nginx 还在（这个最要命）
 	NginxOK       bool   `json:"nginx_ok"`       // 系统 nginx 可用，面板能发配置
 	WebRoot       string `json:"web_root"`
 	WebExists     bool   `json:"web_exists"`
 	WebCount      int    `json:"web_count"`
 	VhostCount    int    `json:"vhost_count"`
-	Backups       int    `json:"backups"` // 宝塔备份目录里有多少个包
+	Backups       int    `json:"backups"` // 旧面板备份目录里有多少个包
 	Note          string `json:"note"`
 	// Warn 是"某一项没读出来"的说明（比如数据库列表要 root 权限）。
 	// 不写进 Note，是因为 Note 讲的是整体结论，混进去会让结论变糊。
@@ -92,7 +92,7 @@ type btEnv struct {
 var (
 	// server_name a.com b.com www.a.com;
 	btServerNameRe = regexp.MustCompile(`(?m)^\s*server_name\s+([^;]+);`)
-	// 宝塔引 PHP 的两种写法：include enable-php-74.conf / fastcgi_pass unix:/tmp/php-cgi-74.sock
+	// 旧面板引 PHP 的两种写法：include enable-php-74.conf / fastcgi_pass unix:/tmp/php-cgi-74.sock
 	btPHPEnableRe = regexp.MustCompile(`enable-php-(\d)(\d+)\.conf`)
 	btPHPSockRe   = regexp.MustCompile(`php-cgi-(\d)(\d+)\.sock`)
 	btPHPPathRe   = regexp.MustCompile(`/www/server/php/(\d)(\d+)/`)
@@ -106,7 +106,7 @@ var (
 // probeBtEnv 先看清楚这台机器上有什么，再决定能不能接手。
 func probeBtEnv() btEnv {
 	e := btEnv{WebRoot: NginxWebRoot}
-	// 只看目录在不在没用：宝塔卸了目录还留着，会让人以为永远接管不了。
+	// 只看目录在不在没用：旧面板卸了目录还留着，会让人以为永远接管不了。
 	// 真正危险的是它还在跑——那才抢端口、抢 nginx 配置。
 	if st, err := os.Stat(btPanelDir); err == nil && st.IsDir() {
 		e.PanelLeftover = true
@@ -136,25 +136,25 @@ func probeBtEnv() btEnv {
 
 	switch {
 	case e.PanelAlive:
-		e.Note = "宝塔面板现在还在跑，它会跟三亿控云抢 80 端口和 nginx 配置。" +
+		e.Note = "旧面板现在还在跑，它会跟三亿控云抢 80 端口和 nginx 配置。" +
 			"先把它停掉：执行 /etc/init.d/bt stop，再刷新这页。这一步不做，接管了也是两边打架。"
 	case e.NginxAlive:
-		e.Note = "这台机器上还有宝塔自带的 nginx（/www/server/nginx）。两边同时跑会抢 80 端口，" +
-			"接管前先停掉宝塔：执行 /etc/init.d/bt stop，再把宝塔的 nginx 停掉。"
+		e.Note = "这台机器上还有旧面板自带的 nginx（/www/server/nginx）。两边同时跑会抢 80 端口，" +
+			"接管前先停掉旧面板：执行 /etc/init.d/bt stop，再把旧面板的 nginx 停掉。"
 	case !e.NginxOK && e.WebExists && e.WebCount > 0:
 		e.Note = "网站文件在，但这台机器的 nginx 还没装好。先把 nginx 装起来，再回来接管。"
 	case e.WebExists && e.WebCount > 0:
 		e.Note = "看到 " + itoa(e.WebCount) + " 个网站目录，可以接管。接管只登记，不覆盖任何文件。"
 	case e.Backups > 0:
-		e.Note = "这台机器没有现成的网站目录，但宝塔备份目录里有 " + itoa(e.Backups) + " 个包，可以上传导入。"
+		e.Note = "这台机器没有现成的网站目录，但旧面板备份目录里有 " + itoa(e.Backups) + " 个包，可以上传导入。"
 	default:
-		e.Note = "这台机器上没找到宝塔留下的网站或备份。如果你是从另一台机器搬，去下面的「传备份包」上传。"
+		e.Note = "这台机器上没找到旧面板留下的网站或备份。如果你是从另一台机器搬，去下面的「传备份包」上传。"
 	}
 	return e
 }
 
-// btProcessRunning 宝塔的两个常驻进程在不在。
-// 用 pgrep 而不是读端口：宝塔可以改端口，但进程名改不了。
+// btProcessRunning 旧面板的两个常驻进程在不在。
+// 用 pgrep 而不是读端口：旧面板可以改端口，但进程名改不了。
 func btProcessRunning() bool {
 	out, code, err := runArgs("pgrep", []string{"-f", "BT-Panel|BT-Task"}, 3*time.Second)
 	return err == nil && code == 0 && strings.TrimSpace(out) != ""
@@ -213,7 +213,7 @@ func scanAdoptSites(known map[string]bool) []adoptItem {
 
 		it.Domain, it.PHPVer, docRoot, it.HasConf, it.ConfFrom = readBtVhost(name)
 		if it.Domain == "" {
-			// 没有配置就按目录名当域名。宝塔的目录名本来就是域名。
+			// 没有配置就按目录名当域名。旧面板的目录名本来就是域名。
 			if looksLikeDomain(name) {
 				it.Domain = name
 			} else {
@@ -249,7 +249,7 @@ func scanAdoptSites(known map[string]bool) []adoptItem {
 		}
 		if it.Can && panelAlive {
 			it.Can = false
-			it.Reason = "宝塔还在跑，先执行 /etc/init.d/bt stop 把它停掉，再接管"
+			it.Reason = "旧面板还在跑，先执行 /etc/init.d/bt stop 把它停掉，再接管"
 		}
 
 		it.Size = dirSize(root)
@@ -262,7 +262,7 @@ func scanAdoptSites(known map[string]bool) []adoptItem {
 }
 
 // readBtVhost 从几个可能的位置把站点的域名和 PHP 版本读出来。
-// 顺序：宝塔的 vhost → 面板自己的 conf。都读不到就返回空，由调用方兜底。
+// 顺序：旧面板的 vhost → 面板自己的 conf。都读不到就返回空，由调用方兜底。
 func readBtVhost(name string) (domain, phpVer, docRoot string, has bool, from string) {
 	cands := []string{
 		filepath.Join(btVhostDir, name+".conf"),
@@ -349,8 +349,8 @@ func doctRootInside(siteDir, docRoot string) bool {
 
 // pickImportDocRoot 导入的包该把哪个目录当网站根。
 //
-// 宝塔导出的站直接就是站点目录；但 Laravel / ThinkPHP 导出的是整个工程，
-// 真正的入口在 public/index.php。按宝塔的习惯猜一下：根上有 index.php 就用根，
+// 旧面板导出的站直接就是站点目录；但 Laravel / ThinkPHP 导出的是整个工程，
+// 真正的入口在 public/index.php。按旧面板的习惯猜一下：根上有 index.php 就用根，
 // 只有 public/ 里有入口就用 public。猜错也只是首页 404，文件一个没动。
 func pickImportDocRoot(root string) string {
 	if fileExists(filepath.Join(root, "index.php")) || fileExists(filepath.Join(root, "index.html")) {
@@ -420,7 +420,7 @@ func copyNoSymlink(src, dst string) (skipped int, err error) {
 }
 
 // btPHPVersionOf 从 nginx 配置里认 PHP 版本。三种写法都要认，
-// 因为宝塔不同年份生成的配置不一样。
+// 因为旧面板不同年份生成的配置不一样。
 func btPHPVersionOf(raw []byte) string {
 	for _, re := range []*regexp.Regexp{btPHPEnableRe, btPHPSockRe, btPHPPathRe} {
 		if m := re.FindSubmatch(raw); m != nil {
@@ -522,16 +522,16 @@ func resolvePHP(name, root string) (usePHP bool, ver, note string) {
 	return true, rawVer, ""
 }
 
-// hasBtRewrite 宝塔给这个站配过伪静态没有。配过的话接管时要把规则带过来，
+// hasBtRewrite 旧面板给这个站配过伪静态没有。配过的话接管时要把规则带过来，
 // 否则 WordPress 首页能开、内页全 404——用户会以为搬迁把站搞坏了。
 func hasBtRewrite(name string) bool {
 	_, err := os.Stat(filepath.Join(btRewriteDir, name+".conf"))
 	return err == nil
 }
 
-// btRewriteBlock 把宝塔的伪静态规则读出来。读不到返回空。
+// btRewriteBlock 把旧面板的伪静态规则读出来。读不到返回空。
 //
-// 宝塔这个文件里就是一个完整的 location 块（WordPress 是 location / {...}），
+// 旧面板这个文件里就是一个完整的 location 块（WordPress 是 location / {...}），
 // 所以拿回来是替换掉我们默认那个 location /，不是并排加——并排加就是
 // "duplicate location"，nginx 直接不认。
 func btRewriteBlock(name string) string {
@@ -706,10 +706,10 @@ func apiMigrateAdopt(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "这台机器的 nginx 用不了，接管了也打不开站。先把 nginx 装好再来", 1)
 		return
 	}
-	// 页面上会把宝塔在跑时的那几项禁用掉，但接口不能只靠页面拦——
+	// 页面上会把旧面板在跑时的那几项禁用掉，但接口不能只靠页面拦——
 	// 直接发一个请求就绕过去了，然后两边面板抢同一份 nginx 配置。
 	if btProcessRunning() {
-		failJSON(w, "宝塔面板现在还在跑。先执行 /etc/init.d/bt stop 把它停掉，"+
+		failJSON(w, "旧面板现在还在跑。先执行 /etc/init.d/bt stop 把它停掉，"+
 			"不然两边的 nginx 配置会互相顶掉。停完刷新页面再来", 1)
 		return
 	}
@@ -740,7 +740,7 @@ func apiMigrateAdopt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	db.logOp(sessionOf(r).Username, "从宝塔接管",
+	db.logOp(sessionOf(r).Username, "从旧面板接管",
 		fmt.Sprintf("站 %d 个、库 %d 个，成功 %d 项失败 %d 项", len(siteNames), len(dbNames), good, bad))
 	msg := fmt.Sprintf("接管完成：成功 %d 项", good)
 	if bad > 0 {
@@ -775,7 +775,7 @@ func adoptOneSite(name string) (bool, string) {
 		return false, "域名「" + domain + "」里有不认识的字符，不敢往配置里写"
 	}
 
-	// 宝塔的站有两种根：普通站就是站点目录，Laravel/ThinkPHP 这类框架站
+	// 旧面板的站有两种根：普通站就是站点目录，Laravel/ThinkPHP 这类框架站
 	// 会把根设成下面的 public。只认站点目录的话，接过来首页能开、
 	// 点任何链接都 404，用户会以为搬迁把站搞坏了。
 	// 只认站点目录里面的子目录：指向外面的（比如 /etc）一律不采信。
@@ -819,7 +819,7 @@ func adoptOneSite(name string) (bool, string) {
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: name, Domain: domain, RootPath: siteDir, DocRoot: docField, Port: 80,
 		PHPEnabled: b2i(php), PHPVersion: phpVer, Status: 1,
-		Remark: "从宝塔接管", OwnerID: owner, CreatedAt: now(),
+		Remark: "从旧面板接管", OwnerID: owner, CreatedAt: now(),
 	})
 	db.save()
 	msg := "已接管，网站文件没动"
@@ -884,7 +884,7 @@ func adoptOneDB(name string, creds map[string]adoptItem) (bool, string) {
 		ID: id, Name: name, DbType: "mysql", Charset: "utf8mb4",
 		Account: user, Password: pass, Host: "localhost",
 		SiteName: siteName, Size: realDatabaseSize(name),
-		Remark: "从宝塔接管", CreatedAt: now(),
+		Remark: "从旧面板接管", CreatedAt: now(),
 	})
 	db.save()
 
@@ -916,7 +916,7 @@ func b2i(b bool) int {
 	return 0
 }
 
-// ---------- 五、传宝塔备份包 ----------
+// ---------- 五、传旧面板备份包 ----------
 
 // btPackage 传上来的一个包，识别结果。
 type btPackage struct {
@@ -930,7 +930,7 @@ type btPackage struct {
 	Fleet []fleetPreview `json:"fleet,omitempty"`
 }
 
-// apiMigrateUpload 收一个宝塔备份包，解开，认一认它是什么。
+// apiMigrateUpload 收一个旧面板备份包，解开，认一认它是什么。
 //
 // 认错比认不出更糟：用户点一下"确认导入"，结果把 A 站的包导成了 B 站。
 // 所以这里只做"猜"，把猜的结果交给用户看，让他确认或者改。
@@ -938,7 +938,7 @@ func apiMigrateUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<30)
 	file, hdr, err := r.FormFile("file")
 	if err != nil || hdr == nil {
-		failJSON(w, "没收到文件。选一个宝塔导出的备份包再传", 1)
+		failJSON(w, "没收到文件。选一个旧面板导出的备份包再传", 1)
 		return
 	}
 	defer file.Close()
@@ -1011,7 +1011,7 @@ func sniffBtPackage(pkg, lowerName, origName string) (*btPackage, error) {
 	}
 
 	if !isArchiveName(lowerName) {
-		return nil, fmt.Errorf("不认识的格式。宝塔备份一般是 .tar.gz、.zip 或 .sql.gz")
+		return nil, fmt.Errorf("不认识的格式。旧面板备份一般是 .tar.gz、.zip 或 .sql.gz")
 	}
 	skippedLinks, err := extractAny(pkg, lowerName, xdir)
 	if err != nil {
@@ -1021,7 +1021,7 @@ func sniffBtPackage(pkg, lowerName, origName string) (*btPackage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("解开了但读不到内容")
 	}
-	// 只有一层目录时，把那一层当根——宝塔的站点包就是这样：
+	// 只有一层目录时，把那一层当根——旧面板的站点包就是这样：
 	// 包里是 www.example.com/ 一个目录，里面才是网站文件。
 	inner := xdir
 	if len(ents) == 1 && ents[0].IsDir() {
@@ -1146,7 +1146,7 @@ func isWebsiteEntry(name string) bool {
 }
 
 // guessSiteName 从备份文件名猜站名：www.example.com_20250101_120000_abc.tar.gz
-// 宝塔的命名是「域名_日期_时分秒_随机」，从右边切三段就剩域名。
+// 旧面板的命名是「域名_日期_时分秒_随机」，从右边切三段就剩域名。
 func guessSiteName(fn string) string {
 	base := stripArchiveExt(filepath.Base(fn))
 	parts := strings.Split(base, "_")
@@ -1241,7 +1241,7 @@ func renderNginxConfAdopt(name, domain, root string, port int, php bool, phpVer,
 	if php {
 		idx = "index index.php index.html;"
 	}
-	return "# 三亿控云生成 - 从宝塔接管 " + name + "\n" +
+	return "# 三亿控云生成 - 从旧面板接管 " + name + "\n" +
 		"server {\n" +
 		"    listen " + itoa(port) + ";\n" +
 		"    server_name " + serverName + ";\n" +
@@ -1267,7 +1267,7 @@ func indentText(s, prefix string) string {
 
 // ---------- 七、解包 ----------
 
-// extractAny 按后缀挑解包方式。zip 是宝塔的另一个选项，
+// extractAny 按后缀挑解包方式。zip 是旧面板的另一个选项，
 // 很多用户备份出来就是 zip。
 func extractAny(pkg, lowerName, dest string) (int, error) {
 	if strings.HasSuffix(lowerName, ".zip") {
@@ -1424,7 +1424,7 @@ func apiMigrateImport(w http.ResponseWriter, r *http.Request) {
 
 // importBtSite 把解开的包建成一个站。
 //
-// 找"网站根"这件事必须做对：宝塔的包解开是 www.example.com/ 一层目录，
+// 找"网站根"这件事必须做对：旧面板的包解开是 www.example.com/ 一层目录，
 // 里面才是网站文件。少剥这一层，用户的站会变成 example.com/example.com/index.php。
 func importBtSite(xdir, name string) string {
 	// 单站包没有独立域名，站名当域名用（和以前一致）
@@ -1463,7 +1463,7 @@ func importBtSiteAs(xdir, name, domain string) string {
 	if cerr2 != nil {
 		return "文件没拷完：" + cerr2.Error()
 	}
-	// 搬过来的文件是 root 的。宝塔上这些文件原本属于 www，
+	// 搬过来的文件是 root 的。旧面板上这些文件原本属于 www，
 	// 不交还给 nginx/php 的用户，站能打开但后台上传、装插件、写缓存全失败。
 	if oerr := chownWebTree(root); oerr != nil {
 		return "文件到位了，但属主没交还给网站用户：" + oerr.Error()
@@ -1501,7 +1501,7 @@ func importBtSiteAs(xdir, name, domain string) string {
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: name, Domain: domain, RootPath: root, DocRoot: docField, Port: 80,
 		PHPEnabled: b2i(php), PHPVersion: phpVer, Status: 1,
-		Remark: "从宝塔备份包导入", CreatedAt: now(),
+		Remark: "从旧面板备份包导入", CreatedAt: now(),
 	})
 	db.save()
 	done = true
@@ -1545,7 +1545,7 @@ func importBtDB(xdir, name string) (string, error) {
 }
 
 // findSQLFile 在解开的包里找第一个 .sql（含 .sql.gz）。
-// 只往下看两层：宝塔的包不会埋得更深，再深就是有人在乱塞。
+// 只往下看两层：旧面板的包不会埋得更深，再深就是有人在乱塞。
 func findSQLFile(dir string) string {
 	var found string
 	depth := 0

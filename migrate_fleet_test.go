@@ -34,7 +34,7 @@ func TestReadFleetManifest(t *testing.T) {
 		t.Fatalf("读出来的内容不对：%+v dir=%s", mf, dir)
 	}
 
-	// 2) 宝塔的包习惯多套一层目录
+	// 2) 旧面板的包习惯多套一层目录
 	d2 := t.TempDir()
 	inner := filepath.Join(d2, "sanyi-migrate-20261214")
 	if err := os.MkdirAll(inner, 0o700); err != nil {
@@ -179,7 +179,7 @@ func TestImportBtCert(t *testing.T) {
 		if _, err := os.Stat(cp); err != nil {
 			t.Fatal("证书没落到 ssl 目录")
 		}
-		// 宝塔叫 privkey.pem，我们统一叫 key.pem
+		// 旧面板叫 privkey.pem，我们统一叫 key.pem
 		if _, err := os.Stat(kp); err != nil {
 			t.Fatal("私钥没按我们的命名 key.pem 落盘")
 		}

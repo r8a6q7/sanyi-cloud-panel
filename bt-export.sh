@@ -1,12 +1,12 @@
 #!/bin/bash
 # ============================================================
-#  三亿控云 · 宝塔搬出脚本
+#  三亿控云 · 旧面板搬出脚本
 #
-#  这是什么：在【旧机器（宝塔那台）】上跑一次，把整台机器的
+#  这是什么：在【旧机器（旧面板那台）】上跑一次，把整台机器的
 #            网站文件、数据库、SSL 证书打成一个包。
-#            然后把这个包传到新机器面板的「宝塔搬迁」页，一批导进去。
+#            然后把这个包传到新机器面板的「旧面板搬迁」页，一批导进去。
 #
-#  怎么用（在宝塔那台上，root 执行）：
+#  怎么用（在旧面板那台上，root 执行）：
 #     curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/bt-export.sh -o /tmp/bt-export.sh
 #     bash /tmp/bt-export.sh
 #
@@ -25,7 +25,7 @@ warn(){ printf "${Y}[!]${N} %s\n"  "$1"; }
 err(){  printf "${R}[X]${N} %s\n"  "$1"; }
 
 echo "=============================================="
-echo "  三亿控云 · 宝塔搬出（只读，不动旧机器）"
+echo "  三亿控云 · 旧面板搬出（只读，不动旧机器）"
 echo "=============================================="
 
 if [ "$(id -u)" != "0" ]; then
@@ -35,16 +35,16 @@ fi
 
 mkdir -p "$WORK/sites" "$WORK/dbs" "$WORK/certs" || { err "建不了临时目录 $WORK，看磁盘空间"; exit 1; }
 
-# ---------- 1. 先看这台机器是不是宝塔 ----------
+# ---------- 1. 先看这台机器是不是旧面板 ----------
 BT_ROOT=""
 if [ -d /www/server/panel ]; then
   BT_ROOT=/www/server/panel
-  ok "认出宝塔面板：$BT_ROOT"
+  ok "认出旧面板：$BT_ROOT"
 elif [ -d /www/wwwroot ]; then
-  warn "没找到宝塔面板目录，但找到了 /www/wwwroot，按网站目录直接打包"
+  warn "没找到旧面板目录，但找到了 /www/wwwroot，按网站目录直接打包"
 else
-  err "这台机器上没有宝塔（/www/wwwroot 也不存在）。"
-  err "如果你只是想搬单个网站，直接在面板「宝塔搬迁」页上传网站压缩包就行。"
+  err "这台机器上没有旧面板（/www/wwwroot 也不存在）。"
+  err "如果你只是想搬单个网站，直接在面板「旧面板搬迁」页上传网站压缩包就行。"
   exit 1
 fi
 
@@ -56,7 +56,7 @@ clean_val() { printf '%s' "$1" | sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+
 domains_json() { printf '%s' "$1" | awk '{for(i=1;i<=NF;i++){printf "%s\"%s\"", (i>1?",":""), $i}}'; }
 
 # ---------- 2. 列出这台机器的网站 ----------
-# 优先用宝塔的 nginx 配置：那里有域名、目录、PHP 版本，最准。
+# 优先用旧面板的 nginx 配置：那里有域名、目录、PHP 版本，最准。
 # 没有配置时才退回扫 /www/wwwroot 目录。
 declare -a S_NAME S_ROOT S_DOMAINS S_PHP
 if ls /www/server/panel/vhost/nginx/*.conf >/dev/null 2>&1; then
@@ -73,7 +73,7 @@ if ls /www/server/panel/vhost/nginx/*.conf >/dev/null 2>&1; then
     S_NAME+=("$n"); S_ROOT+=("$root"); S_DOMAINS+=("$dom"); S_PHP+=("$phpv")
   done
 else
-  warn "没有宝塔的 nginx 配置，按 /www/wwwroot 下的目录打包"
+  warn "没有旧面板的 nginx 配置，按 /www/wwwroot 下的目录打包"
   for d in /www/wwwroot/*; do
     [ -d "$d" ] || continue
     n=$(basename "$d")
@@ -99,10 +99,10 @@ for c in /www/server/mysql/bin/mysqldump mysqldump mariadb-dump; do
   if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then DUMP_BIN="$c"; break; fi
 done
 
-# 宝塔的 root 密码藏在面板配置里；也有机器用 /root/.my.cnf。都试一遍。
+# 旧面板的 root 密码藏在面板配置里；也有机器用 /root/.my.cnf。都试一遍。
 MYSQL_ARG=()
 try_mysql() {
-  # 依次试：无参（socket 认证）→ /root/.my.cnf → 宝塔面板里记的密码
+  # 依次试：无参（socket 认证）→ /root/.my.cnf → 旧面板里记的密码
   if "$MYSQL_BIN" -e "select 1" >/dev/null 2>&1; then MYSQL_ARG=(); return 0; fi
   if "$MYSQL_BIN" --defaults-file=/root/.my.cnf -e "select 1" >/dev/null 2>&1; then MYSQL_ARG=(--defaults-file=/root/.my.cnf); return 0; fi
   if [ -n "$BT_ROOT" ] && [ -f "$BT_ROOT/config/config.json" ]; then
@@ -111,7 +111,7 @@ try_mysql() {
       if "$MYSQL_BIN" -uroot -p"$p" -e "select 1" >/dev/null 2>&1; then MYSQL_ARG=(-uroot -p"$p"); return 0; fi
     fi
   fi
-  # 最后一招：/www/server/panel/data/default.pl 里存着宝塔的 root 密码（老版本）
+  # 最后一招：/www/server/panel/data/default.pl 里存着旧面板的 root 密码（老版本）
   if [ -n "$BT_ROOT" ] && [ -f "$BT_ROOT/data/default.pl" ]; then
     p=$(head -1 "$BT_ROOT/data/default.pl" 2>/dev/null | tr -d '\n\r')
     if [ -n "$p" ] && "$MYSQL_BIN" -uroot -p"$p" -e "select 1" >/dev/null 2>&1; then MYSQL_ARG=(-uroot -p"$p"); return 0; fi
@@ -124,7 +124,7 @@ if [ -n "$MYSQL_BIN" ] && [ -n "$DUMP_BIN" ] && try_mysql; then
   DB_OK=1
   ok "数据库能连上（$MYSQL_BIN），会一起导出"
 else
-  warn "连不上数据库，这次只搬网站文件和证书。数据库可以在宝塔里单独导出 .sql 再传"
+  warn "连不上数据库，这次只搬网站文件和证书。数据库可以在旧面板里单独导出 .sql 再传"
 fi
 
 # ---------- 4. 逐站打包 ----------
@@ -160,7 +160,7 @@ while [ "$i" -lt "$N_SITES" ]; do
   done
   [ -n "$site_dbs" ] && echo "    用的库：$site_dbs"
 
-  # 证书：宝塔把证书放在 vhost/cert/<站名>/
+  # 证书：旧面板把证书放在 vhost/cert/<站名>/
   cert_flag=0
   if [ -n "$BT_ROOT" ] && [ -d "$BT_ROOT/vhost/cert/$n" ]; then
     mkdir -p "$WORK/certs/$n"
@@ -183,7 +183,7 @@ done
 
 # ---------- 5. 导数据库 ----------
 if [ "$DB_OK" = 1 ]; then
-  # 要导的库：从站点里读到的 + 宝塔里注册的（人工建的库，没有站点也会被带上）
+  # 要导的库：从站点里读到的 + 旧面板里注册的（人工建的库，没有站点也会被带上）
   if [ -n "$BT_ROOT" ] && [ -f "$BT_ROOT/data/default.db" ] && command -v sqlite3 >/dev/null 2>&1; then
     while read -r dbn; do
       [ -n "$dbn" ] && DB_NAMES+=("$dbn")
@@ -195,7 +195,7 @@ if [ "$DB_OK" = 1 ]; then
          | grep -vE '^(mysql|information_schema|performance_schema|sys|test)$' || true)
 
   if [ -z "$UNIQ" ]; then
-    warn "没有找到要导的库（可能站不是 WordPress、宝塔里也没登记库）"
+    warn "没有找到要导的库（可能站不是 WordPress、旧面板里也没登记库）"
   fi
   for db in $UNIQ; do
     echo "--- 导库 $db"
@@ -263,7 +263,7 @@ if tar czf "$PKG" -C "$(dirname "$WORK")" "$(basename "$WORK")" 2>/dev/null; the
   echo "   证书  $(ls -d "$WORK"/certs/* 2>/dev/null | wc -l) 份"
   echo ""
   echo " 下一步，二选一："
-  echo "   A) 把上面这个包下载到电脑，在新面板「宝塔搬迁 → 上传迁移包」里传上去"
+  echo "   A) 把上面这个包下载到电脑，在新面板「旧面板搬迁 → 上传迁移包」里传上去"
   echo "      下载命令（在你自己的电脑上执行）："
   echo "        scp root@服务器IP:$PKG ."
   echo ""

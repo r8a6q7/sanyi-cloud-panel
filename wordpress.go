@@ -59,7 +59,7 @@ func hasBin(name string) bool {
 }
 
 // phpCLI 找 php 可执行文件。
-// 宝塔这类第三方装法常把 php 放在 /www/server/php/<版本>/bin/php，根本不在 PATH 里，
+// 旧面板这类第三方装法常把 php 放在 /www/server/php/<版本>/bin/php，根本不在 PATH 里，
 // 只认 PATH 会误判成"没装 PHP"，然后去装一遍，还把好好的站配成 502。
 func phpCLI() string {
 	if p, err := exec.LookPath("php"); err == nil {
@@ -464,7 +464,7 @@ func deployWordPress(opts WordPressOptions) error {
 	}
 
 	// wp 以 root 运行并加 --allow-root：不受目录穿越限制，装完统一把文件交给网站用户。
-	// 用 php 显式去跑那个 phar：php 不在 PATH 时（宝塔就是），直接调 wp 会找不到解释器。
+	// 用 php 显式去跑那个 phar：php 不在 PATH 时（旧面板就是），直接调 wp 会找不到解释器。
 	phpBin := phpCLI()
 	wp := func(extra ...string) (string, int, error) {
 		args := append([]string{wpCliPath, "--path=" + root, "--no-color", "--allow-root"}, extra...)
@@ -500,7 +500,7 @@ func deployWordPress(opts WordPressOptions) error {
 		return fmt.Errorf("伪静态没设好，不影响使用")
 	}
 	// 装完把整个站点目录交给 nginx/php 的运行用户，nginx 才能正常读写。
-	// 用户不是写死的 www-data：宝塔叫 www，OpenCloudOS 叫 nginx，写死就这一步必失败。
+	// 用户不是写死的 www-data：旧面板叫 www，OpenCloudOS 叫 nginx，写死就这一步必失败。
 	if err := chownWebTree(root); err != nil {
 		return fmt.Errorf("WordPress 装好了，但文件权限没改对：%v", err)
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 // 站点文件到底该归谁：nginx 的 worker 和 php-fpm 用的是同一个系统用户。
-// 以前这里是写死的 www-data，那是 Debian/Ubuntu 的习惯。宝塔用 www，OpenCloudOS 用 nginx，
+// 以前这里是写死的 www-data，那是 Debian/Ubuntu 的习惯。旧面板用 www，OpenCloudOS 用 nginx，
 // 两种主流环境上 chown 都会失败——一键装 WordPress 会卡在最后一步报"权限没改对"，
 // 而站其实已经装好了，用户以为整个功能坏了。
 type webAccount struct {

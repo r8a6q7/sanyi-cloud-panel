@@ -184,7 +184,7 @@ func TestInspectDirUnknown(t *testing.T) {
 
 // ---------- 伪静态内联 ----------
 
-// 宝塔的 rewrite 文件本身就是一个完整的 location 块。
+// 旧面板的 rewrite 文件本身就是一个完整的 location 块。
 // 直接拼进配置里不能把 location 挤成两个——那份配置 nginx 会直接不认。
 func TestRenderAdoptConfUsesRewriteInsteadOfDefaultLocation(t *testing.T) {
 	rewrite := "location / {\n    if (!-f $request_filename) {\n        rewrite ^(.*)$ /index.php last;\n    }\n}"

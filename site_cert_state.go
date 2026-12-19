@@ -4,7 +4,7 @@ package main
 //
 // 以前这一格只看一件事：台账里这个站填了域名没有。没填就直接显示「没域名」，
 // 后面查证书那段根本不跑。结果就是——https 明明配好了、浏览器地址栏也有小锁，
-// 面板却装作没看见，只写一句「没域名」。从宝塔搬过来的站、别人帮忙配的站，
+// 面板却装作没看见，只写一句「没域名」。从其他面板搬过来的站、别人帮忙配的站，
 // 十有八九是这种：站能用、锁也有，面板不认。
 //
 // 现在反过来：先去读这个站真正发布到 nginx 的配置，看有没有 443、
@@ -53,7 +53,7 @@ func confCertPath(name string) (certPath string, has443 bool) {
 // ---- nginx -T 视角：配置写在哪儿都能认出来 ----
 //
 // 面板自己建的站，配置一定在 sanyi-<名字>.conf 里，上面那个函数就够了。
-// 但从宝塔搬来的、别人手工加上 https 的站，配置可能叫别的名字、放在别的目录——
+// 但从旧面板搬来的、别人手工加上 https 的站，配置可能叫别的名字、放在别的目录——
 // 这时候只认文件名就会说"没加锁"，可浏览器明明有小锁。
 // 所以再加一层：把 nginx 当前生效的完整配置读出来，按 server 块切，
 // 谁的 server_name 对上这个站，它有没有 443、用的是哪张证书，一目了然。
@@ -181,7 +181,7 @@ func siteCertState(site *Site) (state, text string) {
 	certPath, has443 := confCertPath(site.Name)
 	if !has443 {
 		// 面板自己的配置里没开 https。可能这个站的配置压根不在面板手里
-		// （宝塔搬来的、别人手工配的），再去 nginx 当前生效的配置里找一遍。
+		// （旧面板搬来的、别人手工配的），再去 nginx 当前生效的配置里找一遍。
 		if b, found := tlsForSite(site.Name, site.Domain, site.RootPath); found && b.has443 {
 			has443, certPath = true, b.cert
 		}

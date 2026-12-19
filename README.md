@@ -177,7 +177,7 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
       建站、建库、铺程序、填好账号密码，一条龙。
     </td>
     <td valign="top">
-      <b>从宝塔搬过来</b><br>
+      <b>从其他面板搬过来</b><br>
       认得你机器上原有的站和库，接进台账，不删不改。
     </td>
   </tr>
@@ -238,9 +238,9 @@ systemctl start sanyi-panel
 </details>
 
 <details>
-<summary><b>能和宝塔一起装吗</b></summary>
+<summary><b>能和别的面板一起装吗</b></summary>
 
-能装，但别同时管同一批站。两套东西各写一遍 nginx 配置，最后谁覆盖谁说不清。建议先把宝塔的站搬过来（面板里有「从宝塔搬过来」这一页），确认没问题再停宝塔。
+能装，但别同时管同一批站。两套东西各写一遍 nginx 配置，最后谁覆盖谁说不清。建议先把对方的站搬过来（面板里有「从其他面板搬过来」这一页），确认没问题再停掉它。
 
 </details>
 

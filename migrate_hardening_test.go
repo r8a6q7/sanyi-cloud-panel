@@ -171,7 +171,7 @@ func TestMigratePageRenders(t *testing.T) {
 		t.Fatalf("搬迁页渲染失败：%v", err)
 	}
 	html := buf.String()
-	for _, want := range []string{"result-wrap", "rescan-btn", "从宝塔搬过来", "pkg-wrap"} {
+	for _, want := range []string{"result-wrap", "rescan-btn", "从其他面板搬过来", "pkg-wrap"} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("页面里缺 %q，说明模板被改坏了", want)
 		}
@@ -195,7 +195,7 @@ func TestSafeToken(t *testing.T) {
 }
 
 // 搬迁包里的软链接要"跳过"而不是"整包拒绝"：
-// 宝塔的站常带几个无害软链接，整包拒了用户就卡在这，还不知道怎么改包。
+// 旧面板的站常带几个无害软链接，整包拒了用户就卡在这，还不知道怎么改包。
 func TestExtractTarGzSkipLinks(t *testing.T) {
 	dir := t.TempDir()
 	pkg := filepath.Join(dir, "p.tar.gz")

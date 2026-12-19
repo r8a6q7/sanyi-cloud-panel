@@ -768,7 +768,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/alerts/test", apiAuth(adminOnly(apiAlertsTest)))
 	mux.HandleFunc("POST /api/alerts/scan", apiAuth(adminOnly(apiAlertsScan)))
 
-	// 宝塔搬迁：扫描要遍历网站目录算大小、传包要解压几百 MB。
+	// 旧面板搬迁：扫描要遍历网站目录算大小、传包要解压几百 MB。
 	// 两条都不碰台账主数据（接管时才写），整段豁免全局写锁。
 	mux.HandleFunc("GET /api/migrate/scan", apiAuth(adminOnly(apiMigrateScan)))
 	mux.HandleFunc("POST /api/migrate/adopt", apiAuth(adminOnly(apiMigrateAdopt)))

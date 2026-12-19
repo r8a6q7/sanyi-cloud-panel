@@ -47,7 +47,7 @@ func TestExtPkgCandidates(t *testing.T) {
 	}
 }
 
-// php 不在 PATH 里也要能找到（宝塔把它放在 /www/server/php/<版本>/bin/php）
+// php 不在 PATH 里也要能找到（旧面板把它放在 /www/server/php/<版本>/bin/php）
 func TestPHPCLIFindsNonStandardPath(t *testing.T) {
 	if phpCLI() == "" {
 		t.Skip("这台机器没装 php")

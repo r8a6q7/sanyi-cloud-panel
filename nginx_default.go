@@ -115,7 +115,7 @@ func ensureDefaultServer() (bool, error) {
 	_ = os.Remove(systemNginxConf("sanyi-default"))
 	// 有无域名站要接 80 的默认位：兜底必须让位，不能抢。
 	if name := unboundSite80Name(); name != "" {
-		// 让位之前先确认那个站自己真占着默认位。从宝塔接管来的、老版本面板
+		// 让位之前先确认那个站自己真占着默认位。从旧面板接管来的、老版本面板
 		// 生成的配置里常常没有 default_server（server_name 还写着站点名），
 		// 这时兜底一让位，nginx 就把 80 的默认请求交给排在最前面的 server 块
 		// ——通常正是兜底页本身。结果用户拿 IP 打开自己的站，看到的是
