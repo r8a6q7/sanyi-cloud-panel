@@ -560,6 +560,32 @@
           <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>钥匙用在哪了</h3>
+          <span class="sub" id="audit-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            每一回拿钥匙调面板，都在这儿留一笔：谁、几点、调的哪个口子、成没成。被拒的也记——有人拿废钥匙撞门，最先看见的就是这里。<br>
+            <b>只留最近 3000 条</b>，装满就顶掉最老的。上面的「用了几回」是终身累计，这儿看的是最近几天。
+          </div>
+          <div class="table-wrap" style="margin-top:10px">
+            <table class="table">
+              <thead><tr><th>谁的账</th><th>今天</th><th>近 7 天</th></tr></thead>
+              <tbody id="usage-tenant-rows"><tr><td colspan="3" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-top:12px">
+            <table class="table">
+              <thead><tr><th>时间</th><th>谁</th><th>租户</th><th>动作</th><th>结果</th><th>慢不慢</th></tr></thead>
+              <tbody id="audit-rows"><tr><td colspan="6" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <button class="btn btn-sm" style="margin-top:10px" onclick="loadAudit()">刷新一下</button>
+        </div>
+      </div>
     </div>
     <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card">
@@ -661,6 +687,7 @@ async function loadSettings() {
     loadUsers();
     loadGuard();
     loadTokens();
+    loadAudit();
     loadUpdateStatus();
     loadAlertSettings();
   }
@@ -925,6 +952,59 @@ async function loadTokens() {
       <td style="white-space:nowrap">${ops}</td>
     </tr>`;
   }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过钥匙</p><p style="font-size:12px">别人要查你的面板，在这儿生成一串给它</p></div></td></tr>`;
+}
+
+// ---------- 钥匙用在哪了 ----------
+function auditResult(e) {
+  if (e.status >= 200 && e.status < 300) return '<span style="color:#16a34a">成了</span>';
+  if (e.status === 401) return '<span style="color:#b91c1c">钥匙不对</span>';
+  if (e.status === 403) return '<span style="color:#b45309">不让干</span>';
+  if (e.status === 429) return '<span style="color:#b45309">调太快被拦</span>';
+  return '<span style="color:#b91c1c">出错 ' + e.status + "</span>";
+}
+
+function auditShortTime(t) {
+  // 后端给的是 "2026-12-19 21:33:02"，列表里留"月-日 时:分"就够看，
+  // 年份同一年里没信息量，秒也没人看
+  return (t || "").slice(5, 16);
+}
+
+async function loadAudit() {
+  const tBody = document.getElementById("usage-tenant-rows");
+  const aBody = document.getElementById("audit-rows");
+  if (!aBody) return;
+  try {
+    const usage = await Sanyi.api("/api/tokens/usage?days=7");
+    const tenants = usage.tenants || [];
+    const total = tenants.reduce((n, t) => n + (t.window || 0), 0);
+    const badge = document.getElementById("audit-badge");
+    if (badge) badge.textContent = total ? "近 7 天 " + total + " 次" : "最近没人用";
+    tBody.innerHTML = tenants.map((t) => `<tr>
+      <td>${t.tenant === "整机" ? '<span style="color:var(--text-2)">整机（万能钥匙）</span>' : Sanyi.esc(t.tenant)}</td>
+      <td>${t.today}</td>
+      <td><b>${t.window}</b></td>
+    </tr>`).join("") || `<tr><td colspan="3" style="color:var(--text-2)">近 7 天没人拿钥匙调过</td></tr>`;
+  } catch (e) {
+    tBody.innerHTML = `<tr><td colspan="3" style="color:var(--text-2)">读不到用量：${Sanyi.esc(e.message)}</td></tr>`;
+  }
+
+  try {
+    const list = await Sanyi.api("/api/audit?page=1&page_size=20");
+    const items = list.items || [];
+    aBody.innerHTML = items.map((e) => `<tr>
+      <td style="white-space:nowrap;font-size:12px;color:var(--text-2)">${Sanyi.esc(auditShortTime(e.at))}</td>
+      <td style="font-size:12px">${Sanyi.esc(e.actor)}${e.note ? `<div style="color:var(--text-2);font-size:11.5px">${Sanyi.esc(e.note)}</div>` : ""}</td>
+      <td style="font-size:12px">${Sanyi.esc(e.tenant || "-")}</td>
+      <td style="font-family:monospace;font-size:11.5px;word-break:break-all">${Sanyi.esc(e.method)} ${Sanyi.esc(e.path)}</td>
+      <td style="white-space:nowrap">${auditResult(e)}</td>
+      <td style="font-size:12px;color:var(--text-2)">${(function (ms) {
+        ms = Number(ms) || 0; // 4 毫秒以下的 0 被 JSON 的 omitempty 省掉了，别把 undefined 印到脸上
+        return ms >= 1000 ? (ms / 1000).toFixed(1) + " 秒" : ms + " 毫秒";
+      })(e.cost_ms)}</td>
+    </tr>`).join("") || `<tr><td colspan="6" style="color:var(--text-2)">还没有记录。拿钥匙调一次接口，这里就会出东西</td></tr>`;
+  } catch (e) {
+    aBody.innerHTML = `<tr><td colspan="6" style="color:var(--text-2)">读不到调用记录：${Sanyi.esc(e.message)}</td></tr>`;
+  }
 }
 
 async function newToken() {

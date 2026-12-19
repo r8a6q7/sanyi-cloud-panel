@@ -47,6 +47,10 @@ type APIToken struct {
 	CreatedAt  string `json:"created_at"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
 	Calls      int    `json:"calls"`
+	// Daily 是按天记的调用次数，键是 2026-12-19 这种日期，只留最近 30 天。
+	// Calls 是终身累计、永不清理；"这个月用了多少""今天用了多少"看 Daily。
+	// 单独放一份而不是去翻审计账：审计账是环形的，会盖掉旧记录。
+	Daily map[string]int `json:"daily,omitempty"`
 }
 
 func hashSecret(s string) string {

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // ---------- JSON-RPC 2.0 报文 ----------
@@ -71,21 +72,35 @@ func mcpAuth(next http.HandlerFunc) http.HandlerFunc {
 					"MCP 端点要带 API 令牌，请求头写 Authorization: Bearer 你的令牌")
 				return
 			}
-			tok = findTokenBySecret(plain)
-			if tok == nil || tok.Status != 1 || apiTokenExpired(tok) {
+			found := findTokenBySecret(plain)
+			if found == nil || found.Status != 1 || apiTokenExpired(found) {
+				recordAPICall(r, 0, http.StatusUnauthorized, 0, "MCP：令牌无效或已吊销")
 				errJSON(w, http.StatusUnauthorized, codeUnauthorized, "API 令牌无效、已过期或已被吊销")
 				return
 			}
+			tok = found
+			tokID := tok.ID
+			// 跟 /api 那边一个规矩：令牌有效就记一笔，拒绝原因写 note
+			sw := &respSnap{ResponseWriter: w}
+			w = sw
+			t0 := time.Now()
+			note := "MCP"
+			defer func() {
+				recordAPICall(r, tokID, auditStatus(sw.status), time.Since(t0), note)
+			}()
 			if !apiRateAllow(tok.ID) {
+				note = "MCP：超频"
 				w.Header().Set("Retry-After", "60")
 				errJSON(w, http.StatusTooManyRequests, codeRateLimited, "调得太快了，每分钟最多 120 次，等一分钟再来")
 				return
 			}
+			day := time.Now().Format("2006-01-02")
 			db.mu.Lock()
 			for i := range db.Tokens {
 				if db.Tokens[i].ID == tok.ID {
 					db.Tokens[i].Calls++
 					db.Tokens[i].LastUsedAt = now()
+					bumpTokenDaily(&db.Tokens[i], day)
 					tok = &db.Tokens[i]
 					break
 				}

@@ -356,22 +356,37 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 		var apiTok *APIToken
 		if sess == nil {
 			if plain := tokenFromRequest(r); plain != "" {
-				apiTok = findTokenBySecret(plain)
-				if apiTok == nil {
+				found := findTokenBySecret(plain)
+				if found == nil {
+					recordAPICall(r, 0, http.StatusUnauthorized, 0, "令牌无效或已吊销")
 					errJSON(w, http.StatusUnauthorized, codeUnauthorized, "API 令牌无效、已过期，或者已经被吊销了")
 					return
 				}
+				apiTok = found
+				tokID := apiTok.ID
+				// 令牌有效：从这一行起，不管最后放不放行，这趟都记一笔。
+				// 包一层响应壳拿状态码；拒绝的原因写进 note，翻账时一眼看得懂。
+				sw := &respSnap{ResponseWriter: w}
+				w = sw
+				t0 := time.Now()
+				note := ""
+				defer func() {
+					recordAPICall(r, tokID, auditStatus(sw.status), time.Since(t0), note)
+				}()
 				if apiTokenPathBlocked(r.URL.Path) {
+					note = "路径不对外"
 					errJSON(w, http.StatusForbidden, codeForbidden, "这个接口不对 API 开放（账号、令牌这类东西只能人在面板上看）")
 					return
 				}
 				if !apiRateAllow(apiTok.ID) {
+					note = "超频"
 					w.Header().Set("Retry-After", "60")
 					errJSON(w, http.StatusTooManyRequests, codeRateLimited, "调得太快了，这个令牌每分钟最多 120 次，等一分钟再来")
 					return
 				}
 				// 单站点令牌总闸：白名单之外的路径一律拒绝，防止别的站数据从别的接口漏出去
 				if apiTok.SiteID > 0 && !apiSiteScopedPathAllowed(r.Method, r.URL.Path) {
+					note = "越出站点范围"
 					errJSON(w, http.StatusForbidden, codeForbidden, "这串令牌绑定了单个站点，只能访问该站点相关的接口")
 					return
 				}
@@ -381,25 +396,31 @@ func apiAuth(next http.HandlerFunc) http.HandlerFunc {
 				// 部署令牌单独一条路：只认 AI 部署那几个接口，读也只认规则和状态。
 				// 它永远拿不到备份、证书、文件管理这些权限。
 				if apiTok.Level == apiLevelDeploy && !aiDeployPathAllowed(r.Method, r.URL.Path) {
+					note = "部署令牌越权"
 					errJSON(w, http.StatusForbidden, codeForbidden, "这串令牌只能用来给网站换网页，别的接口一律不开放")
 					return
 				}
 				if !isReadMethod(r.Method) {
 					if apiTok.Level != apiLevelWrite && apiTok.Level != apiLevelDeploy {
+						note = "只读令牌想写"
 						errJSON(w, http.StatusForbidden, codeForbidden, "这个令牌是只读的，只能查，不能改")
 						return
 					}
 					if apiTok.Level == apiLevelWrite && !apiTokenWriteAllowed(r.Method, r.URL.Path) {
+						note = "高危接口不对 API 开放"
 						errJSON(w, http.StatusForbidden, codeForbidden, "这个接口不让 API 动：它属于高危操作，必须人到面板上亲手点")
 						return
 					}
 				}
-				// 用量记在令牌上；读请求只加内存计数，写请求（此时已持写锁）才落盘。
+				// 用量记在令牌上：Calls 终身累计，Daily 按天记。
+				// 读请求只加内存计数，写请求（此时已持写锁）才落盘。
+				day := time.Now().Format("2006-01-02")
 				db.mu.Lock()
 				for i := range db.Tokens {
 					if db.Tokens[i].ID == apiTok.ID {
 						db.Tokens[i].Calls++
 						db.Tokens[i].LastUsedAt = now()
+						bumpTokenDaily(&db.Tokens[i], day)
 						apiTok = &db.Tokens[i]
 						break
 					}
@@ -984,6 +1005,23 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/tokens", apiAuth(adminOnly(apiTokensCreate)))
 	mux.HandleFunc("POST /api/tokens/{id}/revoke", apiAuth(adminOnly(apiTokensRevoke)))
 	mux.HandleFunc("DELETE /api/tokens/{id}", apiAuth(adminOnly(apiTokensDelete)))
+	// 令牌调用账：逐条明细 + 按天/按租户汇总，都只在面板上给人看
+	mux.HandleFunc("GET /api/audit", apiAuth(adminOnly(apiAuditList)))
+	mux.HandleFunc("GET /api/tokens/usage", apiAuth(adminOnly(apiTokenUsage)))
+	// /api/ 底下的漏网请求兜一句人话。
+	// 以前路径写错（比如把 /api/system/overview 写成 /api/system/disk）
+	// 会掉进页面兜底，给客户端回一个 302 跳登录页——对方只会以为是钥匙失效，
+	// 其实是接口名写错了，翻半天翻不出来。
+	// 具体路由都比这个模式更具体，Go 1.22 的多路复用器会先命中它们。
+	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
+		errJSON(w, http.StatusNotFound, codeNotFound,
+			"没这个接口："+r.URL.Path+"。清单见 /api/v1/openapi.json，或翻面板里的《对外API说明》")
+	}
+	// 必须按方法逐个注册：不带方法的 "/api/" 跟页面兜底的 "GET /"
+	// 在 Go 1.22 的多路复用器里判不出谁优先，启动就 panic。
+	for _, m := range []string{"GET ", "POST ", "PUT ", "PATCH ", "DELETE "} {
+		mux.HandleFunc(m+"/api/", apiNotFound)
+	}
 	mux.HandleFunc("GET /api/settings/https", apiAuth(adminOnly(apiPanelHTTPSStatus)))
 	mux.HandleFunc("GET /api/security/check", apiAuth(adminOnly(apiSecurityCheck)))
 	mux.HandleFunc("POST /api/settings/https/enable", apiAuth(adminOnly(apiPanelHTTPSEnable)))

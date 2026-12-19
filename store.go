@@ -167,6 +167,29 @@ type OperationLog struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// AuditEntry 是"这一次调用到底动了什么"的逐条账。
+//
+// 跟 OperationLog 的区别：那个记的是"人点了什么按钮"，一条一句中文；
+// 这个记的是"哪串钥匙、从哪个 IP、调了哪个接口、花了多久、结果几号"，
+// 专门用来回答出事之后最难答的那几个问题：是谁、几点、动了哪个站、成没成。
+//
+// 只记带令牌的调用（含 MCP）。人大按钮的操作已经在 OperationLog 里，
+// 两套合起来看才是一条完整的链：人点了什么 → 哪个接口 → 动了哪个对象。
+type AuditEntry struct {
+	ID     int    `json:"id"`
+	At     string `json:"at"`
+	Source string `json:"source"` // api / mcp
+	Actor  string `json:"actor"`  // api:令牌名，或"无效令牌"
+	Token  string `json:"token,omitempty"`
+	Tenant string `json:"tenant,omitempty"`
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Status int    `json:"status,omitempty"` // HTTP 状态码
+	CostMS int64  `json:"cost_ms,omitempty"`
+	IP     string `json:"ip,omitempty"`
+	Note   string `json:"note,omitempty"`
+}
+
 // ---------- 存储 ----------
 // Customer 客户档案：谁买的站、怎么联系。
 type Customer struct {
@@ -250,7 +273,9 @@ type Store struct {
 	Certs  []SSLCert      `json:"ssl_certs"`
 	Logins []LoginLog     `json:"login_logs"`
 	Ops    []OperationLog `json:"operation_logs"`
-	Trash  []TrashItem    `json:"trash_items"`
+	// Audits 是带令牌调用的逐条账（上限 3000 条，环形覆盖）。
+	Audits []AuditEntry `json:"audits,omitempty"`
+	Trash  []TrashItem  `json:"trash_items"`
 	// DbTrash 是「删掉的库」：删库前导出的备份台账。跟站点回收站是两回事——
 	// 那个存的是文件目录，这个存的是数据库导出文件。
 	DbTrash []DbTrashItem `json:"db_trash_items,omitempty"`
@@ -509,6 +534,28 @@ func (s *Store) logOp(username, action, detail string) {
 		ID: s.next("operation_logs"), Username: username,
 		Action: action, Detail: detail, CreatedAt: now(),
 	})
+	s.mu.Unlock()
+}
+
+// maxAuditRows 是审计账的上限。逐条记就不能无限涨——一台被扫描器盯上的
+// 机器一天就能打出几十万条 401，台账撑爆整个 store.json，面板连启动都慢。
+// 3000 条按"出事往前翻几天"的量够用。
+const maxAuditRows = 3000
+
+// logAudit 追加一条审计。调用方必须已经持有 storeMu（读或写都行），
+// 这里只碰内存；落盘跟着本次请求的 db.save() 一起走。
+// 纯读请求不会触发 save，所以那部分审计重启会丢——刻意这么定：
+// 为了记一条读请求就去抢写锁落盘，等于用整个面板的响应速度换日志。
+func (s *Store) logAudit(e AuditEntry) {
+	s.mu.Lock()
+	if len(s.Audits) >= maxAuditRows {
+		s.Audits = append([]AuditEntry(nil), s.Audits[len(s.Audits)-maxAuditRows+1:]...)
+	}
+	e.ID = s.next("audits")
+	if e.At == "" {
+		e.At = now()
+	}
+	s.Audits = append(s.Audits, e)
 	s.mu.Unlock()
 }
 

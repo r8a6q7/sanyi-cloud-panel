@@ -52,12 +52,15 @@ func TestChangelogHasCurrentVersion(t *testing.T) {
 		t.Skip("没有 CHANGELOG，跳过")
 	}
 	head := string(b)
-	// 顶部会堆"未发布"的内容，越积越长，所以窗口给宽一点。
-	// 真发版时版本号段落只会更靠后，不会更靠前。
-	if len(head) > 15000 {
-		head = head[:15000]
+	// 顶部堆的是"未发布"的内容，发版前越积越长（现在已有五条大手笔）。
+	// 窗口按字节算，中文一字三字节，15000 早不够用了——当时未发布段
+	// 就 16KB，v1.12.1 的段落被挤出窗口，这条测试红得莫名其妙。
+	// 放宽到 40000 字节，够堆十几条未发布；这条测试保的是"段落写了没"，
+	// 不是"写在第几个字节"。
+	if len(head) > 40000 {
+		head = head[:40000]
 	}
 	if !strings.Contains(head, "## v"+PanelVersion) {
-		t.Fatalf("CHANGELOG 顶部 15000 字里找不到 v%s 的段落", PanelVersion)
+		t.Fatalf("CHANGELOG 顶部 40000 字里找不到 v%s 的段落", PanelVersion)
 	}
 }
