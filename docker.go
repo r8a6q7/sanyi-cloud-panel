@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -229,19 +230,23 @@ func dockerInstall() error {
 
 // dockerInstallStatic 官方静态包：不碰 apt，下载解压放进 /usr/local/bin。
 func dockerInstallStatic() error {
-	if err := os.MkdirAll("/tmp/sanyi-docker", 0o755); err != nil {
+	// 安装包七十来兆，放在面板自己的临时目录里，别去占系统 /tmp
+	tmpBase := panelTmpDir()
+	pkgPath := filepath.Join(tmpBase, "sanyi-docker.tgz")
+	exDir := filepath.Join(tmpBase, "sanyi-docker")
+	if err := os.MkdirAll(exDir, 0o755); err != nil {
 		return fmt.Errorf("建不了临时目录")
 	}
-	out, code, err := runRoot("curl", []string{"-fsSL", "-o", "/tmp/sanyi-docker.tgz", dockerStaticURL}, dockerInstallLimit)
+	out, code, err := runRoot("curl", []string{"-fsSL", "-o", pkgPath, dockerStaticURL}, dockerInstallLimit)
 	if err != nil || code != 0 {
 		return fmt.Errorf("下载失败（检查服务器能不能连外网）")
 	}
-	if out, code, err = runRoot("tar", []string{"-xzf", "/tmp/sanyi-docker.tgz", "-C", "/tmp/sanyi-docker"}, dockerInstallLimit); err != nil || code != 0 {
+	if out, code, err = runRoot("tar", []string{"-xzf", pkgPath, "-C", exDir}, dockerInstallLimit); err != nil || code != 0 {
 		return fmt.Errorf("解压失败：%s", firstLine(out))
 	}
 	// 固定文件清单，不含任何用户输入
 	out, code, err = runRoot("sh", []string{"-c",
-		"cp -f /tmp/sanyi-docker/docker/* /usr/local/bin/ && " +
+		"cp -f \"" + exDir + "/docker/\"* /usr/local/bin/ && " +
 			"chmod +x /usr/local/bin/docker /usr/local/bin/dockerd /usr/local/bin/containerd " +
 			"/usr/local/bin/runc /usr/local/bin/ctr /usr/local/bin/docker-init " +
 			"/usr/local/bin/docker-proxy /usr/local/bin/containerd-shim-runc-v2"}, 2*time.Minute)

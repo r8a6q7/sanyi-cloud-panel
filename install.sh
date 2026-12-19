@@ -117,7 +117,7 @@ else
   fi
   command -v unzip >/dev/null 2>&1 || { err "装不上 unzip，请手动执行：apt-get install -y unzip（或 yum install -y unzip）"; exit 1; }
 
-  TMP_ZIP="/tmp/sanyi-cloud-panel-source-$$.zip"
+  TMP_ZIP="/var/tmp/sanyi-cloud-panel-source-$$.zip"
   case "$SANYI_URL" in
     http://*|https://*)
       # 1) 先直连 GitHub：海外机最快；慢于 30KB/s 持续 12 秒就主动放弃，不干等
@@ -243,12 +243,12 @@ install_official_go() {
            "https://golang.google.cn/dl/go${GO_FORCE}.linux-${GOARCH_LOCAL}.tar.gz" \
            "https://go.dev/dl/go${GO_FORCE}.linux-${GOARCH_LOCAL}.tar.gz"; do
     ok "地址：$u"
-    if curl -fL --retry 2 --connect-timeout 20 -o /tmp/go-toolchain.tar.gz "$u"; then got=1; break; fi
+    if curl -fL --retry 2 --connect-timeout 20 -o /var/tmp/go-toolchain.tar.gz "$u"; then got=1; break; fi
   done
   [ -n "$got" ] || { err "Go 工具链下载失败。手动装 Go ${GO_NEED}+ 后重试：https://go.dev/dl"; return 1; }
   rm -rf /usr/local/go
-  tar -C /usr/local -xzf /tmp/go-toolchain.tar.gz || { err "Go 解压失败"; return 1; }
-  rm -f /tmp/go-toolchain.tar.gz
+  tar -C /usr/local -xzf /var/tmp/go-toolchain.tar.gz || { err "Go 解压失败"; return 1; }
+  rm -f /var/tmp/go-toolchain.tar.gz
   export PATH="/usr/local/go/bin:$PATH"
 }
 

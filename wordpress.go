@@ -280,14 +280,16 @@ func ensureMariaDBRunning() error {
 	if os.Geteuid() == 0 {
 		_ = os.MkdirAll("/var/run/mysqld", 0o755)
 	}
+	// 日志跟着面板的日志目录走，不往系统 /tmp 里扔
+	dbLog := filepath.Join(LogDir, "mariadbd.log")
 	start := "mkdir -p /var/run/mysqld && chown mysql:mysql /var/run/mysqld && " +
-		"nohup mariadbd --user=mysql --bind-address=127.0.0.1 >/tmp/mariadbd.log 2>&1 &"
+		"nohup mariadbd --user=mysql --bind-address=127.0.0.1 >\"" + dbLog + "\" 2>&1 &"
 	runCmdTimeout(start, acmeOtherTimeout)
 	if err := waitFor(func() bool {
 		_, e := dbQueryRows("SELECT 1;", 10*time.Second)
 		return e == nil
 	}, 30*time.Second); err != nil {
-		return fmt.Errorf("数据库起不来：%v（详细日志见 /tmp/mariadbd.log）", probeErr)
+		return fmt.Errorf("数据库起不来：%v（详细日志见 %s）", probeErr, dbLog)
 	}
 	return nil
 }

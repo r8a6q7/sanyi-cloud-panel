@@ -59,6 +59,8 @@ func sweepImportDirs() {
 // apiBackupImportUpload 收包 → 解开 → 读清单 → 预检，一步不动真实环境。
 func apiBackupImportUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<30)
+	// 大包解析时标准库会在临时目录留副本，收完必须自己删
+	defer multipartTempCleaner(r)
 	file, hdr, err := r.FormFile("file")
 	if err != nil || hdr == nil {
 		failJSON(w, "没收到文件。选一个 .tar.gz 备份包再传", 1)

@@ -112,6 +112,7 @@ func apiWhiteLabelLogo(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "图片太大了，控制在 512 KB 以内（logo 不用那么清楚）", 1)
 		return
 	}
+	defer multipartTempCleaner(r)
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
 		failJSON(w, "没收到图片，再选一次", 1)

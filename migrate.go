@@ -936,6 +936,8 @@ type btPackage struct {
 // 所以这里只做"猜"，把猜的结果交给用户看，让他确认或者改。
 func apiMigrateUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<30)
+	// 大包解析时标准库会在临时目录留副本，收完必须自己删
+	defer multipartTempCleaner(r)
 	file, hdr, err := r.FormFile("file")
 	if err != nil || hdr == nil {
 		failJSON(w, "没收到文件。选一个旧面板导出的备份包再传", 1)
