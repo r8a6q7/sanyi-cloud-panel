@@ -75,7 +75,7 @@ func readonlyReject(w http.ResponseWriter, r *http.Request) {
 	msg := "这台面板现在设成了「只给人看」：查、看、导出都能用，改东西一律不让。" +
 		"要用改的功能，先到「设置 → 这台面板能不能改」把它关掉"
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
-		failJSON(w, msg, 1)
+		failCode(w, codeReadOnly, msg)
 		return
 	}
 	// 非接口的写请求（理论上只剩老式表单）：退回面板首页，别甩一屏 JSON 给人。

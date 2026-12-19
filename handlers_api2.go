@@ -956,7 +956,7 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	domain := strVal(m, "domain")
 	if domain == "" {
-		failJSON(w, "域名不能为空", 1)
+		failCode(w, codeBadParam, "域名不能为空")
 		return
 	}
 	certPEM := strVal(m, "cert_pem")
@@ -1115,7 +1115,7 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 		// 配置里还引着已经删掉的文件，nginx -t 当场失败，整机站点一起起不来。
 		names := append([]string{domain}, db.Certs[i].Domains...)
 		if !certBelongsTo(r, domain) {
-			failJSON(w, "这个证书对应的域名不属于你", 1)
+			failCode(w, codeForbidden, "这个证书对应的域名不属于你")
 			return
 		}
 		db.Certs = append(db.Certs[:i], db.Certs[i+1:]...)
@@ -1137,7 +1137,7 @@ func apiSSLDelete(w http.ResponseWriter, r *http.Request) {
 		okJSON(w, nil, "证书已删除，站点已经改回 HTTP 访问")
 		return
 	}
-	failJSON(w, "证书不存在", 1)
+	failCode(w, codeCertNotFound, "证书不存在")
 }
 
 // apiSSLApply 真实调用 acme.sh 申请并安装证书（可能耗时几十秒）。
@@ -1160,21 +1160,21 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if site == nil {
-			failJSON(w, "选的那个网站已经不在了，刷新页面重选一次", 1)
+			failCode(w, codeSiteNotFound, "选的那个网站已经不在了，刷新页面重选一次")
 			return
 		}
 		if !canTouchSite(r, site) {
-			failJSON(w, "这个网站不归你管，不能给它申请证书", 1)
+			failCode(w, codeForbidden, "这个网站不归你管，不能给它申请证书")
 			return
 		}
 		if strings.TrimSpace(site.Domain) == "" {
-			failJSON(w, "这个网站还没绑域名。先去「网站」里给它绑个域名，再来申请证书", 1)
+			failCode(w, codeBadParam, "这个网站还没绑域名。先去「网站」里给它绑个域名，再来申请证书")
 			return
 		}
 		domain = site.Domain
 	}
 	if domain == "" {
-		failJSON(w, "域名不能为空", 1)
+		failCode(w, codeBadParam, "域名不能为空")
 		return
 	}
 	// 填中文也认：后台统一用 ASCII（xn--）形态去跑 acme.sh、存证书目录，
@@ -1183,29 +1183,29 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 		domain = ascii
 	}
 	if !validDomain(domain) {
-		failJSON(w, "域名不合法："+domain, 1)
+		failCode(w, codeBadParam, "域名不合法："+domain)
 		return
 	}
 	email := strings.TrimSpace(strVal(m, "email"))
 	if email != "" {
 		if _, err := mail.ParseAddress(email); err != nil {
-			failJSON(w, "邮箱格式不对："+email, 1)
+			failCode(w, codeBadParam, "邮箱格式不对："+email)
 			return
 		}
 	}
 	// 单站点级令牌：只能给绑定的站点申请证书
 	if bound, scoped := siteTokenBoundDomain(r); scoped {
 		if bound == "" {
-			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			failCode(w, codeSiteNotFound, "绑定的站点已经不在了，这串令牌没法用")
 			return
 		}
 		if !strings.EqualFold(bound, domain) {
-			failJSON(w, "这串令牌只能给它绑定的站点（"+bound+"）申请证书", 1)
+			failCode(w, codeForbidden, "这串令牌只能给它绑定的站点（"+bound+"）申请证书")
 			return
 		}
 	}
 	if !sslJob.begin(domain) {
-		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
+		failCode(w, codeStateConflict, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来")
 		return
 	}
 	// 要不要连 www 一起：默认要。一张证书管两个名字，才不会出现
@@ -1239,7 +1239,7 @@ func apiSSLApply(w http.ResponseWriter, r *http.Request) {
 // apiSSLRenew 手动续期；force=1 时强制续。
 func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 	if isClient(r) {
-		failJSON(w, "客户账号只能看，证书的事交给服务你的人处理", 1)
+		failCode(w, codeForbidden, "客户账号只能看，证书的事交给服务你的人处理")
 		return
 	}
 	id := pathID(r, "id")
@@ -1250,27 +1250,27 @@ func apiSSLRenew(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if domain == "" {
-		failJSON(w, "证书不存在", 1)
+		failCode(w, codeCertNotFound, "证书不存在")
 		return
 	}
 	if !certBelongsTo(r, domain) {
-		failJSON(w, "这个证书对应的域名不属于你", 1)
+		failCode(w, codeForbidden, "这个证书对应的域名不属于你")
 		return
 	}
 	// 单站点级令牌：只能续绑定站点的证书
 	if bound, scoped := siteTokenBoundDomain(r); scoped {
 		if bound == "" {
-			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			failCode(w, codeSiteNotFound, "绑定的站点已经不在了，这串令牌没法用")
 			return
 		}
 		if !strings.EqualFold(bound, domain) {
-			failJSON(w, "这串令牌只能给它绑定的站点（"+bound+"）续期", 1)
+			failCode(w, codeForbidden, "这串令牌只能给它绑定的站点（"+bound+"）续期")
 			return
 		}
 	}
 	force := r.URL.Query().Get("force") == "1"
 	if !sslJob.begin(domain) {
-		failJSON(w, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来", 1)
+		failCode(w, codeStateConflict, "已经有一个证书在申请/续期了（"+domain+"），等它完事再来")
 		return
 	}
 	user := sessionOf(r).Username

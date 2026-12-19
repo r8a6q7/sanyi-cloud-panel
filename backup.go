@@ -45,13 +45,13 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	rel := strVal(m, "path")
 	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
-		failJSON(w, "备份目录建不起来，看磁盘是不是满了", 1)
+		failCode(w, codeInternal, "备份目录建不起来，看磁盘是不是满了")
 		return
 	}
 	// 单站点级令牌：只能备份它绑定的那个站，不能全量、不能按任意路径备份
 	if tok := currentAPIToken(r); tok != nil && tok.SiteID > 0 {
 		if rel != "" {
-			failJSON(w, "这串令牌只能备份绑定的那个站，不能按路径备份", 1)
+			failCode(w, codeForbidden, "这串令牌只能备份绑定的那个站，不能按路径备份")
 			return
 		}
 		var siteName string
@@ -61,7 +61,7 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if siteName == "" {
-			failJSON(w, "绑定的站点已经不在了，这串令牌没法用", 1)
+			failCode(w, codeSiteNotFound, "绑定的站点已经不在了，这串令牌没法用")
 			return
 		}
 		m = map[string]any{"sites": []any{siteName}}
@@ -70,27 +70,27 @@ func apiBackupCreate(w http.ResponseWriter, r *http.Request) {
 	if rel != "" {
 		p, err := safePath(rel)
 		if err != nil {
-			failJSON(w, "无权访问这个路径", 1)
+			failCode(w, codePathDenied, "无权访问这个路径")
 			return
 		}
 		if _, err := os.Lstat(p); err != nil {
-			failJSON(w, "文件不存在", 1)
+			failCode(w, codeNotFound, "文件不存在")
 			return
 		}
 	} else {
 		// 外层 storeGuard 已经给这条路径加了读锁，这里不能再拿（会自锁）
 		plan, msg := parseBackupPlan(m)
 		if plan == nil {
-			failJSON(w, msg, 1)
+			failCode(w, codeBadParam, msg)
 			return
 		}
 	}
 	if atomic.LoadInt32(&heavyGate) == 1 {
-		failJSON(w, "现在有别的活正在跑（备份、恢复或导入），等它干完再来", 1)
+		failCode(w, codeStateConflict, "现在有别的活正在跑（备份、恢复或导入），等它干完再来")
 		return
 	}
 	if !backupJob.begin() {
-		failJSON(w, "上一个备份还在跑（"+backupJob.snapshot()["stage"].(string)+"），等它完事再来", 1)
+		failCode(w, codeStateConflict, "上一个备份还在跑（"+backupJob.snapshot()["stage"].(string)+"），等它完事再来")
 		return
 	}
 	user := sessionOf(r).Username
@@ -193,7 +193,7 @@ func apiBackupCleanup(w http.ResponseWriter, r *http.Request) {
 func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 	// 恢复会大动网站文件，不能和后台备份同时进行
 	if msg := beginHeavy(); msg != "" {
-		failJSON(w, msg, 1)
+		failCode(w, codeStateConflict, msg)
 		return
 	}
 	defer releaseHeavy()

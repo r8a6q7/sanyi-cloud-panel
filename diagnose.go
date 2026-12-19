@@ -21,13 +21,13 @@ type DiagItem struct {
 
 func apiDiagnoseCreate(w http.ResponseWriter, r *http.Request) {
 	if err := os.MkdirAll(diagnosticDir(), 0o700); err != nil {
-		failJSON(w, "诊断目录建不起来，看磁盘是不是满了", 1)
+		failCode(w, codeInternal, "诊断目录建不起来，看磁盘是不是满了")
 		return
 	}
 	ts := time.Now().Format("20060102-150405")
 	work := filepath.Join(diagnosticDir(), "work-"+ts)
 	if err := os.MkdirAll(work, 0o700); err != nil {
-		failJSON(w, "临时目录建不起来", 1)
+		failCode(w, codeInternal, "临时目录建不起来")
 		return
 	}
 
@@ -35,7 +35,7 @@ func apiDiagnoseCreate(w http.ResponseWriter, r *http.Request) {
 	report := buildReport()
 	reportPath := filepath.Join(work, "report.txt")
 	if err := os.WriteFile(reportPath, []byte(report), 0o600); err != nil {
-		failJSON(w, "报告写不进去", 1)
+		failCode(w, codeInternal, "报告写不进去")
 		return
 	}
 
