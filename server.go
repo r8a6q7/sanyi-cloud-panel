@@ -721,6 +721,10 @@ document.getElementById('cp').onclick = async function () {
 func newServer() *http.ServeMux {
 	mux := http.NewServeMux()
 
+	// 版本化对外描述。公开可读，不用令牌——工具得先拉到描述才谈得上接。
+	// 注意它走自己的路径，不被下面的 apiVersionAlias 改写（那个只改 /api/v1/xxx 里的业务路径）。
+	mux.HandleFunc("GET /api/v1/openapi.json", handleOpenAPI)
+
 	// 页面
 	mux.HandleFunc("GET /", handleIndex)
 	mux.HandleFunc("GET /login", handleLogin)
@@ -1018,5 +1022,31 @@ func newServer() *http.ServeMux {
 // 记账必须夹在 panic 兜底外面：里面那层已经把 panic 变成 500 了，
 // 外面这层只看最终状态码，不用再操心并发和崩溃。
 func buildHandler() http.Handler {
-	return securityHeaders(recordErrors(recoverPanic(storeGuard(newServer()))))
+	// 顺序有讲究：apiVersionAlias 必须在 storeGuard 外面。里面的锁策略、
+	// 只读拦截、路径豁免全是按 "/api/xxx" 判的，改写晚一步就全落空。
+	return securityHeaders(recordErrors(recoverPanic(apiVersionAlias(storeGuard(newServer())))))
+}
+
+// apiVersionAlias 让 /api/v1/xxx 走 /api/xxx 那一套。
+//
+// 为什么用改写而不是把每条路由再注册一遍：注册两遍等于开两个入口各自演化，
+// 迟早出现"v1 能用、老路径不能"这种分裂；改写只有一处，永远同一套逻辑、
+// 同一套权限判断、同一套错误码。查询串原样带过去。
+//
+// openapi.json 单独放过：它是这个前缀下唯一一个"新东西"，没有老路径对应。
+func apiVersionAlias(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const prefix = "/api/v1"
+		if r.URL.Path == prefix+"/openapi.json" || !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = "/api" + strings.TrimPrefix(r.URL.Path, prefix)
+		r2.RequestURI = r2.URL.Path
+		if r.URL.RawQuery != "" {
+			r2.RequestURI += "?" + r.URL.RawQuery
+		}
+		next.ServeHTTP(w, r2)
+	})
 }

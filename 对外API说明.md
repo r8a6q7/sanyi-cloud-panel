@@ -73,6 +73,22 @@ curl -X POST -H "X-API-Token: sanyi_xxx" \
 curl -X POST -H "X-API-Token: sanyi_xxx" http://你的IP:8888/api/ssl/12/renew
 ```
 
+### 带不带 `/v1` 都行
+
+接口有版本化前缀：`/api/v1/sites` 和 `/api/sites` 是**同一套逻辑**，效果一模一样。新接的东西建议写 `/api/v1`，以后真要出新版本能平滑过渡；老脚本一个字不用改。
+
+### 机器可读的接口描述（OpenAPI）
+
+不想一条条看文档，直接把这份扔给工具：
+
+```bash
+curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
+```
+
+- 标准 OpenAPI 3.0.3，Postman / Apifox / 各种 SDK 生成器都认，导入就能看到参数、必填、返回结构和每个接口会出哪些码
+- **不用令牌就能拉**（工具得先拿到描述才谈得上接）；里面不带版本号也不带任何密钥
+- 里面有 `x-error-codes` 一栏，就是第四节那张表的机器版
+
 ---
 
 ## 四、返回长什么样
