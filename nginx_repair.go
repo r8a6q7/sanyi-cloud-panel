@@ -61,10 +61,9 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if !strings.Contains(string(raw), "# 三亿控云生成") {
 			continue
 		}
+		// 空域名就交给 renderNginxConf：它会写 server_name _ 并占 80 默认位。
+		// 早先拿站点名顶替，等于给站编了个域名，默认位丢了、IP 访问 404。
 		domain := s.Domain
-		if domain == "" {
-			domain = s.Name
-		}
 		port := s.Port
 		if port == 0 {
 			port = 80
@@ -142,9 +141,6 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 			// 面板启动时 listen 失败退出，用户在界面上什么都做不了，只能上 SSH 手删文件。
 			if strings.Contains(string(raw), "# 三亿控云生成") {
 				domain := s.Domain
-				if domain == "" {
-					domain = s.Name
-				}
 				conf, rerr := renderNginxConf(s.Name, domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 				if rerr == nil && string(raw) != conf {
 					if werr := os.WriteFile(local, []byte(conf), 0o644); werr == nil {
@@ -172,9 +168,6 @@ func ensureSiteConfsHeld() (fixed int, failed int) {
 			continue
 		}
 		domain := s.Domain
-		if domain == "" {
-			domain = s.Name
-		}
 		port := s.Port
 		if port == 0 {
 			port = 80
@@ -272,9 +265,6 @@ func rescuePanelPort() {
 			continue
 		}
 		domain := s.Domain
-		if domain == "" {
-			domain = name
-		}
 		conf, cerr := renderNginxConf(name, domain, siteDocRoot(*s), want, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
 		if cerr != nil {
 			log.Printf("启动自救：站点 %s 的配置没能重新生成：%v", name, cerr)

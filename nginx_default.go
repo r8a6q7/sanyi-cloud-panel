@@ -84,7 +84,11 @@ func writeDefaultConf(withDefault bool) (bool, error) {
 	want := renderDefaultConf(withDefault)
 	local := filepath.Join(nginxConfDir(), defaultConfName+".conf")
 	if cur, err := os.ReadFile(local); err == nil && string(cur) == want { // #nosec G304 -- local 由常量 defaultConfName 拼出，不含任何外部输入
-		if _, err := os.Stat(systemNginxConf(defaultConfName)); err == nil {
+		// 面板目录里那份对了还不够：系统里真正生效的是 /etc/nginx 下那份。
+		// 早先只 os.Stat 一下"文件在不在"就当成了"已经发过"，于是出现过
+		// 本地是让位版、系统还是占位版，接着给无域名站补 default_server 时
+		// 撞出"duplicate default server"，自愈当场失败。这里要比内容。
+		if sys, err2 := os.ReadFile(systemNginxConf(defaultConfName)); err2 == nil && string(sys) == want { // #nosec G304 -- 固定目录下的固定文件名
 			return false, nil
 		}
 	}
@@ -110,13 +114,56 @@ func ensureDefaultServer() (bool, error) {
 	// 两个 default_server，nginx -t 直接失败，全机的站一起挂。
 	_ = os.Remove(systemNginxConf("sanyi-default"))
 	// 有无域名站要接 80 的默认位：兜底必须让位，不能抢。
-	if unboundSite80Name() != "" {
+	if name := unboundSite80Name(); name != "" {
+		// 让位之前先确认那个站自己真占着默认位。从宝塔接管来的、老版本面板
+		// 生成的配置里常常没有 default_server（server_name 还写着站点名），
+		// 这时兜底一让位，nginx 就把 80 的默认请求交给排在最前面的 server 块
+		// ——通常正是兜底页本身。结果用户拿 IP 打开自己的站，看到的是
+		// "这台机器上的网站要用自己的域名访问"，整站像坏了。踩过。
+		if err := ensureSiteHolds80Default(name); err != nil {
+			// 补不上就自己继续占着默认位：IP 打开是兜底页，但不会串到别人的站
+			return writeDefaultConf(true)
+		}
 		return writeDefaultConf(false)
 	}
 	if otherDefaultServerExists() {
 		return false, nil
 	}
 	return writeDefaultConf(true)
+}
+
+// confHasDefaultServer 这份配置里有没有占 80 的默认位。
+func confHasDefaultServer(text string) bool {
+	return strings.Contains(text, "default_server")
+}
+
+// ensureSiteHolds80Default 无域名 80 站必须自己占着 80 的默认位，
+// 没占就按台账重发一次它的配置。
+func ensureSiteHolds80Default(name string) error {
+	if b, err := os.ReadFile(systemNginxConf(name)); err == nil && confHasDefaultServer(string(b)) { // #nosec G304 -- name 来自台账里的站点名，拼的是固定目录下的固定文件名
+		return nil
+	}
+	if db == nil {
+		return fmt.Errorf("台账还没读进来")
+	}
+	var site Site
+	found := false
+	for i := range db.Sites {
+		if db.Sites[i].Name == name && db.Sites[i].Status == 1 {
+			site = db.Sites[i]
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("台账里找不到启用中的站点 %s", name)
+	}
+	// 先让兜底退出默认位：两份 default_server 同时在，nginx -t 当场失败，
+	// 重发永远发不成功。
+	if _, err := writeDefaultConf(false); err != nil {
+		return err
+	}
+	return republishSiteConf(site)
 }
 
 // yieldDefaultServer 建站前先把兜底改成让位版：新站还没进台账，
