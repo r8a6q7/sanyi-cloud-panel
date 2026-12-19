@@ -6,13 +6,29 @@ name: security
 on:
   push:
     branches: [main]
+    # 只改文档不跑闸门：这类提交编译不了任何东西，跑一遍要六七分钟，
+    # 红了绿了都没意义，只会多一封邮件。真要验文档，本地 Markdown 看就行。
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   schedule:
     # 每周一 02:00 UTC 跑一次：代码没动，但依赖会变旧
     - cron: "0 2 * * 1"
 
 permissions:
   contents: read
+
+# 连着推三笔，以前会排队跑三次、出三次结果；现在只留最后一笔，前面的自动取消。
+# 结论永远对着“最新代码”，也不至于让旧提交的红叉在邮箱里刷屏。
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scan:
