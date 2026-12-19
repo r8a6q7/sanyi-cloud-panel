@@ -142,6 +142,7 @@ func apiGuardStatus(w http.ResponseWriter, r *http.Request) {
 	_, err := os.Stat(systemNginxConfDir)
 	okJSON(w, map[string]any{
 		"mode":           sysGuardMode(),
+		"readonly":       readonlyOn(),
 		"nginx_dir":      systemNginxConfDir,
 		"nginx_ready":    err == nil,
 		"external_sites": sites,

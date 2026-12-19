@@ -160,6 +160,12 @@
       </div>
     </header>
     <div class="content">
+      {{if .ReadOnly}}
+      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#eef2ff;border:1px solid #b9c6f5;color:#2b3f8f;font-size:13px;line-height:1.6">
+        <b>这台面板现在「只给人看」：</b>查资料、看站点、导出备份都能用，建站、改配置、传文件、删库、跑任务这些改东西的动作全都停着。
+        {{if .IsAdmin}}看完要恢复，去<a href="/settings" style="color:#1d4ed8;text-decoration:underline">设置页</a>把开关关掉。{{else}}要改东西得找管理员。{{end}}
+      </div>
+      {{end}}
       {{if .AlertsTop}}
       <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:{{if .AlertsError}}#fdecea{{else}}#fff4e5{{end}};border:1px solid {{if .AlertsError}}#f0a8a1{{else}}#ffcc80{{end}};color:{{if .AlertsError}}#8b1f16{{else}}#8a5300{{end}};font-size:13px;line-height:1.6">
         <b>{{if .AlertsError}}有事情要马上处理：{{else}}有几件事要提醒你：{{end}}</b>

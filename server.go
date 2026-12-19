@@ -107,6 +107,8 @@ type PageData struct {
 	Notices []Announcement
 	// IsClient 客户账号（客户后台、同意页的判断用）
 	IsClient bool
+	// ReadOnly 整机只读开着时，页面顶部挂一条说明，免得用户点哪儿都没反应还以为是坏了
+	ReadOnly bool
 	// Terms 开工前的四条说明（同意页用）
 	Terms []string
 	// ---------- 品牌（没开白标时就是默认那套） ----------
@@ -265,6 +267,7 @@ func renderPage(w http.ResponseWriter, page string, data PageData) {
 		data.PanelName = brandName()
 	}
 	data.IsWhiteLabel = whiteLabelOn()
+	data.ReadOnly = readonlyOn()
 	data.BrandCompany = brandCompany()
 	data.BrandFooter = brandFooter()
 	data.BrandLogo = brandLogoURL()
@@ -482,6 +485,13 @@ func storeGuard(next http.Handler) http.Handler {
 		// 2) 外部监控探活也不该被面板的长写操作（建站、备份）连带卡死。
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// 「整机只读」排在最前面：连下面那些为性能开的豁免口子（跑计划任务、
+		// 传迁移包、点升级、AI 发布）也要挡。这些恰恰都是"改东西"的重头。
+		// 只读原子变量，不碰台账，所以放在锁外面是安全的。
+		if readonlyBlocks(r) {
+			readonlyReject(w, r)
 			return
 		}
 		// 「立即执行计划任务」会跑一条可能很久的命令，自己在 handler 内精细加锁，

@@ -80,6 +80,25 @@
       </div>
       <div class="card">
         <div class="card-head">
+          <h3>这台面板能不能改</h3>
+          <span class="sub" id="ro-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            这里跟上面的「系统操作保护」不是一回事。<b>上面管的是机器本身原有的东西</b>（软件包、防火墙、别人的站和库），<b>这里总管全部</b>：开了以后连面板自己建的网站也改不了。<br>
+            什么时候用：把面板接到别人机器上先看一眼、给客户演示、交接的时候怕有人顺手动了不该动的东西。看完关掉就恢复原样。
+          </div>
+          <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px;cursor:pointer">
+            <input type="checkbox" id="ro-on" style="margin-top:3px">
+            <span>打开「只给人看」：查、看、导出照常，所有改东西的动作都停下
+              <span style="display:block;color:var(--text-2);font-size:12px;margin-top:2px">后台自己的活儿照跑：证书续期、到期停站、计划任务、备份同步、告警巡检都不停。</span>
+            </span>
+          </label>
+          <button class="btn btn-primary" onclick="saveReadonly()">保存</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
           <h3>网站里能放多大的文件</h3>
           <span class="sub" id="up-badge">--</span>
         </div>
@@ -809,6 +828,13 @@ async function loadGuard() {
   sel.value = d.mode;
   setGuardBadge(d.mode);
 
+  // 整机只读跟档位一起返回，省一次请求
+  const roBox = document.getElementById("ro-on");
+  if (roBox) {
+    roBox.checked = !!d.readonly;
+    setReadonlyBadge(!!d.readonly);
+  }
+
   // 这台机器上不归面板管的东西：只提示，不碰
   const parts = [];
   if (!d.nginx_ready) {
@@ -836,6 +862,27 @@ async function saveGuard() {
     await Sanyi.api("/api/settings/panel", "POST", { sys_guard: mode });
     setGuardBadge(mode);
     Sanyi.toast("档位已保存");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 整机只读（这台面板能不能改） ----------
+function setReadonlyBadge(on) {
+  const b = document.getElementById("ro-badge");
+  if (b) b.textContent = on ? "只给人看" : "能改";
+}
+
+async function saveReadonly() {
+  const box = document.getElementById("ro-on");
+  if (!box) return;
+  const on = box.checked;
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { readonly: on ? "1" : "0" });
+    setReadonlyBadge(on);
+    Sanyi.toast(on ? "已打开：现在只给人看" : "已恢复：可以正常改了");
+    // 页面顶部那条说明是服务端渲染的，刷一下才跟着变
+    setTimeout(() => location.reload(), 700);
   } catch (e) {
     Sanyi.toast(e.message, "error");
   }

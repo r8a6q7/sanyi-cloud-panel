@@ -1495,6 +1495,18 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 
 func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
+	// 只读期间这个接口只认一件事：把它自己关掉。要是放开了改别的字段，
+	// 那"只读"就有个后门——锁着还能从这儿换面板名、松动系统保护档位。
+	if readonlyOn() {
+		if strVal(m, "readonly") != "0" {
+			failJSON(w, "面板正设成「只给人看」，这儿只能把它关掉，别的改不了", 1)
+			return
+		}
+		readonlySet(false)
+		db.logOp(sessionOf(r).Username, "关掉整机只读", "恢复可编辑")
+		okJSON(w, nil, "已恢复：现在可以正常改了")
+		return
+	}
 	if name := strings.TrimSpace(strVal(m, "panel_name")); name != "" {
 		db.setSetting("panel_name", name)
 	}
@@ -1514,6 +1526,25 @@ func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 			}
 		default:
 			failJSON(w, "保护档位只有三种：完全放开、改前确认、只看不动", 1)
+			return
+		}
+	}
+	// 整机只读：开了以后，除了登录/登出和这一处，所有改东西的请求都在
+	// storeGuard 里被挡下（见 readonly.go）。这里只负责开关本身，并留日志。
+	if rd := strings.TrimSpace(strVal(m, "readonly")); rd != "" {
+		switch rd {
+		case "1":
+			if !readonlyOn() {
+				readonlySet(true)
+				db.logOp(sessionOf(r).Username, "打开整机只读", "只给人看，不改东西")
+			}
+		case "0":
+			if readonlyOn() {
+				readonlySet(false)
+				db.logOp(sessionOf(r).Username, "关掉整机只读", "恢复可编辑")
+			}
+		default:
+			failJSON(w, "整机只读只有开和关两种", 1)
 			return
 		}
 	}

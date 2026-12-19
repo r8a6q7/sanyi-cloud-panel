@@ -161,6 +161,14 @@ func handleMCPCall(w http.ResponseWriter, r *http.Request, req rpcRequest) {
 	}
 	// 写工具要求 write 级令牌；发网页的工具，write 和 deploy 级都认
 	// （deploy 级就是专门发给 AI 用的，只够着这一个站的发布）
+	//
+	// 整机只读先挡一道：这是机器层面的锁，令牌级别再高也不该穿过去。
+	// /mcp 走的是 POST，在 storeGuard 里按方法拦会把"查一下"也拦掉，
+	// 所以这条口子放行到这里，按工具是读是写分开判。
+	if (tool.write || tool.deployTool) && readonlyOn() {
+		mcpToolError(w, req.ID, "这台面板现在设成「只给人看」："+name+" 是改东西的工具，被挡住了。要改先到设置页把整机只读关掉")
+		return
+	}
 	if tool.write || tool.deployTool {
 		if tok := currentAPIToken(r); tok != nil {
 			allowed := tok.Level == apiLevelWrite ||
