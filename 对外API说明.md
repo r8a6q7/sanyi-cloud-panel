@@ -237,6 +237,8 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | --- | --- |
 | `POST /api/databases/{id}/export` | 挑表导出一份 `.sql`。`tables` 不传或空 = 整库；`dir` 不传 = 落到面板备份目录并记一条备份（`kind` 是 `dbexport`，页面上能下载）；`dir` 传了就落到那个目录、不进台账；`name` 可自定义文件名（不带 `.sql` 会自动补）。表名只认这个库真实存在的，写错当场拒；导出来的 `.sql` 面板不提供一键恢复，用命令行 `source` 或 phpMyAdmin 导回去 |
 
+| `POST /api/backups/{id}/check` | **试恢复**：只读地把包顺着读一遍，不解压、不落盘、不动任何文件，告诉你这份包恢复出来是什么样。返回 `verdict`（`ok`/`warn`/`bad`）、`kind`（`full`/`selective`/`unknown`）、`files`/`dirs`/`links`/`bytes`/`bytes_text`、`sites`、`databases`、`confs`、`cert_keys`、`has_store`/`has_manifest`、`free`/`free_text`、`notes`（恢复会发生什么）。空包、断包、越界路径、解不开占不下这四种直接判 `bad`；`.sql` 导出文件会当场告诉你"这不是整站包" |
+
 备份加密这四条（都是 admin，**每一条都要带当前登录密码 `password`**）：
 
 | 接口 | 干什么 |

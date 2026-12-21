@@ -801,7 +801,8 @@ async function loadBackups() {
       // "解不开这个包"。干脆不给这个按钮，让人去用 phpMyAdmin / 命令行 source。
       const restoreBtn = b.kind === "dbexport"
         ? `<span style="color:var(--text-3);font-size:12px" title="这是 SQL 文件，不是整站包；恢复请用 phpMyAdmin 或命令行 source">SQL 文件</span>`
-        : `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
+        : `<button class="btn btn-sm" data-act="check" data-id="${id}" title="只读地过一遍包，告诉你恢复出来是什么样，不动任何文件">试恢复</button>
+           <button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
       const ops = b.exists
         ? `<a class="btn btn-sm" href="/api/backups/download/${id}">下载</a>
            ${restoreBtn}
@@ -1124,6 +1125,40 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
       await Sanyi.api(`/api/backups/${id}`, "DELETE");
       Sanyi.toast("已删除"); loadBackups();
     } catch (e) { Sanyi.toast(e.message, "error"); }
+  } else if (el.dataset.act === "check") {
+    // 试恢复：只读地过一遍包。不落盘、不动文件，先把"恢复出来是什么样"摆出来。
+    const old = el.textContent;
+    el.disabled = true;
+    el.textContent = "正在读…";
+    try {
+      const d = await Sanyi.api(`/api/backups/${id}/check`, "POST");
+      const color = d.verdict === "ok" ? "var(--green)" : d.verdict === "warn" ? "var(--yellow)" : "var(--red)";
+      const rows = [
+        ["包的样式", Sanyi.esc(d.kind_text || "")],
+        ["里面有", `${d.files} 个文件、${d.dirs} 个目录${d.links ? `、${d.links} 个软链接` : ""}`],
+        ["解开要占", `${Sanyi.esc(d.bytes_text || "")}（站盘现在剩 ${Sanyi.esc(d.free_text || "")}）`],
+        ["站点", d.sites && d.sites.length ? Sanyi.esc(d.sites.join("、")) : "没有站点目录"],
+        ["数据库", d.databases && d.databases.length ? Sanyi.esc(d.databases.join("、")) : "没有库"],
+        ["nginx 配置", d.confs ? `${d.confs} 个` : "没有"],
+        ["证书私钥", d.cert_keys ? `${d.cert_keys} 个` : "没有"],
+      ].map(([k, v]) => `<div style="display:flex;gap:10px;margin:3px 0"><b style="min-width:84px">${k}</b><span>${v}</span></div>`).join("");
+      const notes = d.notes && d.notes.length
+        ? `<ul style="margin:10px 0 0 18px;line-height:1.7">${d.notes.map((n) => `<li>${Sanyi.esc(n)}</li>`).join("")}</ul>`
+        : "";
+      await Sanyi.confirmDialog({
+        title: "试恢复：这份包恢复出来是什么样",
+        message: `<b style="color:${color}">${Sanyi.esc(d.msg || d.text || "")}</b>
+          <div style="margin-top:10px;font-size:13px">${rows}</div>${notes}`,
+        danger: d.verdict === "bad",
+        hideCancel: true,
+        okText: "知道了",
+      });
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+    } finally {
+      el.disabled = false;
+      el.textContent = old;
+    }
   } else if (el.dataset.act === "restore") {
     const ok = await Sanyi.confirmDialog({
       title: "恢复备份",

@@ -1157,6 +1157,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(adminOnly(apiBackupDownload)))
 	mux.HandleFunc("GET /api/backups/export", apiAuth(adminOnly(apiBackupExport)))
 	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(adminOnly(apiBackupRestore)))
+	mux.HandleFunc("POST /api/backups/{id}/check", apiAuth(adminOnly(apiBackupCheck)))
 	mux.HandleFunc("POST /api/backups/cleanup", apiAuth(adminOnly(apiBackupCleanup)))
 	// 备份加密：看状态、要迁移码、导迁移码、开关。迁移码=钥匙本体，都要再验一遍密码
 	mux.HandleFunc("GET /api/backups/encryption", apiAuth(adminOnly(apiBackupEncryptionState)))

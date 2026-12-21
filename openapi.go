@@ -171,6 +171,10 @@ func openAPISpec() map[string]any {
 					map[string]any{"name": "password", "in": "body", "required": true, "schema": str, "description": "当前登录密码"},
 				}, nil, "ok", []int{codeBadParam}),
 		},
+		"/backups/{id}/check": map[string]any{
+			"post": oaOp("试恢复（备份体检）", "只读地把包顺着读一遍，不解压、不落盘、不动任何文件：告诉你这份包恢复出来是什么样（多少文件、多大、带哪些站点和库、恢复会发生什么）。空包、断包、越界路径、占不下，都直接判 bad。",
+				[]string{"备份"}, nil, nil, "verdict / kind / files / bytes_text / sites / databases / notes", []int{codeJobNotFound, codeBadParam, codeStateConflict}),
+		},
 		"/backups/export": map[string]any{
 			"get": oaOp("勾几份备份打包下载", "把勾的几份打成一个 zip 直接下载，一次最多 50 份。文件已经不在本机的，会在包里留一张「缺失的备份.txt」。",
 				[]string{"备份"}, []any{
