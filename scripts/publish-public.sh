@@ -53,6 +53,11 @@ git push -f cnbpub "$COMMIT:refs/heads/main"
 if [ "$2" != "notag" ]; then
   git push -f cnbpub "$COMMIT:refs/tags/v$VER"
 fi
+# Gitee 是国内镜像，国内用户下 GitHub 常常打不开
+git push -f gitee "$COMMIT:refs/heads/main"
+if [ "$2" != "notag" ]; then
+  git push -f gitee "$COMMIT:refs/tags/v$VER"
+fi
 git update-ref refs/publics/last "$COMMIT"
 
 echo
