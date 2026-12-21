@@ -353,7 +353,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 		}
 		return nil, "写站点配置失败"
 	}
-	if err := publishNginx(name, localConf); err != nil {
+	if err := publishNginxFn(name, localConf); err != nil {
 		if willDefault {
 			_, _ = ensureDefaultServer()
 		}
@@ -364,6 +364,12 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	src := filepath.Join(xdir, "files", name)
 	if err := copyTree(src, root); err != nil {
 		return nil, "网站配置好了，但文件没拷完：" + err.Error()
+	}
+	// 拷过来的文件属主是跑面板的那个账号（root）。不改的话站能打开，
+	// 但后台传图、插件写缓存、缓存目录全没权限——用户过两天才发现"图传不上去"。
+	chownNote := ""
+	if err := chownWebTree(root); err != nil {
+		chownNote = "，但文件属主没改过来（" + err.Error() + "），后台传图、写缓存可能会失败"
 	}
 
 	owner := 0
@@ -379,7 +385,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	}
 	db.Sites = append(db.Sites, site)
 	db.save()
-	return &site, "网站已建好，文件已就位"
+	return &site, "网站已建好，文件已就位" + chownNote
 }
 
 // importOneDB 建库建用户 → 灌数据 → 台账。账号密码沿用清单里的，

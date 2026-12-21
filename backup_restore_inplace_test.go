@@ -286,3 +286,28 @@ func restoreReqAsAdmin(t *testing.T, id string) *http.Request {
 }
 
 func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
+
+// 站这台机上已经没有了：按清单新建一个，文件就位、登记进台账。
+func TestRestoreSelectiveNewSite(t *testing.T) {
+	store, root := inPlaceEnv(t)
+	store.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1, SessToken: "tk"}}
+	store.Backups = []BackupItem{{ID: 6, Filename: "new.tar.gz", Kind: "selective"}}
+	store.save()
+	mkSelectivePkg(t, filepath.Join(root, "backups", "new.tar.gz"), "fresh", "<h1>FRESH</h1>")
+
+	w := newRecorder()
+	apiBackupRestore(w, restoreReqAsAdmin(t, "6"))
+	if w.Code != 200 {
+		t.Fatalf("新建式恢复该成功：%d %s", w.Code, w.Body.String())
+	}
+	if findSiteByName("fresh") == nil {
+		t.Fatal("站没登记进台账")
+	}
+	body, err := os.ReadFile(filepath.Join(NginxWebRoot, "fresh", "index.html"))
+	if err != nil || string(body) != "<h1>FRESH</h1>" {
+		t.Fatalf("文件没落地：%q %v", body, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "nginx", "fresh.conf")); err != nil {
+		t.Fatalf("配置没写出来：%v", err)
+	}
+}
