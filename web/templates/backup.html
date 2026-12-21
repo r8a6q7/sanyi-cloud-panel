@@ -790,6 +790,9 @@ async function loadBackups() {
     const d = await Sanyi.api("/api/backups");
     const tbody = document.getElementById("backup-body");
     tbody.innerHTML = "";
+    // 恢复确认弹窗要按包的样式给不同后果，先把这一轮的行按 id 存起来
+    window.__bkRows = {};
+    d.items.forEach((b) => { window.__bkRows[String(b.id)] = b; });
     renderOrphans(d.orphans || []);
     if (!d.items.length) {
       tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><p>还没有备份</p></div></td></tr>`;
@@ -1161,15 +1164,19 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
       el.textContent = old;
     }
   } else if (el.dataset.act === "restore") {
-    const ok = await Sanyi.confirmDialog({
-      title: "恢复备份",
-      message:
-        "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
+    // 两种包的后果差得远，别用同一段话糊过去：全量包换台账、自选包只动包里那几个站
+    const row = (window.__bkRows || {})[id] || {};
+    const msg = row.kind === "selective"
+      ? "包里那几个站会被<b>就地盖回去</b>，站点目录里被盖掉的旧文件先进回收站（想退能退）。" +
+        "站点记录（域名、端口、PHP、备注）、其它站、面板账号都不动，nginx 配置按现在的记录重新生成。" +
+        "<br><br>包里没有的文件<b>不会被删</b>——恢复是把备份放回去，不是把站清空。" +
+        "<br>包里有同名数据库的，库里现在的数据会被覆盖。确定要恢复吗？"
+      : "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
         "<br><br><b>全量包还会把面板账号一起换回备份那一刻。</b>" +
         "你现在用的这个账号和密码不受影响（恢复完还能接着用），" +
         "但其它账号、以及你后来改过的密码，都会变成备份时的样子。" +
-        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。",
-    });
+        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。";
+    const ok = await Sanyi.confirmDialog({ title: "恢复备份", message: msg });
     if (!ok) return;
     try {
       const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");

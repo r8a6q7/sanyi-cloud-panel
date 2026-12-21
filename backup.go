@@ -241,19 +241,20 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 自选备份包里没有面板台账（只备份了网站和库，没法整份覆盖台账）。
-	// 这种包点"恢复"，正确做法是照清单把站和库重新建出来、登记进台账，
-	// 不是把文件往目录里一倒就说成功——那样文件在、面板不认，站还是打不开。
+	// 这种包点"恢复"，台账里还有同名站点就**就地盖回**（旧文件进回收站、配置按台账重生成），
+	// 站已经不在了才照清单把它建出来、登记进台账。不是把文件往目录里一倒就说成功——
+	// 那样文件在、面板不认，站还是打不开。
 	// 全量包有台账，走下面的整份恢复。
 	if _, err := os.Lstat(filepath.Join(staging, "store", "store.json")); err != nil {
 		if man, merr := readManifest(staging); merr == nil {
-			for _, it := range precheckImport(man, staging) {
+			for _, it := range precheckRestore(man, staging) {
 				if it.Level == "block" {
 					_ = os.RemoveAll(staging)
 					failJSON(w, it.Text, 1)
 					return
 				}
 			}
-			steps := runImportSteps(r, staging, man)
+			steps := runRestoreSteps(r, staging, man)
 			_ = os.RemoveAll(staging)
 			good, bad := 0, 0
 			for _, st := range steps {
@@ -263,7 +264,7 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 					bad++
 				}
 			}
-			db.logOp(sessionOf(r).Username, "恢复备份", fmt.Sprintf("%s 按清单补建：成功 %d 项，失败 %d 项", found.Filename, good, bad))
+			db.logOp(sessionOf(r).Username, "恢复备份", fmt.Sprintf("%s 自选包：成功 %d 项，失败 %d 项", found.Filename, good, bad))
 			msg := fmt.Sprintf("恢复完成：成功 %d 项", good)
 			if bad > 0 {
 				msg = fmt.Sprintf("恢复完成：成功 %d 项，失败 %d 项，看下面每一条的原因", good, bad)

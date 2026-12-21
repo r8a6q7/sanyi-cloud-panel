@@ -149,7 +149,7 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 	case res.HasStore:
 		res.Kind, res.KindText = "full", "全量包（含面板台账）"
 	case res.HasManifest:
-		res.Kind, res.KindText = "selective", "自选包（按清单补建）"
+		res.Kind, res.KindText = "selective", "自选包（只动包里那几个站和库）"
 	default:
 		res.Kind, res.KindText = "unknown", "认不出结构的老包"
 	}
@@ -182,7 +182,7 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 	if res.Kind == "full" {
 		res.Notes = append(res.Notes, "全量包：恢复会把面板台账（站点列表、账号、设置）一起换回备份时的样子；恢复前会自动留一份「恢复前快照」")
 	} else if res.Kind == "selective" {
-		res.Notes = append(res.Notes, "自选包不含面板台账：恢复时按清单把站点和库重新建出来、登记进面板，不会整份覆盖现在的台账")
+		res.Notes = append(res.Notes, "自选包不含面板台账：站还在这台机上就就地盖回去（旧文件进回收站），站没了才按清单新建；台账一个字段都不动")
 	} else {
 		warn = true
 		res.Notes = append(res.Notes, "认不出清单（没有 manifest.json，多半是旧版本做的包）：恢复后要自己核对站点、证书是不是都回来了")
