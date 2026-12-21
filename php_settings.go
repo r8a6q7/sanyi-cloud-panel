@@ -367,8 +367,19 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 		// 不再有第二套按 1 核 1G 写死的口径。
 		if cap.TotalMB > 0 {
 			sites := append([]Site(nil), db.Sites...)
+			// 每进程内存怎么来的要说实话：空载量出来 11M、真跑起来几十 M 的机器，
+			// measureCapacity 会按 php.ini 内存上限的一半垫一个下限。这种既不是纯
+			// 实测也不是纯估，含糊写成「实测」就是骗人。
+			how := "估的（没有实测值，按偏大的值兜底）"
+			if !cap.Estimated {
+				if cap.IdleMB > 0 && cap.IdleMB*2 < cap.PerWorkerMB {
+					how = "空载实测 " + mbText(cap.IdleMB) + "，真跑起网站会涨，按 php.ini 内存上限的一半垫到 " + mbText(cap.PerWorkerMB)
+				} else {
+					how = "空载实测中位数"
+				}
+			}
 			plan := buildCapacityPlan(cap.TotalMB, runtime.NumCPU(), cap.PerWorkerMB,
-				!cap.Estimated, poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
+				!cap.Estimated, how, poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
 			resp["budget"] = phpBudgetPayload(plan)
 		}
 	}

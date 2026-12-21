@@ -29,8 +29,12 @@ type capacityPlan struct {
 	// 页面上要如实标出来，不能让用户以为这是实测的。
 	PerProcMB int64
 	Measured  bool
-	Pools     []phpPoolShare
-	Notes     []string
+	// PerProcHow 是"这个每进程内存是怎么来的"一句话，由调用方给（实测中位数 / 按
+	// 内存上限垫的 / 估的）。不能只靠 Measured 一个布尔：真机上常见的是"空载实测
+	// 11M，但按上限一半垫到 64M"，这种既不是纯估也不是纯实测，含糊说成实测就是骗人。
+	PerProcHow string
+	Pools      []phpPoolShare
+	Notes      []string
 }
 
 // poolDemandsFrom 把台账里的站点按 PHP 版本数成池需求。
@@ -80,8 +84,8 @@ func poolDemandsFrom(sites []Site, installed []phpVersion) []phpPoolDemand {
 //
 // perProcMB / measured 由调用方给：有实测给实测中位数并置 measured，没实测给 0，
 // 这里按兜底值走并在计划里标成"估的"。
-func buildCapacityPlan(totalMB int64, cores int, perProcMB int64, measured bool, demand []phpPoolDemand, hasApps bool) capacityPlan {
-	p := capacityPlan{TotalMB: totalMB, Cores: cores, PerProcMB: perProcMB, Measured: measured}
+func buildCapacityPlan(totalMB int64, cores int, perProcMB int64, measured bool, perProcHow string, demand []phpPoolDemand, hasApps bool) capacityPlan {
+	p := capacityPlan{TotalMB: totalMB, Cores: cores, PerProcMB: perProcMB, Measured: measured, PerProcHow: perProcHow}
 	b := splitMemoryBudget(totalMB, hasApps)
 	p.SystemMB, p.SpareMB, p.AppMB = b.SystemMB, b.SpareMB, b.AppMB
 	p.PHPTotalMB, p.DBMB = b.PHPTotalMB, b.DBMB
@@ -112,6 +116,13 @@ func buildCapacityPlan(totalMB int64, cores int, perProcMB int64, measured bool,
 	} else {
 		p.PerProcMB = perProcMB
 	}
+	if p.PerProcHow == "" {
+		if p.Measured {
+			p.PerProcHow = "空载实测中位数"
+		} else {
+			p.PerProcHow = "估的（没有实测值，按偏大的值兜底）"
+		}
+	}
 
 	shares := splitPHPBudget(b.PHPTotalMB, demand, budgetPoolFloorMB)
 	for i := range shares {
@@ -138,10 +149,7 @@ func phpBudgetPayload(p capacityPlan) map[string]any {
 		totalChildren += s.Children
 	}
 	perProc := mbText(p.PerProcMB)
-	perProcNote := "实测中位数"
-	if !p.Measured {
-		perProcNote = "估的（没有实测值，按偏大的值兜底）"
-	}
+	perProcNote := p.PerProcHow
 	return map[string]any{
 		"total_mb":     p.TotalMB,
 		"total_str":    mbText(p.TotalMB),
@@ -224,7 +232,7 @@ func apiCapacityPreview(w http.ResponseWriter, r *http.Request) {
 			demand = append(demand, phpPoolDemand{Name: v.Version, Sites: per})
 		}
 	}
-	plan := buildCapacityPlan(int64(totalMB), cores, 0, false, demand, false)
+	plan := buildCapacityPlan(int64(totalMB), cores, 0, false, "", demand, false)
 	out := phpBudgetPayload(plan)
 	out["simulated"] = true
 	out["sites"] = sites
@@ -232,6 +240,6 @@ func apiCapacityPreview(w http.ResponseWriter, r *http.Request) {
 	for _, s := range plan.Pools {
 		kids += s.Children
 	}
-	okJSON(w, out, "按 "+mbText(int64(totalMB))+" 和 "+itoa(cores)+" 核算完了：这台机器最多开 "+
+	okJSON(w, out, "按 "+mbText(int64(totalMB))+" 和 "+itoa(cores)+" 核核算完了：这台机器最多开 "+
 		itoa(int(kids))+" 个 PHP 进程（分 "+itoa(len(plan.Pools))+" 个池）")
 }

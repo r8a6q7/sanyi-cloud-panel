@@ -52,7 +52,7 @@ func TestPoolDemandsEmpty(t *testing.T) {
 // 分池的钱一分不能多、一分不能少；每个池的进程数要落在自己的预算里。
 func TestBuildCapacityPlanSharesBudget(t *testing.T) {
 	demand := []phpPoolDemand{{Name: "7.4", Sites: 2}, {Name: "8.3", Sites: 6}}
-	p := buildCapacityPlan(16384, 8, 40, true, demand, false)
+	p := buildCapacityPlan(16384, 8, 40, true, "", demand, false)
 
 	var sum int64
 	for _, s := range p.Pools {
@@ -81,12 +81,12 @@ func TestBuildCapacityPlanSharesBudget(t *testing.T) {
 
 // 没实测值时按 40M 估，并且必须标成「估的」——不能让用户以为是量出来的。
 func TestBuildCapacityPlanEstimatesPerProc(t *testing.T) {
-	p := buildCapacityPlan(4096, 2, 0, false, []phpPoolDemand{{Name: "8.3", Sites: 3}}, false)
+	p := buildCapacityPlan(4096, 2, 0, false, "", []phpPoolDemand{{Name: "8.3", Sites: 3}}, false)
 	if p.PerProcMB != 40 || p.Measured {
 		t.Fatalf("没实测该按 40M 估并标记，实际 %d / %v", p.PerProcMB, p.Measured)
 	}
 	// 实测低得离谱（空进程）时要抬到 20M，不然会算出几百个进程
-	p = buildCapacityPlan(4096, 2, 6, true, []phpPoolDemand{{Name: "8.3", Sites: 3}}, false)
+	p = buildCapacityPlan(4096, 2, 6, true, "", []phpPoolDemand{{Name: "8.3", Sites: 3}}, false)
 	if p.PerProcMB != 20 {
 		t.Fatalf("6M 这种明显是空进程，该抬到 20M，实际 %d", p.PerProcMB)
 	}
@@ -98,7 +98,7 @@ func TestBuildCapacityPlanEstimatesPerProc(t *testing.T) {
 
 // 小机器上两个池不能把 PHP 那份钱分穿，每个池至少留地板。
 func TestBuildCapacityPlanTinyMachine(t *testing.T) {
-	p := buildCapacityPlan(1024, 1, 40, true,
+	p := buildCapacityPlan(1024, 1, 40, true, "",
 		[]phpPoolDemand{{Name: "7.4", Sites: 1}, {Name: "8.3", Sites: 1}}, false)
 	var sum int64
 	for _, s := range p.Pools {
@@ -117,11 +117,11 @@ func TestBuildCapacityPlanTinyMachine(t *testing.T) {
 
 // 连接数按核数走，但有上下限：40 打底（后台任务也要连），500 封顶（再多缓存就被吃穿）。
 func TestCapacityPlanDBConns(t *testing.T) {
-	small := buildCapacityPlan(8192, 1, 40, true, []phpPoolDemand{{Name: "8.3", Sites: 1}}, false)
+	small := buildCapacityPlan(8192, 1, 40, true, "", []phpPoolDemand{{Name: "8.3", Sites: 1}}, false)
 	if small.DBConns != 40 {
 		t.Fatalf("1 核该按 40 个连接打底，实际 %d", small.DBConns)
 	}
-	big := buildCapacityPlan(262144, 128, 40, true, []phpPoolDemand{{Name: "8.3", Sites: 50}}, false)
+	big := buildCapacityPlan(262144, 128, 40, true, "", []phpPoolDemand{{Name: "8.3", Sites: 50}}, false)
 	if big.DBConns != 500 {
 		t.Fatalf("128 核该封在 500，实际 %d", big.DBConns)
 	}
@@ -132,7 +132,7 @@ func TestCapacityPlanDBConns(t *testing.T) {
 
 // 页面拿到的结构里该有的人话都得在，别给前端一串数字让它自己拼。
 func TestPHPBudgetPayload(t *testing.T) {
-	p := buildCapacityPlan(32768, 16, 30, true,
+	p := buildCapacityPlan(32768, 16, 30, true, "",
 		[]phpPoolDemand{{Name: "8.3", Sites: 5}}, false)
 	out := phpBudgetPayload(p)
 	for _, k := range []string{"total_str", "system_str", "spare_str", "php_str",
@@ -147,6 +147,25 @@ func TestPHPBudgetPayload(t *testing.T) {
 	pools, _ := out["pools"].([]map[string]any)
 	if len(pools) != 1 || pools[0]["note"] == "" {
 		t.Fatalf("每个池都要带一句人话：%+v", pools)
+	}
+}
+
+// 每进程内存的来路要原样传到页面上：真机常见「空载 11M，按上限一半垫到 64M」，
+// 这种说成"实测"就是把保守值冒充成量出来的值。
+func TestPerProcHowIsHonest(t *testing.T) {
+	how := "空载实测 12.0 MB，真跑起网站会涨，按 php.ini 内存上限的一半垫到 64.0 MB"
+	p := buildCapacityPlan(1963, 2, 64, true, how,
+		[]phpPoolDemand{{Name: "8.3", Sites: 0}}, false)
+	out := phpBudgetPayload(p)
+	if got, _ := out["per_proc_how"].(string); got != how {
+		t.Fatalf("来路被改了：%q", got)
+	}
+	// 没给来路的纯估算，必须自己落成"估的"，不能借 measured 冒充实测
+	p2 := buildCapacityPlan(8192, 4, 0, false, "",
+		[]phpPoolDemand{{Name: "8.3", Sites: 0}}, false)
+	got2, _ := phpBudgetPayload(p2)["per_proc_how"].(string)
+	if !strings.Contains(got2, "估的") {
+		t.Fatalf("没实测该标成估的，实际 %q", got2)
 	}
 }
 

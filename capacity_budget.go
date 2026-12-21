@@ -132,7 +132,7 @@ func splitMemoryBudget(totalMB int64, hasApps bool) memBudget {
 		// 退给余量，不退给 PHP：PHP 已经顶到自己 30% 的天花板了，再塞回去就等于
 		// 刚立的规矩自己先破。留在余量里，机器内存越大越安全。
 		b.SpareMB += spill
-		b.Notes = append(b.Notes, "数据库顶到整机 60% 就不再涨，多出来的 "+mbText(spill)+"退到余量")
+		b.Notes = append(b.Notes, "数据库顶到整机 60% 就不再涨，多出来的 "+mbText(spill)+" 退到余量")
 	}
 	dbFloor := totalMB * budgetDBFloorPct / 100
 	if db < dbFloor {
