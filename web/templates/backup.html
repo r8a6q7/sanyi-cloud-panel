@@ -1133,7 +1133,8 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
     try {
       const d = await Sanyi.api(`/api/backups/${id}/check`, "POST");
       const color = d.verdict === "ok" ? "var(--green)" : d.verdict === "warn" ? "var(--yellow)" : "var(--red)";
-      const rows = [
+      // 连包都没读开（断包、不是压缩包）时，下面这些数字全是 0，摆出来只会让人更糊涂
+      const rows = d.entries ? [
         ["包的样式", Sanyi.esc(d.kind_text || "")],
         ["里面有", `${d.files} 个文件、${d.dirs} 个目录${d.links ? `、${d.links} 个软链接` : ""}`],
         ["解开要占", `${Sanyi.esc(d.bytes_text || "")}（站盘现在剩 ${Sanyi.esc(d.free_text || "")}）`],
@@ -1141,7 +1142,7 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
         ["数据库", d.databases && d.databases.length ? Sanyi.esc(d.databases.join("、")) : "没有库"],
         ["nginx 配置", d.confs ? `${d.confs} 个` : "没有"],
         ["证书私钥", d.cert_keys ? `${d.cert_keys} 个` : "没有"],
-      ].map(([k, v]) => `<div style="display:flex;gap:10px;margin:3px 0"><b style="min-width:84px">${k}</b><span>${v}</span></div>`).join("");
+      ].map(([k, v]) => `<div style="display:flex;gap:10px;margin:3px 0"><b style="min-width:84px">${k}</b><span>${v}</span></div>`).join("") : "";
       const notes = d.notes && d.notes.length
         ? `<ul style="margin:10px 0 0 18px;line-height:1.7">${d.notes.map((n) => `<li>${Sanyi.esc(n)}</li>`).join("")}</ul>`
         : "";
