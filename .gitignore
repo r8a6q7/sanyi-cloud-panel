@@ -1,0 +1,37 @@
+# 编译产物
+sanyi-panel
+sanyi-panel.exe
+*.test
+
+# 运行时数据（含密码哈希、日志、站点配置，绝对不能上传）
+data/
+logs/
+*.log
+
+# 备份与临时文件
+*.bak
+*.bak2
+sc*.txt
+.DS_Store
+
+# Release 附件用的编译产物
+sanyi-panel-linux-amd64
+sanyi-panel-linux-arm64
+
+# 内部台账与内部约定，不进公开仓库（放同级「内部资料」目录）
+待办清单.md
+AGENTS.md
+ROADMAP.md
+docs/*威胁建模*
+docs/*验收测试清单*
+docs/*计划-v1*
+
+# go build ./... 产生的同名二进制
+sanyi-cloud-panel
+
+# 本机联调用的临时二进制
+sanyi-live
+
+# 文件系统自己生成的影子文件，不是代码
+.fuse*
+*.whl

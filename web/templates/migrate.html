@@ -1,0 +1,324 @@
+{{define "page_title"}}从其他面板搬过来{{end}}
+{{define "crumb"}}把旧面板上的网站和数据库接过来，原来的东西一个都不删{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>这里是干什么的</b>把机器上已经有的站接管过来，不删文件、不动数据</summary>
+  <div class="fold-body">
+    <div>换面板最怕的是把站弄坏。这里只做一件事：把已经在你机器上的网站和数据库，登记到{{.PanelName}}里，让面板能看见它们、管得着它们。</div>
+    <div><b>不删文件、不动数据、不改数据库密码。</b>接管之前是什么样，接管之后还是什么样。</div>
+  </div>
+</details>
+
+<div id="env-box"></div>
+
+<div class="card">
+  <div class="card-head">
+    <div>
+      <h3>一、这台机器上已经有的站</h3>
+      <p class="sub">从旧面板卸下来之后，网站文件还在原来的目录里。这里能看见它们，勾上就能接管</p>
+    </div>
+    <button class="btn" id="rescan-btn" onclick="scan()">重新扫一遍</button>
+  </div>
+  <div class="card-body">
+    <div id="result-wrap"></div>
+    <div id="sites-wrap"><p class="sub" id="scan-hint">正在看这台机器上有什么…</p></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <div>
+      <h3>二、从别的机器整台搬过来</h3>
+      <p class="sub">旧机器（跑着旧面板的那台）上跑一条命令，网站、数据库、证书打成一个包，传到这儿一次导完</p>
+    </div>
+    <button class="btn btn-primary" onclick="pickPkg()">上传迁移包</button>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:12px">
+      <b>第 1 步 · 在旧机器上执行</b>（root 身份，只读，不删不改旧机器上的任何东西）
+      <code id="btcmd" style="display:block;margin-top:8px;padding:10px;background:var(--panel-2);border-radius:6px;font-size:12px;line-height:1.6;word-break:break-all;user-select:all">curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/bt-export.sh -o /tmp/bt-export.sh && bash /tmp/bt-export.sh</code>
+      <div style="margin-top:8px"><button class="btn" onclick="copyCmd()">复制命令</button></div>
+      <div class="sub" style="margin-top:8px">
+        <b>第 2 步</b>：跑完会得到一个 <span class="mono">sanyi-migrate-日期.tar.gz</span>，下载到电脑（脚本最后会告诉你命令）。<br>
+        <b>第 3 步</b>：点右上角「上传迁移包」把它传进来，勾要搬的站点，一次导完。
+      </div>
+    </div>
+    <div id="pkg-wrap"><p class="sub">还没传包。单个站的包也能传（旧面板「备份」里导出的一般在 /www/backup/site 和 /www/backup/database）</p></div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+let scanData = { env: {}, sites: [], dbs: [] };
+
+async function scan() {
+  const hint = document.getElementById("scan-hint");
+  const btn = document.getElementById("rescan-btn");
+  if (hint) hint.textContent = "正在看这台机器上有什么…（站多的时候要等一会儿）";
+  if (btn) { btn.disabled = true; btn.textContent = "正在扫…"; }
+  try {
+    scanData = await Sanyi.api("/api/migrate/scan");
+    renderEnv();
+    renderItems();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    const w = document.getElementById("sites-wrap");
+    if (w) w.innerHTML = `<p class="sub" style="color:#e74c3c">没扫成功：${Sanyi.esc(e.message)}</p>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "重新扫一遍"; }
+  }
+}
+
+function renderEnv() {
+  const e = scanData.env || {};
+  const box = document.getElementById("env-box");
+  if (!e.note) { box.innerHTML = ""; return; }
+  // 只有"能直接干"的时候才是中性提示，其余都得让人看见。
+  // 旧面板进程还在跑是最危险的一条（抢端口、抢配置），必须标红。
+  const bad = e.panel_alive || e.nginx_alive || (!e.nginx_ok && e.web_count > 0);
+  let extra = "";
+  if (e.warn) {
+    extra = `<div class="hint-box" style="border-left:4px solid #e67e22;margin-top:8px">${Sanyi.esc(e.warn)}</div>`;
+  }
+  box.innerHTML = `<div class="hint-box" style="border-left:4px solid ${bad ? "#e74c3c" : "#16a085"};margin-bottom:16px">
+    <b>${bad ? "先别急着接管" : "看清楚了"}</b><br>${Sanyi.esc(e.note)}</div>` + extra;
+}
+
+function renderItems() {
+  const sites = scanData.sites || [];
+  const dbs = scanData.dbs || [];
+  const wrap = document.getElementById("sites-wrap");
+  if (!sites.length && !dbs.length) {
+    wrap.innerHTML = `<p class="sub">这台机器上没有找到还没登记的网站或数据库。如果你是从另一台机器搬，用下面"上传备份包"那条路。</p>`;
+    return;
+  }
+  let h = "";
+  if (sites.length) {
+    h += `<div class="sub" style="margin-bottom:8px">网站（${sites.length} 个）</div>`;
+    h += `<div class="table-wrap"><table class="table">
+      <thead><tr><th style="width:36px"><input type="checkbox" id="ck-all-site" onchange="toggleAll('site', this.checked)"></th>
+      <th>网站</th><th>目录大小</th><th>程序</th><th>说明</th></tr></thead><tbody>`;
+    sites.forEach((s, i) => {
+      const dis = s.can ? "" : "disabled";
+      h += `<tr>
+        <td><input type="checkbox" class="ck-site" value="${Sanyi.escAttr(s.name)}" ${dis}></td>
+        <td><b>${Sanyi.esc(s.domain || s.name)}</b><div class="sub mono">${Sanyi.esc(s.name)}</div></td>
+        <td class="mono">${Sanyi.esc(s.size_text || "-")}</td>
+        <td>${s.php ? "PHP " + Sanyi.esc(s.php_ver || "?") : "静态"}</td>
+        <td style="font-size:12px;color:${s.can ? "var(--text-2)" : "#e74c3c"}">
+          ${s.can ? "可以接管" : Sanyi.esc(s.reason)}
+          ${s.php_note ? "<br>" + Sanyi.esc(s.php_note) : ""}
+          ${s.wp ? "<br>WordPress" + (s.db_name ? "，库 " + Sanyi.esc(s.db_name) : "") : ""}
+        </td></tr>`;
+    });
+    h += `</tbody></table></div>`;
+  }
+  if (dbs.length) {
+    h += `<div class="sub" style="margin:16px 0 8px">数据库（${dbs.length} 个）</div>`;
+    h += `<div class="table-wrap"><table class="table">
+      <thead><tr><th style="width:36px"><input type="checkbox" onchange="toggleAll('db', this.checked)"></th>
+      <th>库名</th><th>大小</th><th>账号</th><th>说明</th></tr></thead><tbody>`;
+    dbs.forEach((d) => {
+      h += `<tr>
+        <td><input type="checkbox" class="ck-db" value="${Sanyi.escAttr(d.name)}" ${d.can ? "" : "disabled"}></td>
+        <td class="mono"><b>${Sanyi.esc(d.name)}</b></td>
+        <td class="mono">${Sanyi.esc(d.size_text || "-")}</td>
+        <td class="mono">${Sanyi.esc(d.db_user || "-")}</td>
+        <td style="font-size:12px;color:var(--text-2)">${Sanyi.esc(d.reason || (d.db_pass ? "密码已从站点配置里读到" : "没找到密码"))}</td>
+      </tr>`;
+    });
+    h += `</tbody></table></div>`;
+  }
+  h += `<div style="margin-top:16px"><button class="btn btn-primary" onclick="adopt()">接管勾选的站</button></div>`;
+  wrap.innerHTML = h;
+}
+
+function toggleAll(kind, on) {
+  document.querySelectorAll(".ck-" + kind).forEach((c) => { if (!c.disabled) c.checked = on; });
+}
+
+async function adopt() {
+  const sites = [...document.querySelectorAll(".ck-site:checked")].map((c) => c.value);
+  const dbs = [...document.querySelectorAll(".ck-db:checked")].map((c) => c.value);
+  if (!sites.length && !dbs.length) { Sanyi.toast("先勾上要接管的", "error"); return; }
+  const ok = await Sanyi.confirmDialog({
+    title: "接管 " + (sites.length + dbs.length) + " 项",
+    message: "会把选中的网站和数据库登记到面板里，并给网站写一份 nginx 配置。<br><b>网站文件不动、数据库数据不动、库密码不改。</b>",
+    danger: false, okText: "接管", cancelText: "再想想",
+  });
+  if (!ok) return;
+  const n = sites.length + dbs.length;
+  Sanyi.toast("正在接管 " + n + " 项，别关页面" + (n > 3 ? "（一次接太多会慢，建议分批）" : ""));
+  document.querySelectorAll("#sites-wrap button, #sites-wrap input").forEach((el) => { el.disabled = true; });
+  try {
+    const d = await Sanyi.api("/api/migrate/adopt", "POST", { sites, dbs });
+    const steps = d.steps || [];
+    const bad = steps.filter((s) => !s.ok);
+    if (!bad.length) {
+      Sanyi.toast("全部接管完成", "success");
+    } else {
+      Sanyi.toast("有 " + bad.length + " 项没成功，看下面", "error");
+    }
+    renderSteps(steps);
+    scan();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    document.querySelectorAll("#sites-wrap button, #sites-wrap input").forEach((el) => { el.disabled = false; });
+  }
+}
+
+function renderSteps(steps) {
+  const wrap = document.getElementById("result-wrap");
+  const rows = steps.map((s) => `<tr>
+    <td>${s.kind === "site" ? "网站" : "数据库"}</td>
+    <td class="mono">${Sanyi.esc(s.name)}</td>
+    <td>${s.ok ? '<span style="color:#16a085">成功</span>' : '<span style="color:#e74c3c">失败</span>'}</td>
+    <td style="font-size:12px">${Sanyi.esc(s.msg)}</td></tr>`).join("");
+  wrap.innerHTML = `<div class="hint-box" style="margin-bottom:16px">
+    <div class="sub" style="margin-bottom:8px">刚才这一步的结果</div>
+    <table class="table"><tbody>${rows}</tbody></table></div>`;
+}
+
+// ---------- 传包 ----------
+function pickPkg() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".tar.gz,.tgz,.zip,.sql,.gz,.tar";
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (!f) return;
+    Sanyi.toast("正在上传，大包会慢一点");
+    const fd = new FormData();
+    fd.append("file", f);
+    let prev;
+    try {
+      const res = await fetch("/api/migrate/upload", { method: "POST", body: fd });
+      prev = await res.json();
+    } catch (e) { Sanyi.toast("上传失败，检查网络或包大小", "error"); return; }
+    if (prev.code !== 0) { Sanyi.toast(prev.msg || "这个包认不出来", "error"); return; }
+    showPkg(prev.data.pkg);
+  };
+  input.click();
+}
+
+function showPkg(p) {
+  const esc = Sanyi.esc;
+  const kindText = { site: "网站", db: "数据库", mixed: "网站+数据库", fleet: "整机迁移包", unknown: "认不出来" }[p.kind] || p.kind;
+  if (p.kind === "fleet") { showFleet(p); return; }
+  const canDo = p.kind === "site" || p.kind === "db";
+  document.getElementById("pkg-wrap").innerHTML = `
+    <div class="hint-box" style="border-left:4px solid ${canDo ? "#16a085" : "#e67e22"}">
+      <b>认出来了：${esc(kindText)}</b><br>
+      名字：<b class="mono">${esc(p.name || "（没认出来）")}</b>　大小：${esc(Sanyi.esc(p.files ? p.files + " 个文件" : ""))}<br>
+      ${esc(p.note || "")}
+    </div>
+    ${canDo ? `<div style="margin-top:12px">
+      <p class="sub">${p.name ? "确认一下名字对不对，不对就改：" : '<b style="color:#e67e22">名字没认出来，自己填一个：</b>'}</p>
+      <input class="input" id="pkg-name" value="${Sanyi.escAttr(p.name || "")}" placeholder="${p.kind === "db" ? "库名，小写字母开头" : "网站名，一般就是域名"}" style="max-width:320px">
+      <div style="margin-top:12px"><button class="btn btn-primary" id="import-btn" onclick="doImport('${Sanyi.escAttr(p.token)}','${Sanyi.escAttr(p.kind)}')">开始导入</button></div>
+    </div>` : `<p class="sub" style="margin-top:12px">${p.kind === "mixed" ? "这个包里网站和数据库都有。数据库请单独导出成 .sql 再传一次" : "这个包没法直接导，看上面的说明"}</p>`}`;
+}
+
+async function doImport(token, kind) {
+  const name = (document.getElementById("pkg-name") || {}).value || "";
+  if (!name) { Sanyi.toast("名字不能空着", "error"); return; }
+  Sanyi.toast("正在导入，别关页面");
+  const btn = document.getElementById("import-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "正在导入…"; }
+  try {
+    const d = await Sanyi.api("/api/migrate/import", "POST", { token, kind, name });
+    Sanyi.toast(d.msg || "导入完成");
+    document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box"><b>导完了</b><br>${Sanyi.esc(d.msg || "")}</div>`;
+    scan();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "开始导入"; }
+  }
+}
+
+// ---------- 整机迁移包 ----------
+function copyCmd() {
+  const el = document.getElementById("btcmd");
+  const txt = (el.textContent || "").trim();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(
+      () => Sanyi.toast("命令复制好了，粘到旧机器的终端里跑", "success"),
+      () => { selectEl(el); }
+    );
+  } else { selectEl(el); }
+}
+function selectEl(el) {
+  const r = document.createRange(); r.selectNodeContents(el);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  Sanyi.toast("已经选中了，按 Ctrl+C 复制");
+}
+
+function showFleet(p) {
+  const esc = Sanyi.esc, ea = Sanyi.escAttr;
+  const list = p.fleet || [];
+  let h = `<div class="hint-box" style="border-left:4px solid #16a085">
+    <b>这是整机迁移包</b><br>${esc(p.note || "")}</div>`;
+  h += `<div class="table-wrap" style="margin-top:12px"><table class="table">
+    <thead><tr><th style="width:36px"><input type="checkbox" checked onchange="toggleAll('fleet', this.checked)"></th>
+    <th>网站</th><th>域名</th><th>库 / 程序</th><th>证书</th><th>大小</th></tr></thead><tbody>`;
+  list.forEach((s) => {
+    const doms = (s.domains || []).filter(Boolean).join(" ");
+    const dbs = (s.dbs || []).filter(Boolean).join(" ");
+    h += `<tr>
+      <td><input type="checkbox" class="ck-fleet" value="${ea(s.name)}" checked></td>
+      <td class="mono"><b>${esc(s.name)}</b></td>
+      <td class="mono">${esc(doms || "（配置里没写域名）")}</td>
+      <td class="mono">${esc(dbs || "-")}${s.php ? '<div class="sub">PHP ' + esc(s.php) + "</div>" : ""}</td>
+      <td>${s.cert ? '<span style="color:#16a085">带上</span>' : '-'}</td>
+      <td class="mono">${s.size ? (s.size / 1048576).toFixed(1) + " MB" : "-"}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  h += `<div style="margin-top:12px">
+    <button class="btn btn-primary" id="fleet-import-btn" onclick="doFleetImport('${ea(p.token)}')">导入勾选的站</button>
+    <span class="sub" style="margin-left:8px">勾上的站会建站、灌库、装证书；没勾的包先留着，24 小时内还能再导</span>
+  </div>`;
+  document.getElementById("pkg-wrap").innerHTML = h;
+}
+
+async function doFleetImport(token) {
+  const sites = [...document.querySelectorAll(".ck-fleet:checked")].map((c) => c.value);
+  if (!sites.length) { Sanyi.toast("先勾上要搬的站", "error"); return; }
+  const ok = await Sanyi.confirmDialog({
+    title: "搬 " + sites.length + " 个站过来",
+    message: "会给每个勾上的站：建站、把文件搬进来、把库导进去、把证书装上。<br>" +
+             "<b>本机已有同名站、或域名已被占用的，会自动跳过，不会覆盖任何东西。</b>",
+    danger: false, okText: "开始搬", cancelText: "再想想",
+  });
+  if (!ok) return;
+  const btn = document.getElementById("fleet-import-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "正在搬，别关页面…"; }
+  Sanyi.toast("正在搬，站多或库大时要等一会儿");
+  try {
+    const d = await Sanyi.api("/api/migrate/import-fleet", "POST", { token, sites });
+    renderFleetResult(d);
+    scan();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "导入勾选的"; }
+  }
+}
+
+function renderFleetResult(d) {
+  const esc = Sanyi.esc;
+  const rows = (d.results || []).map((r) => `<tr>
+    <td class="mono">${esc(r.name)}</td>
+    <td class="mono">${esc(r.domain || "-")}</td>
+    <td style="white-space:nowrap">${r.ok ? '<span style="color:#16a085">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
+    <td style="font-size:12px">${esc(r.msg)}</td></tr>`).join("");
+  document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box" style="border-left:4px solid ${d.failed ? "#e67e22" : "#16a085"}">
+    <b>${esc(d.summary || "搬完了")}</b>
+    <table class="table" style="margin-top:10px"><tbody>${rows}</tbody></table>
+    <div class="sub" style="margin-top:8px">域名要能访问，还得把域名的 DNS 指到这台机器的 IP。证书装上了就开 https。</div>
+  </div>`;
+}
+
+scan();
+</script>
+{{end}}

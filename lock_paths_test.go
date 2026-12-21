@@ -1,0 +1,124 @@
+package main
+
+// 每个"自己管锁"的路径，都必须真的被 storeGuard 放过去。
+//
+// 2026-12-20 在测试机上冻了一次面板：给 Docker 三个接口只加进了 pathSelfLocked
+// （只打标记、不豁免），storeGuard 里仍照常拿了全局写锁。handler 随后去
+// sysGuardGate 里补读锁——同一个 goroutine 拿着写锁要读锁，当场自锁，
+// 整个面板连 /api/sites 都不回，只能重启。
+//
+// 这条测试就是把那条路走一遍：真 storeGuard → 探"外面有没有拿着锁"。
+// 只要哪天两处判断不同步，这里立刻红。
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+// 一张清单：所有"handler 自己管锁"的路径（method + 实际路径）。
+// 新加豁免的接口要往这里补一行——它同时钉住 storeGuard 和 pathSelfLocked 不脱节。
+var selfLockedPaths = []struct {
+	method string
+	path   string
+}{
+	{"POST", "/login"},
+	{"POST", "/api/cron/1/run"},
+	{"POST", "/api/update/apply"},
+	{"GET", "/api/sites/1/upstream"},
+	{"POST", "/api/alerts/scan"},
+	{"POST", "/api/sites/orphans/disable"},
+	{"POST", "/api/ai/chat"},
+	{"POST", "/api/migrate/scan"},
+	{"POST", "/api/migrate/upload"},
+	{"GET", "/api/update/check"},
+	{"POST", "/api/sites/paste"},
+	{"POST", "/api/sites/1/ai/checks"},
+	{"POST", "/api/sites/1/ai/publish"},
+	{"POST", "/mcp"},
+	{"POST", "/api/files/upload"},
+	{"POST", "/api/files/unzip"},
+	{"POST", "/api/settings/password"},
+	{"POST", "/api/sites"},
+	{"DELETE", "/api/sites/1"},
+	{"PUT", "/api/sites/1"},
+	{"POST", "/api/market/wordpress"},
+	{"POST", "/api/sites/1/toggle"},
+	{"POST", "/api/php/extensions"},
+	{"POST", "/api/php/settings"},
+	{"POST", "/api/docker/install"},
+	{"POST", "/api/docker/daemon"},
+	{"POST", "/api/docker/abc123/start"},
+	{"GET", "/api/docker"},
+}
+
+// 清单本身得对得上 pathSelfLocked：写错一行等于测试白跑。
+func TestSelfLockedPathListMatchesCode(t *testing.T) {
+	for _, c := range selfLockedPaths {
+		if !pathSelfLocked(c.method, c.path) {
+			t.Fatalf("%s %s 应该算自管锁，pathSelfLocked 却说不是", c.method, c.path)
+		}
+	}
+}
+
+// 走真 storeGuard：外面不许拿着锁，handler 里再加读锁也不能卡住。
+func TestSelfLockedPathsAreNotLockedByGuard(t *testing.T) {
+	testSite(t)
+
+	h := storeGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 外面要真拿着锁，这里 TryLock 就拿不到——那就是"写锁套读锁"的前奏
+		if !storeMu.TryLock() {
+			t.Errorf("%s %s：storeGuard 还拿着全局锁，handler 里再拿读锁就是自锁", r.Method, r.URL.Path)
+			return
+		}
+		storeMu.Unlock()
+
+		// sysGuardGate 对自管锁请求会自己补读锁，这一步以前就是把面板冻死的地方
+		done := make(chan string, 1)
+		go func() {
+			done <- sysGuardModeFor(r)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s %s：读那把锁卡住了（自锁）", r.Method, r.URL.Path)
+		}
+		okJSON(w, nil, "ok")
+	}))
+
+	for _, c := range selfLockedPaths {
+		req := testReq(c.method, c.path, "{}")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		func() {
+			defer func() { _ = recover() }()
+			h.ServeHTTP(w, req)
+		}()
+	}
+}
+
+// 反面：普通写接口必须照旧被 storeGuard 拿写锁罩住（别把豁免放得太宽）。
+func TestNormalWritePathStillLocked(t *testing.T) {
+	testSite(t)
+	got := make(chan bool, 1)
+	h := storeGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 外面已经拿了写锁，TryLock 必然拿不到
+		if storeMu.TryLock() {
+			storeMu.Unlock()
+			got <- false
+			return
+		}
+		got <- true
+		okJSON(w, nil, "ok")
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), testReq("POST", "/api/firewall/apply", "{}"))
+	select {
+	case locked := <-got:
+		if !locked {
+			t.Fatal("普通写接口外面没拿锁：全局锁等于被拆了")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("普通写接口卡住了")
+	}
+}

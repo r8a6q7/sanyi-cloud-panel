@@ -1,0 +1,255 @@
+{{define "page_title"}}谁能连进来{{end}}
+{{define "crumb"}}决定哪些程序能从外面连进来（改错可能连不上服务器）{{end}}
+
+{{define "tools"}}
+  <button class="btn btn-primary" onclick="openAddRule()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    添加规则
+  </button>
+  <button class="btn" onclick="verifyRules(this)" title="拿系统里的实际规则跟这里的台账对一遍">
+    对一下系统
+  </button>
+{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>这个防火墙怎么用</b>门卫的比方、两道保险、跟 Docker 的关系</summary>
+  <div class="fold-body">
+<b>打个比方：</b>防火墙就是门卫，只管「哪个门开着、谁能进」。
+  这里的规则分两种状态：<b>仅登记</b>（写在台账里，系统没动）和 <b>已生效</b>（真的打到这台机器的防火墙上了）。
+  新增时勾上「添加后立即生效」就会真的下发；也可以先登记，事后点「生效」。
+  <br><b>两道保险：</b>会把 22 端口或面板的 {{.FwPanelPort}} 端口关掉、而来源又是「全部」或者一大片网段的规则，
+  面板直接不执行、也不让登记——那种规则一执行你就彻底进不来了。来源填 1.2.3.4/24 会按整个 1.2.3.0/24 算，别把「一个地址」和「一个网段」弄混。
+  <br><b>Docker 开的容器不在管：</b>用 Docker 跑的程序，外面能不能连进来取决于 Docker 自己的端口映射
+  （建容器时那串 <span class="mono">-p 8000:80</span>），不走这里的入站规则。所以在这里「放行」它不生效，
+  <b>在这里「拦住」它其实也拦不住</b>——真想关掉一个容器端口，得去改 Docker 那边的映射。
+  <br><b>两条规则打架时听谁的：</b>同一个门（端口）上既有一条放行、又有一条拦住，<b>后点「生效」的那条算数</b>——
+  系统里它是往最前面插的，先撞上它就不看后面的了。注意列表是<b>按添加顺序</b>排的，跟系统里的执行顺序正好相反，
+  别拿列表上下位置当先后。真撞上了，操作完会弹一句提醒。
+  <br><b>两点要知道：</b>面板写进去的规则排在系统原有规则最前面，要是你的机器还开着云厂商的安全组或主机安全拦截，
+  两边冲突时以面板为准；列表里的「已生效」是<b>当时下发成功的记录</b>，之后你手工改过防火墙或重启过，
+  状态可能对不上，以系统里实际规则为准。
+  </div>
+</details>
+
+{{if .FwStale}}
+<div class="hint-box" style="border-color:#f87171">
+  <b style="color:#f87171">有 {{.FwStale}} 条规则在上次重启后已经没了。</b>
+  这台机器上是用 iptables 直接写的，它只存在内存里，机器一重启就清空——可台账还记着「已生效」。
+  也就是说：<b>你以为还拦着的，可能早就放开了</b>。下面标着「重启后丢了」的那几条，点一下「生效」补回来就行。
+</div>
+{{end}}
+<div id="verifyBox"></div>
+
+<div class="grid grid-3" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:{{if .FwAvailable}}#22c55e{{else}}#f87171{{end}}"></span>系统防火墙</div>
+    <div class="value" style="font-size:20px">
+      {{if .FwAvailable}}<span style="color:#4ade80">{{.FwMsg}}</span>{{else}}<span style="color:#f87171">不可下发</span>{{end}}
+    </div>
+    <div class="extra">{{.FwNote}}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>规则总数</div>
+    <div class="value">{{len .Rules}}</div>
+    <div class="extra">其中 <b>{{.FwApplied}}</b> 条已在系统里生效{{if .FwStale}}，<b style="color:#f87171">{{.FwStale}}</b> 条重启后丢了{{end}}</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#eab308"></span>放行端口</div>
+    <div class="value" style="font-size:22px;font-family:var(--mono)">{{.AllowCount}}</div>
+    <div class="extra">放行类规则条数</div>
+  </div>
+</div>
+
+{{if .FwPersistCan}}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <span>重启以后这些规则还在吗</span>
+    <button class="btn {{if .FwPersistOn}}btn-sm{{else}}btn-primary btn-sm{{end}}" onclick="toggleFwPersist({{if .FwPersistOn}}false{{else}}true{{end}}, this)">
+      {{if .FwPersistOn}}关掉开机自动补回{{else}}开机自动补回来{{end}}
+    </button>
+  </div>
+  <div style="color:var(--text-2);line-height:1.75">
+    这台机器是<b>直接写 iptables</b> 的，规则只活在内存里，机器一重启就清空——台账却还写着「已生效」，你会以为某个端口还拦着，其实早敞开了。
+    <br>开了这一项以后，面板会在开机几秒后装一次的那种服务里，把台账中<b>当初确实用 iptables 下发成功的这几条</b>按原样补回来。
+    <br>只补我们自己记着的规则，机器上别的规则（包括 Docker 的）一条都不碰；就算补的时候出错，也只是某条没补上，页面会照旧标「重启后丢了」，点一下「生效」就行。
+    {{if .FwPersistOn}}
+    <br><b style="color:#4ade80">现在开着。</b>
+    {{else}}
+    <br><b style="color:#eab308">现在是关着的</b>——重启后规则会照旧丢，得手动补。
+    {{end}}
+    {{if .FwPersistNote}}<br><span style="color:var(--text-3,var(--text-2))">{{.FwPersistNote}}</span>{{end}}
+  </div>
+</div>
+{{else if .FwPersistNote}}
+<div class="hint-box" style="margin-bottom:16px">{{.FwPersistNote}}</div>
+{{end}}
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table fw-table">
+      <thead>
+        <tr><th>进/出</th><th>协议</th><th>哪个门（端口）</th><th>谁可以来（IP）</th><th>放行/拦住</th><th>系统里</th><th>备注</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Rules}}
+        <tr>
+          <td class="mono" data-label="方向">{{if eq .Direction "in"}}入站{{else}}出站{{end}}</td>
+          <td data-label="协议"><span class="tag tag-teal">{{.Protocol}}</span></td>
+          <td class="mono" data-label="端口"><b>{{.Port}}</b></td>
+          <td class="mono" data-label="来源">{{.Source}}</td>
+          <td data-label="动作">
+            {{if eq .Action "allow"}}
+              <span class="tag tag-green"><i class="t-dot"></i>放行</span>
+            {{else}}
+              <span class="tag tag-red"><i class="t-dot"></i>拒绝</span>
+            {{end}}
+          </td>
+          <td data-label="系统里">
+            {{if .Stale}}
+              <span class="tag tag-red" title="当初是用 iptables 写的，机器重启后规则就没了">重启后丢了</span>
+            {{else if eq .Applied 1}}
+              <span class="tag tag-green" title="{{.Backend}} · {{.AppliedAt}}">已生效</span>
+            {{else}}
+              <span class="tag" style="background:var(--bg-3);color:var(--text-2)">仅登记</span>
+            {{end}}
+          </td>
+          <td style="color:var(--text-2)" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td data-label="操作">
+            <div class="ops" style="justify-content:flex-end">
+              {{if and (eq .Applied 1) (not .Stale)}}
+                <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}', this)">撤回</button>
+              {{else}}
+                <button class="btn btn-sm btn-primary" onclick="applyRule({{.ID}}, '{{.Port}}', this)">生效</button>
+              {{end}}
+              <button class="btn btn-sm btn-danger" onclick="delRule({{.ID}}, '{{.Port}}', {{if .Stale}}0{{else}}{{.Applied}}{{end}})">删除</button>
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8"><div class="empty"><p>暂无防火墙规则，建议先放行面板端口与 SSH 端口</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function openAddRule() {
+  Sanyi.formDialog({
+    title: "添加防火墙规则",
+    fields: [
+      { name: "protocol", label: "协议", type: "select", value: "tcp", options: [{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }] },
+      { name: "port", label: "端口", placeholder: "例如 80 或 80,443（不支持 8000-9000 这种段）" },
+      { name: "source", label: "来源 IP", value: "0.0.0.0/0", hint: "0.0.0.0/0 表示所有地址，填具体 IP 就是只放某人" },
+      { name: "action", label: "动作", type: "select", value: "allow", options: [{ value: "allow", label: "放行" }, { value: "deny", label: "拒绝" }] },
+      { name: "remark", label: "备注（可选）" },
+      { name: "apply", label: "添加后立即生效", type: "select", value: "0", options: [{ value: "0", label: "先只登记，稍后再点生效" }, { value: "1", label: "立刻打到系统防火墙上" }] },
+    ],
+    onSubmit: async (data) => {
+      if (!data.port) return Sanyi.toast("请输入端口", "error");
+      try {
+        const r = await Sanyi.api("/api/firewall", "POST", data);
+        Sanyi.toast(r.msg || "规则已添加");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function applyRule(id, port, btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: "让规则真的生效",
+    message: `会把这台机器的防火墙改成：端口 ${Sanyi.esc(port)} 按这条规则处理。确定吗？`,
+    okText: "生效",
+  });
+  if (!ok) return;
+  // 下发要跑系统命令，慢的时候得让人看见"在跑"，也防止手快点两遍
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "下发中…"; }
+  try { await Sanyi.api(`/api/firewall/${id}/apply`, "POST", {}); Sanyi.toast("已生效"); location.reload(); }
+  catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function revokeRule(id, port, btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: "撤回规则",
+    message: `从系统防火墙里撤掉端口 ${Sanyi.esc(port)} 这条？台账里的记录会保留。`,
+    danger: true, okText: "撤回",
+  });
+  if (!ok) return;
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "撤回中…"; }
+  try { await Sanyi.api(`/api/firewall/${id}/revoke`, "POST", {}); Sanyi.toast("已撤回"); location.reload(); }
+  catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function toggleFwPersist(enable, btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: enable ? "开机自动把规则补回来" : "关掉开机自动补回",
+    message: enable
+      ? "会在系统里装一个开机自启的小服务（sanyi-firewall-restore.service），只做一件事：开机后把台账里用 iptables 下发成功的那几条规则重新打一遍。要装吗？"
+      : "会把这个开机自启的小服务删掉。系统里现有的规则不动，但重启之后就不会再自动补了。要关吗？",
+    danger: !enable,
+    okText: enable ? "装上" : "关掉",
+  });
+  if (!ok) return;
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "处理中…"; }
+  try {
+    const d = await Sanyi.api("/api/firewall/persist", "POST", { enable: enable });
+    Sanyi.toast(d.msg || "好了");
+    location.reload();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function verifyRules(btn) {
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "核对中…"; }
+  const box = document.getElementById("verifyBox");
+  try {
+    const d = await Sanyi.api("/api/firewall/verify");
+    if (!d || !d.checked) {
+      box.innerHTML = `<div class="hint-box">现在没有已生效的规则，没什么好对的。</div>`;
+    } else if (!d.missing || d.missing.length === 0) {
+      box.innerHTML = `<div class="hint-box" style="border-color:#22c55e">对完了，一共查了 ${d.checked} 条，<b>系统里都在</b>。台账这回说的是实话。</div>`;
+    } else {
+      const lines = d.missing.map(m =>
+        `<li>端口 <b>${Sanyi.esc(m.port)}</b>（${Sanyi.esc(m.protocol)}，来源 ${Sanyi.esc(m.source)}，${m.action === "allow" ? "放行" : "拦住"}）</li>`
+      ).join("");
+      box.innerHTML = `<div class="hint-box" style="border-color:#f87171">
+        <b style="color:#f87171">对不上：${d.missing.length} 条系统里已经没有了。</b>
+        查了 ${d.checked} 条，下面这些台账说"已生效"、系统里其实找不到——多半是重启过，或者被手工清掉了：
+        <ul style="margin:8px 0 4px 18px">${lines}</ul>
+        上面操作列点"生效"就能补回来。
+      </div>`;
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="hint-box">${Sanyi.esc(e.message)}</div>`;
+  }
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+}
+
+async function delRule(id, port, applied) {
+  if (applied === 1) {
+    Sanyi.toast("这条还在系统里生效，先点「撤回」再删", "error");
+    return;
+  }
+  const ok = await Sanyi.confirmDialog({ title: "删除规则", message: `确定删除端口 ${Sanyi.esc(port)} 的这条记录吗？` });
+  if (!ok) return;
+  try { await Sanyi.api(`/api/firewall/${id}`, "DELETE"); Sanyi.toast("规则已删除"); location.reload(); }
+  catch (e) { Sanyi.toast(e.message, "error"); }
+}
+</script>
+{{end}}

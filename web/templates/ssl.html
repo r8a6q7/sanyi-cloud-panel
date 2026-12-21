@@ -1,0 +1,723 @@
+{{define "page_title"}}SSL 证书{{end}}
+{{define "crumb"}}给网站装上证书，网址变成 https{{end}}
+
+{{define "tools"}}
+  {{if .IsAdmin}}
+  <button class="btn" onclick="openApply()">申请免费证书</button>
+  <button class="btn btn-primary" onclick="openAddCert()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    登记证书
+  </button>
+  {{end}}
+{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>证书有什么用？申请前要准备什么？</b></summary>
+  <div class="fold-body">
+    <div>装好之后网址从 http 变成 https，浏览器地址栏显示小锁，访客填东西更放心。</div>
+    <div>点右上角「申请免费证书」，面板自己向 Let's Encrypt 申请并装好，不用敲命令。</div>
+    <div>申请前先确认两件事：<b>域名已经解析到这台服务器</b>、<b>云服务器安全组放行了 80 端口</b>。</div>
+    <div>证书到期前会自动续期；万一没续上，点那一行的「续期」就行。</div>
+  </div>
+</details>
+<!-- 以前点完「申请」就只剩一句"稍等"，关掉页面再回来什么也看不到，面板一升级
+     连上次成没成都查不到。现在这块是常驻的：正在跑就显示进度，跑完了显示结果
+     （成功给地址和到期日，失败给原因和下一步），结果存在服务器上，重启也还在。 -->
+<div id="ssl-progress" class="card" style="display:none;margin-bottom:16px;border-color:var(--accent);padding:16px 18px">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+    <b id="ssl-pg-title" style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在申请证书</b>
+    <div style="display:flex;align-items:center;gap:10px;flex:none">
+      <span id="ssl-pg-pct" class="mono" style="font-size:13px;color:var(--text-2)">0%</span>
+      <button id="ssl-pg-fold" class="btn" style="padding:2px 8px;font-size:12px" onclick="sslFoldToggle()">收起</button>
+    </div>
+  </div>
+  <div id="ssl-pg-barwrap" style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden">
+    <div id="ssl-pg-bar" style="height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
+  </div>
+  <div id="ssl-pg-stage" style="margin-top:10px;font-size:13px;color:var(--text-2);line-height:1.6">正在准备……</div>
+  <ol id="ssl-pg-steps" style="list-style:none;margin:10px 0 0;padding:0;font-size:13px;line-height:1.9"></ol>
+  <div id="ssl-pg-result" style="margin-top:10px;font-size:13px;line-height:1.7"></div>
+</div>
+
+{{if .Certs}}
+<div class="grid grid-3" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
+    <div class="value">{{.ValidCount}}</div>
+    <div class="extra">状态正常</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#f87171"></span>已过期</div>
+    <div class="value">{{.ExpiredCount}}</div>
+    <div class="extra">需尽快续期</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>证书总数</div>
+    <div class="value">{{len .Certs}}</div>
+    <div class="extra">已经在管的证书</div>
+  </div>
+</div>
+{{end}}
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead{{if not .Certs}} style="display:none"{{end}}>
+        <tr><th>哪个网站（域名）</th><th>谁签的</th><th>到期时间</th><th>状态</th><th>备注</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Certs}}
+        <tr>
+          <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b>
+            {{if gt (len .Domains) 1}}<div style="font-size:12px;color:var(--text-2);margin-top:2px">这一张还管：{{range $i, $d := .Domains}}{{if $i}}{{if ne $i 1}}、{{end}}{{$d}}{{end}}{{end}}</div>{{end}}
+          </td>
+          <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
+          <td class="mono" style="color:var(--text-2)">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
+          <td>
+            {{if eq .Status "valid"}}
+              <span class="tag tag-green"><i class="t-dot"></i>有效</span>
+            {{else if eq .Status "expired"}}
+              <span class="tag tag-red"><i class="t-dot"></i>已过期</span>
+            {{else}}
+              <span class="tag tag-yellow"><i class="t-dot"></i>{{.Status}}</span>
+            {{end}}
+          </td>
+          <td style="color:var(--text-2)">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="renewCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">续期</button>
+              {{if $.IsAdmin}}
+              <button class="btn btn-sm btn-danger" onclick="delCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">删除</button>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="6">
+          <div class="empty" style="padding:40px 16px">
+            <p style="font-size:14px;color:var(--text)"><b>{{if $.IsAdmin}}还没有证书{{else}}你名下的网站还没有证书{{end}}</b></p>
+            <p style="margin-top:6px">{{if $.IsAdmin}}网站绑好域名、解析到这台机器以后，点下面的按钮，面板自己去申请、装好、续期，你什么都不用填{{else}}要用 https 找管理员，管理员几分钟就能装好{{end}}</p>
+            {{if $.IsAdmin}}<p style="margin-top:14px"><button class="btn btn-primary" onclick="openApply()">申请免费证书</button></p>{{end}}
+          </div>
+        </td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+function openAddCert() {
+  Sanyi.formDialog({
+    title: "登记证书",
+    fields: [
+      { name: "domain", label: "域名", placeholder: "example.com 或 王强.中国" },
+      { name: "issuer", label: "签发机构", placeholder: "例如 Let's Encrypt" },
+      { name: "valid_from", label: "生效日期", type: "date" },
+      { name: "valid_to", label: "到期日期", type: "date" },
+      { name: "remark", label: "备注（可选）" },
+      { name: "cert_pem", label: "证书内容（PEM，可选）", type: "textarea",
+        placeholder: "-----BEGIN CERTIFICATE-----\n……\n-----END CERTIFICATE-----",
+        hint: "从别处买的证书粘这里，粘贴后 https 立刻能用。不粘就只登记信息、https 不会生效" },
+      { name: "key_pem", label: "私钥内容（PEM，可选）", type: "textarea",
+        placeholder: "-----BEGIN PRIVATE KEY-----\n……",
+        hint: "私钥不会显示在任何页面，只落在服务器的证书目录里" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.domain) return Sanyi.toast("请输入域名", "error");
+      try {
+        await Sanyi.api("/api/ssl", "POST", data);
+        Sanyi.toast("证书登记成功");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+// 申请/续期现在都在后台跑：这里轮询进度，跑完自动刷新页面。
+//
+// 用户要的不只是"有进度条"，而是"关掉页面回来也知道成没成、卡在哪"。
+// 所以三件事一起做：五步逐一打勾、失败给原因和下一步、结果由后端落盘，
+// 页面一进来先问后端"上次什么情况"，不是只认内存里的 running。
+let sslTimer = null;
+let sslFolded = false;
+
+function sslSteps(s) {
+  return (s && s.steps) || [];
+}
+
+// 百分比按"完成了几步"算。正在做的那步只算半格，宁可画保守也别冲到 90% 卡住。
+function sslPct(s) {
+  const steps = sslSteps(s);
+  if (!steps.length) return s.running ? 12 : 100;
+  let done = 0, running = 0;
+  steps.forEach((t) => {
+    if (t.state === "ok") done++;
+    else if (t.state === "run") running = 1;
+  });
+  if (s.fail) return Math.round((done / steps.length) * 100);
+  if (!s.running) return 100;
+  return Math.min(96, Math.round(((done + running * 0.5) / steps.length) * 100));
+}
+
+function sslProgressShow(on) {
+  const box = document.getElementById("ssl-progress");
+  if (!box) return;
+  box.style.display = on ? "" : "none";
+}
+
+// 收起 / 展开。收起只藏细节，标题和结论一直留着——
+// 用户下次进页面第一眼就知道"上次成没成"。
+function sslFoldToggle() {
+  sslFolded = !sslFolded;
+  ["ssl-pg-barwrap", "ssl-pg-stage", "ssl-pg-steps", "ssl-pg-result"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = sslFolded ? "none" : "";
+  });
+  const btn = document.getElementById("ssl-pg-fold");
+  if (btn) btn.textContent = sslFolded ? "展开" : "收起";
+}
+
+function sslStepsPaint(s) {
+  const box = document.getElementById("ssl-pg-steps");
+  if (!box) return;
+  const steps = sslSteps(s);
+  if (!steps.length) { box.innerHTML = ""; return; }
+  box.innerHTML = steps.map((t) => {
+    let icon = "○", color = "var(--text-3)";
+    if (t.state === "ok") { icon = "✓"; color = "#22c55e"; }
+    else if (t.state === "run") { icon = "●"; color = "var(--accent)"; }
+    else if (t.state === "fail") { icon = "✕"; color = "#e05b4a"; }
+    const note = t.note ? ' <span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(t.note) + "</span>" : "";
+    const dim = t.state === "wait" ? "var(--text-3)" : "var(--text)";
+    return '<li style="color:' + dim + '">' +
+      '<span style="display:inline-block;width:18px;color:' + color + '">' + icon + "</span>" +
+      Sanyi.esc(t.title) + note + "</li>";
+  }).join("");
+}
+
+function sslResultPaint(s) {
+  const box = document.getElementById("ssl-pg-result");
+  if (!box) return;
+  box.innerHTML = "";
+  if (s.running) return;
+  // 手动 TXT 验证是有"中间站"的：已经要到记录、等你去域名后台加。
+  // 这一步既不 running 也没结果，必须单独画，否则页面看着像什么都没发生。
+  const phase = String(s.phase || "");
+  if (phase.indexOf("dns") === 0) { sslDnsPaint(s, phase); return; }
+  if (s.ok === 1) {
+    const host = s.last_domain || s.domain;
+    const hostShow = s.last_domain_cn || s.domain_cn || host;
+    let h = '<div style="color:#22c55e"><b>签好了</b></div>';
+    if (s.last_msg) h += "<div>" + Sanyi.esc(s.last_msg) + "</div>";
+    h += "<div>";
+    if (host) {
+      h += '<a href="https://' + Sanyi.esc(host) + '" target="_blank" rel="noopener">https://' +
+        Sanyi.esc(hostShow) + '</a>　';
+    }
+    if (s.expires_at) h += "有效期到 <b>" + Sanyi.esc(s.expires_at) + "</b>　";
+    if (s.finished_at) h += '<span style="color:var(--text-3)">' + Sanyi.esc(s.finished_at) + " 完成</span>";
+    h += "</div>";
+    box.innerHTML = h;
+    return;
+  }
+  if (s.fail) {
+    let h = '<div style="color:#e05b4a"><b>没签成</b>';
+    if (s.finished_at) h += '　<span style="color:var(--text-3);font-weight:400">' + Sanyi.esc(s.finished_at) + "</span>";
+    h += "</div>";
+    // 前半句是"怎么办"，冒号后面是发证机构原话（英文），小字放下面
+    const cut = String(s.fail).indexOf("：");
+    const head = cut > 0 ? s.fail.slice(0, cut) : s.fail;
+    const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
+    h += "<div>" + Sanyi.esc(head) + "</div>";
+    if (rest) h += '<div style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</div>";
+    if (s.next_hint) h += '<div style="margin-top:6px"><b>接下来：</b>' + Sanyi.esc(s.next_hint) + "</div>";
+    h += '<div style="margin-top:6px;color:var(--text-3)">改好之后再点一次「申请免费证书」就行。</div>';
+    // 80 端口从外面进不来是常见死路（云厂商安全组没放行、家里宽带被运营商封），
+    // 这条路走着走着就永远失败。给一条不靠 80 端口的备用路，别让用户干瞪眼。
+    const d = s.last_domain || s.domain || "";
+    h += '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">' +
+      '<div style="color:var(--text-3);font-size:12px;line-height:1.8">80 端口实在放不开？点这个按钮，换成 TXT 记录验证，' +
+      "整条路不碰 80 端口。代价是要你自己去域名后台加一条记录——面板不替你加，也不存你家域名服务商的密码。</div>" +
+      (d ? '<button class="btn btn-sm" style="margin-top:6px" onclick="sslDNSStart(\'' +
+        Sanyi.esc(d).replace(/'/g, "\\'") + "')\">换个方式签（加 TXT 记录）</button>" : "") +
+      "</div>";
+    box.innerHTML = h;
+    return;
+  }
+  if (s.finished_at) {
+    box.innerHTML = '<span style="color:var(--text-3)">上次任务没留下明确结果（' +
+      Sanyi.esc(s.finished_at) + "）</span>";
+  }
+}
+
+// ---------- 手动 TXT 验证（不碰 80 端口的那条路） ----------
+//
+// 为什么让用户自己加记录：自动加要面板存域名服务商的 API 密钥，
+// 那等于把整个域名交出管理权。这条路的代价就是手动一步，换来账号里不留后门。
+let _sslDnsRecs = [];
+
+function sslDnsPaint(s, phase) {
+  const box = document.getElementById("ssl-pg-result");
+  if (!box) return;
+  _sslDnsRecs = s.dns_records || [];
+  let h = "";
+  if (phase === "dns-failed") {
+    const fail = String(s.fail || "");
+    const cut = fail.indexOf("：");
+    h += '<div style="color:#e05b4a"><b>记录验不过去</b></div>';
+    h += "<div>" + Sanyi.esc(cut > 0 ? fail.slice(0, cut) : fail) + "</div>";
+    if (cut > 0) {
+      h += '<div style="color:var(--text-3);font-size:12px;word-break:break-all">' +
+        Sanyi.esc(fail.slice(cut + 1)) + "</div>";
+    }
+  }
+  if (!_sslDnsRecs.length) {
+    box.innerHTML = h + '<div style="color:var(--text-3);margin-top:6px">' +
+      "这次没留下要加的记录，回到上面重新点一次「申请免费证书」。</div>";
+    return;
+  }
+  h += '<div style="margin-top:6px"><b>最后一步：去域名后台加 ' + _sslDnsRecs.length + " 条 TXT 记录" +
+    (_sslDnsRecs.length > 1 ? "（一条一张，少一条整张证书都签不下来）" : "") + "</b></div>";
+  h += '<div style="color:var(--text-3);font-size:12px;line-height:1.8">' +
+    "打开买域名那家（阿里云、腾讯云、华为云、Cloudflare 之类）的「域名解析」，点添加记录：类型选 <b>TXT</b>；" +
+    "有「主机记录」这一栏的（阿里云、腾讯云、华为云）只填 <b>_acme-challenge</b> 这一段，别把整个域名粘进去；" +
+    "没有这一栏的（比如 Cloudflare）就填下面「完整名字」那一行。<br>" +
+    "记录值整段粘进去：别加空格、别改大小写、别带引号；有的后台会自动把域名补在后面，粘完看一眼预览对不对。<br>" +
+    "TTL 用默认或 600 都行。加完不用守着——DNS 要一两分钟才生效，面板这边可以点「查一下生效了没」。" +
+    "发证机构每小时最多试 5 次，没查到生效就别连着点，点多了会锁一小时。</div>";
+  _sslDnsRecs.forEach((r, i) => {
+    const full = r.name_cn || r.name || "";
+    const host = String(r.name || "").split(".")[0] || "_acme-challenge";
+    h += '<div style="margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:10px">' +
+      '<div style="font-size:12px;color:var(--text-3)">主机记录</div>' +
+      '<div style="display:flex;gap:8px;align-items:center"><code style="flex:1">' + Sanyi.esc(host) + "</code>" +
+      '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'host\')">复制</button></div>' +
+      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">记录值</div>' +
+      '<div style="display:flex;gap:8px;align-items:center">' +
+      '<code style="flex:1;word-break:break-all">' + Sanyi.esc(r.value) + "</code>" +
+      '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'value\')">复制</button></div>' +
+      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">完整名字（服务商要填全的就用这个）</div>' +
+      '<div style="word-break:break-all;font-size:13px">' + Sanyi.esc(full) + "</div>" +
+      '<div id="ssl-dns-st-' + i + '" style="font-size:12px;margin-top:6px;color:var(--text-3)">还没查过</div>' +
+      "</div>";
+  });
+  h += '<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+    '<button class="btn" id="ssl-dns-checkbtn" onclick="sslDnsCheck()">查一下生效了没</button>' +
+    '<button class="btn btn-primary" onclick="sslDnsFinish()">加好了，继续</button>' +
+    '<span style="color:var(--text-3);font-size:12px">点了以后十几秒到一分钟，验过了证书就装上了</span></div>' +
+    '<div id="ssl-dns-checksum" style="margin-top:6px;font-size:12px;color:var(--text-3)"></div>';
+  box.innerHTML = h;
+  _sslDnsAllOK = null;
+  if (phase === "dns-failed") {
+    const sum = document.getElementById("ssl-dns-checksum");
+    if (sum) sum.textContent = "上次没验过。先点「查一下生效了没」，都查到了再点「加好了，继续」，别连着硬试。";
+  }
+}
+
+// 查记录生效没有：只查，不动状态。查不到就明说，别让人拿每小时 5 次的机会盲试。
+let _sslDnsAllOK = null;
+
+async function sslDnsCheck() {
+  const btn = document.getElementById("ssl-dns-checkbtn");
+  const sum = document.getElementById("ssl-dns-checksum");
+  if (btn) { btn.disabled = true; btn.textContent = "查着呢……"; }
+  try {
+    const d = await Sanyi.api("/api/ssl/dns/check", "GET");
+    _sslDnsAllOK = d.all_ok === true;
+    (d.records || []).forEach((c, i) => {
+      const el = document.getElementById("ssl-dns-st-" + i);
+      if (!el) return;
+      if (c.found) {
+        el.innerHTML = '<span style="color:#22c55e">已查到这条记录</span>' +
+          (c.seen > 1 ? '（这个名下现在共 ' + c.seen + " 条 TXT，值对上就行）" : "");
+      } else if (c.err) {
+        el.innerHTML = '<span style="color:#f59e0b">' + Sanyi.esc(c.err) + "</span>";
+      } else {
+        el.innerHTML = '<span style="color:#f59e0b">还没查到这条的值</span>' +
+          (c.seen > 0 ? "（这个名下现有 " + c.seen + " 条 TXT，都对不上）" : "（这个名下现在一条 TXT 都没有）");
+      }
+    });
+    if (sum) {
+      sum.textContent = d.msg || "";
+      sum.style.color = _sslDnsAllOK ? "#22c55e" : "#f59e0b";
+    }
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "查一下生效了没"; }
+  }
+}
+
+function sslDnsCopy(i, which) {
+  const r = _sslDnsRecs[i];
+  if (!r) return;
+  const host = String(r.name || "").split(".")[0] || "_acme-challenge";
+  const text = which === "value" ? String(r.value || "") : host;
+  const ok = () => Sanyi.toast("复制好了", "success");
+  const bad = () => Sanyi.toast("浏览器不让自动复制，长按上面那行选中复制", "error");
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(bad);
+      return;
+    }
+  } catch (e) { /* 落到下面 */ }
+  bad();
+}
+
+async function sslDnsFinish() {
+  // 没查过、或查了没全查到：先把代价说清再让他决定。
+  // 一次验不过不是白试——发证机构每小时只给 5 次，试满锁一小时。
+  if (_sslDnsAllOK !== true) {
+    const ok = await Sanyi.confirmDialog({
+      title: _sslDnsAllOK === false ? "记录还没全查到" : "还没查记录生效没",
+      message: Sanyi.esc(_sslDnsAllOK === false
+        ? "刚才查的时候还没全查到，这会儿点继续很可能验不过，白占一次机会（每小时只有 5 次）。建议先点「查一下生效了没」，都绿了再继续。"
+        : "加完 DNS 一般要一两分钟才生效，没查就点继续，头一下很可能验不过。要不要先点「查一下生效了没」看一眼？"),
+      danger: false,
+      okText: "还是继续",
+      cancelText: "先去查",
+    });
+    if (!ok) return;
+  }
+  const box = document.getElementById("ssl-pg-result");
+  try {
+    await Sanyi.api("/api/ssl/dns/finish", "POST", {});
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  if (box) box.innerHTML = '<div style="color:var(--text-3)">正在让发证机构去查那条记录……</div>';
+  pollSSL();
+}
+
+// sslDNSStart 普通方式走不通时用：先要到 TXT 记录，不马上签。
+async function sslDNSStart(domain, siteId) {
+  if (!domain && !siteId) {
+    Sanyi.toast("没拿到域名，回上面重新申请一次", "error");
+    return;
+  }
+  Sanyi.toast("正在跟发证机构要一条 TXT 记录……");
+  try {
+    await Sanyi.api("/api/ssl/dns/start", "POST", { domain: domain || "", site_id: siteId || 0, with_www: true });
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  sslProgressShow(true);
+  sslPanelPaint({ running: true, domain: domain || "", stage: "正在要 TXT 记录", steps: [] });
+  pollSSL();
+}
+
+function sslPanelPaint(s) {
+  const bar = document.getElementById("ssl-pg-bar");
+  const pct = document.getElementById("ssl-pg-pct");
+  const stage = document.getElementById("ssl-pg-stage");
+  const title = document.getElementById("ssl-pg-title");
+  const box = document.getElementById("ssl-progress");
+  if (!bar || !pct || !stage || !title || !box) return;
+  sslProgressShow(true);
+  const host = s.domain_cn || s.domain || s.last_domain_cn || s.last_domain || "";
+  const phase = String(s.phase || "");
+  if (s.running) {
+    title.textContent = host ? "正在给 " + host + " 申请证书" : "正在申请证书";
+    box.style.borderColor = "var(--accent)";
+    bar.style.background = "var(--accent)";
+  } else if (phase === "dns-failed") {
+    title.textContent = "TXT 记录没验过" + (host ? "：" + host : "");
+    box.style.borderColor = "#e05b4a";
+    bar.style.background = "#e05b4a";
+  } else if (phase === "dns") {
+    // 这一档最容易让人以为"卡住了"：面板什么都没在跑，是在等人去域名后台动手
+    title.textContent = "在等你加一条 TXT 记录" + (host ? "：" + host : "");
+    box.style.borderColor = "#f59e0b";
+    bar.style.background = "#f59e0b";
+  } else if (s.fail) {
+    const failed = s.last_domain_cn || s.last_domain;
+    title.textContent = "上次没签成" + (failed ? "：" + failed : "");
+    box.style.borderColor = "#e05b4a";
+    bar.style.background = "#e05b4a";
+  } else if (s.ok === 1) {
+    title.textContent = "上次签好了" + (host ? "：" + host : "");
+    box.style.borderColor = "#22c55e";
+    bar.style.background = "#22c55e";
+  } else {
+    title.textContent = host ? "上次申请：" + host : "证书申请";
+    box.style.borderColor = "var(--border)";
+    bar.style.background = "var(--accent)";
+  }
+  const p = sslPct(s);
+  bar.style.width = p + "%";
+  pct.textContent = s.running ? p + "%" : "";
+  pct.style.display = s.running ? "" : "none";
+  stage.textContent = s.running ? (s.stage || "正在准备……") : "";
+  stage.style.display = s.running ? "" : "none";
+  sslStepsPaint(s);
+  sslResultPaint(s);
+  if (sslFolded) sslFoldToggle();
+}
+
+function pollSSL() {
+  if (sslTimer) return;
+  const tick = async () => {
+    let s;
+    try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
+    if (s.running) {
+      sslPanelPaint(s);
+      return;
+    }
+    clearInterval(sslTimer); sslTimer = null;
+    sslPanelPaint(s);
+    // 停在"等你加 TXT 记录"这一步：没跑完，也没失败，得把人留住看记录
+    if (String(s.phase || "").indexOf("dns") === 0) return;
+    if (s.fail) {
+      Sanyi.toast("没成：" + s.fail, "error");
+      return;
+    }
+    if (s.ok === 1) {
+      Sanyi.toast(s.last_msg || "证书任务完成", "success");
+      setTimeout(() => location.reload(), 1500);
+      return;
+    }
+    sslProgressShow(false);
+  };
+  tick();
+  sslTimer = setInterval(tick, 1500);
+}
+
+// 打开页面先看一眼后端：正在跑就接着画进度；跑完了（成功或失败）也要把
+// 上次结果摆出来。以前这里只在 running 时才有反应，用户关掉页面回来一片空白，
+// 根本不知道上次签没签成——这就是"点完就没反馈"的根子。
+(function () {
+  if (!document.getElementById("ssl-progress")) return;
+  (async () => {
+    let s;
+    try { s = await Sanyi.api("/api/ssl/status"); } catch (e) { return; }
+    if (!s) return;
+    if (s.running) {
+      sslPanelPaint(s);
+      pollSSL();
+      return;
+    }
+    if (s.finished_at || String(s.phase || "").indexOf("dns") === 0) sslPanelPaint(s);
+  })();
+})();
+
+// 申请证书：域名尽量不让用户手敲。
+//
+// 以前只从台账里读"站绑了什么域名"，结果很多人是从其他面板搬过来的站、
+// 或者自己传了个网站包——台账里 domain 是空的，可 nginx 里明明写着域名、
+// DNS 也早指到这台机器了。下拉框一片空，只能自己敲，敲错一个字母白等十分钟。
+//
+// 现在打开弹窗先问后端 /api/ssl/domains：它把 nginx 里的 server_name 全捞出来、
+// 挨个查 DNS，指向本机的排最前面打勾。用户要做的只是"选一个"。
+let _domPool = null;
+async function loadDomainPool(force) {
+  if (_domPool && !force) return _domPool;
+  try { _domPool = await Sanyi.api("/api/ssl/domains"); } catch (e) { _domPool = { local_ip: "", items: [] }; }
+  return _domPool;
+}
+
+function dnsBadge(it) {
+  if (it.points_me) return "已指向本机 ✓";
+  const ips = (it.ips || []).join("、");
+  // 三件事得分开说：解析到别处、真没记录、面板自己查不动。
+  // 以前一律写"还没解析"——用户明明配了记录，看着就像面板在胡说。
+  if (it.dns === "error") return "DNS 暂时查不到（面板连不上 DNS？）";
+  if (it.dns === "none" || !ips) return "还没解析";
+  return "不在本机（CDN 或别的服务器）";
+}
+
+// 这张证书最终会包含哪些名字。跟后端 certNames 一个规则：
+// 填 www.x 就带上 x，填 x 就带上 www.x；选了"不要"就只有一个。
+function certNamesPreview(primary, withWWW) {
+  const p = String(primary || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!p) return [];
+  if (String(withWWW) !== "1") return [p];
+  if (p.indexOf("www.") === 0) {
+    const base = p.slice(4);
+    return base ? [p, base] : [p];
+  }
+  return [p, "www." + p];
+}
+
+async function openApply(preferID) {
+  const pool = await loadDomainPool(true);
+  const myIP = pool.local_ip || "";
+  const items = (pool.items || []).slice();
+  const bySite = {};
+  items.forEach((it) => { if (it.site_id) bySite[it.site_id] = it; });
+
+  const opts = items.map((it) => {
+    const shown = it.domain_cn || it.domain;
+    // 绑了站点的写成"网站名（域名）"，只从 nginx 配置里捞出来的就直接显示域名，
+    // 别把 nginx：gw.conf 这种内部文件名摆到用户面前。
+    let label = it.site_id && it.from ? (it.from + "（" + shown + "）") : shown;
+    label += " · " + dnsBadge(it);
+    return { value: it.site_id ? ("site:" + it.site_id) : ("d:" + it.domain), label: label };
+  });
+  opts.push({ value: "manual", label: "都不对，我自己填域名" });
+
+  // 默认选谁：从网站列表点"去申请"过来的就选那一个；
+  // 否则选第一个"指向本机、还没锁"的；再不行选第一个指向本机的。
+  let def = "manual";
+  if (preferID && items.some((it) => String(it.site_id) === String(preferID))) {
+    def = "site:" + preferID;
+  } else {
+    const usable = items.filter((it) => it.points_me);
+    if (usable.length) def = usable[0].site_id ? ("site:" + usable[0].site_id) : ("d:" + usable[0].domain);
+  }
+
+  const hasHit = items.some((it) => it.points_me);
+  const tip = myIP
+    ? "这台服务器的公网 IP 是 " + myIP + "。域名后台的 A 记录指到这个 IP，才签得下来。"
+    : "这台服务器的公网 IP 没读出来（可能连不上外网），先确认域名 A 记录指向本机。";
+  const cdnTip = "标着「不在本机」的域名多半接在 CDN 上：证书要去 CDN 控制台申请（那边一般也有一键免费证书），在这台服务器上签不下来。";
+
+  const lastEmail = localStorage.getItem("sanyi.ssl.email") || "";
+  // 一个候选域名都没捞到时（网站还没绑域名，nginx 里就是 server_name _），
+  // 干脆不摆那个空下拉框——摆着只会让人以为坏了。直接把"填域名"放第一行。
+  const fields = [];
+  if (items.length) {
+    fields.push({ name: "pick", label: "给哪个网站申请", type: "select", value: def, options: opts,
+      hint: hasHit ? (tip + " " + cdnTip) : (tip + " 下面这些现在都没指到本机，要签哪个就在下面填域名。" + cdnTip) });
+  }
+  fields.push({
+    name: "domain",
+    label: items.length ? "域名（选「自己填」才用）" : "要签证书的域名",
+    placeholder: "在这里填域名，比如 example.com",
+    hint: items.length
+      ? "上面已经选好网站了，这一栏可以空着；只有上面选了「都不对，我自己填域名」才在这里填"
+      : "这台机器的网站还没绑域名，所以面板找不到现成的域名。这里直接填要签的那个（比如 example.com），填完会当场查一遍有没有指到本机。",
+  });
+  fields.push({ name: "with_www", label: "要不要连 www 一起申请", type: "select", value: "1",
+    options: [
+      { value: "1", label: "要：一张证书管两个名字（推荐）" },
+      { value: "0", label: "不要：只申请这一个域名" },
+    ],
+    hint: "不一起申请的话，用 www. 打开会提示证书不对。一起申请就是一张证书、一次续期管两个名字" });
+  fields.push({ name: "email", label: "联系邮箱（可选，填一次就记住）", value: lastEmail });
+
+  const mask = Sanyi.formDialog({
+    title: "申请 Let's Encrypt 免费证书",
+    submitText: "开始申请",
+    fields: fields,
+    onSubmit: async (data) => {
+      const pick = data.pick || "manual";
+      let sid = 0;
+      let domain = (data.domain || "").trim();
+      if (pick.indexOf("site:") === 0) sid = parseInt(pick.slice(5), 10) || 0;
+      else if (pick.indexOf("d:") === 0) domain = pick.slice(2);
+      if (!sid && !domain) return Sanyi.toast("先选一个域名，或者把域名填上", "error");
+
+      // 手填的域名先当场查一遍：不指向本机就明说，别让人干等十分钟才看见失败。
+      if (domain) {
+        try {
+          const chk = await Sanyi.api("/api/ssl/domains?domain=" + encodeURIComponent(domain));
+          if (!chk.points_me) {
+            const where = (chk.ips || []).length ? ("现在指向 " + chk.ips.join("、")) : "现在还没解析出来";
+            const go = await Sanyi.confirmDialog({
+              title: "这个域名没指到本机",
+              message: Sanyi.esc(domain) + " " + where + "，本机是 " + (chk.local_ip || "（没读到）") +
+                "。<br><br>这样申请多半签不下来。要先去域名后台把 A 记录改到本机，等生效（几分钟到几小时）再申请。<br><br>" +
+                "如果这个域名接在 CDN 上，就别在这儿试了：去 CDN 控制台申请证书，那边一般也有一键免费的。<br><br>还是要硬着头皮试一次吗？",
+              okText: "试一次", cancelText: "先不申请",
+            });
+            if (!go) return false;
+          }
+        } catch (e) { /* 查不了就按原来的路走，别卡住用户 */ }
+      }
+
+      try {
+        await Sanyi.api("/api/ssl/apply", "POST", {
+          site_id: sid, domain: domain, with_www: data.with_www, email: data.email || "",
+        });
+        if ((data.email || "").trim()) localStorage.setItem("sanyi.ssl.email", data.email.trim());
+        Sanyi.toast("已经开始了，上面有进度条");
+        // 立刻把进度条亮出来，别等下一次轮询
+        sslPanelPaint({ running: true, domain: domain || "", stage: "准备中", steps: [] });
+        pollSSL();
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+    },
+  });
+
+  // 在"要不要连 www 一起申请"下面挂一行预览：
+  // "这张证书将包含：www.example.com、example.com"。
+  // 有这一行，用户就不会再问"我解析了两个域名，怎么只能填一个"——
+  // 填一个，另一个是自动带上的，白纸黑字摆在那儿。
+  if (!mask) return;
+  const form = mask.querySelector("#f-dialog");
+  if (!form) return;
+  const byId = {};
+  const cnOf = {};
+  items.forEach((it) => {
+    if (it.site_id) byId[String(it.site_id)] = it;
+    if (it.domain_cn && it.domain_cn !== it.domain) cnOf[it.domain] = it.domain_cn;
+  });
+  // 中文域名在浏览器里是 xn-- 一串码，摆出来等于没摆，能翻回中文就翻
+  const showName = (n) => {
+    if (cnOf[n]) return cnOf[n];
+    if (n.indexOf("www.") === 0 && cnOf[n.slice(4)]) return "www." + cnOf[n.slice(4)];
+    return n;
+  };
+  const anchorField = form.elements["with_www"] ? form.elements["with_www"].closest(".field") : null;
+  const box = document.createElement("div");
+  box.className = "field";
+  box.innerHTML = '<label>这张证书将包含</label><div id="cert-preview"></div>';
+  if (anchorField && anchorField.parentNode) anchorField.parentNode.insertBefore(box, anchorField.nextSibling);
+
+  const refresh = () => {
+    const g = (n) => (form.elements[n] ? form.elements[n].value : "") || "";
+    const pick = g("pick") || "manual";
+    let primary = g("domain").trim();
+    if (pick.indexOf("site:") === 0) {
+      const it = byId[pick.slice(5)];
+      primary = it ? it.domain : "";
+    } else if (pick.indexOf("d:") === 0) {
+      primary = pick.slice(2);
+    }
+    const names = certNamesPreview(primary, g("with_www"));
+    const el = document.getElementById("cert-preview");
+    if (!el) return;
+    el.innerHTML = names.length
+      ? '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+        names.map((n) => '<span class="tag tag-gray">' + Sanyi.esc(showName(n)) + "</span>").join("") + "</div>"
+      : '<span style="color:var(--text-3)">还没选域名</span>';
+  };
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  refresh();
+}
+
+// 从网站列表点"去申请"过来会带 ?apply=站点ID，进来就弹窗并选好那个站，
+// 少一步操作就是少一次点错的机会。
+(function () {
+  const want = new URLSearchParams(location.search).get("apply");
+  if (!want) return;
+  const id = parseInt(want, 10) || 0;
+  if (id > 0) setTimeout(() => openApply(id), 60);
+})();
+
+async function renewCert(id, domain) {
+  const ok = await Sanyi.confirmDialog({ title: "续期证书", message: `现在给 ${Sanyi.esc(domain)} 续期吗？` });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/ssl/${id}/renew`, "POST");
+    Sanyi.toast("已经开始续期，后台在跑");
+    pollSSL();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function delCert(id, domain) {
+  const ok = await Sanyi.confirmDialog({ title: "删除证书", message: `确定删除 ${Sanyi.esc(domain)} 的证书记录吗？` });
+  if (!ok) return;
+  try { await Sanyi.api(`/api/ssl/${id}`, "DELETE"); Sanyi.toast("证书已删除"); location.reload(); } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 页面打开时的那次轮询已经在上面统一做了（在跑的接着画、跑完的显示结果），
+// 这里不再重复查。
+</script>
+{{end}}

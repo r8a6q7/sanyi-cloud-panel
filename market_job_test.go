@@ -1,0 +1,262 @@
+package main
+
+// 第 20 项第一刀：应用商店「装整套软件」改后台跑。
+// 以前点一下就把 apt 和 systemctl 都塞在请求里，还占着全局写锁——装个环境全站等几分钟。
+// 现在接口立刻回话，进度挂 /api/market/job 上给页面轮询；
+// 装的活跑在后台协程里，全程不碰全局写锁（只在最后记一条台账）。
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func installReq(key string) *httptest.ResponseRecorder {
+	body := `{"key":"` + key + `"}`
+	req := httptest.NewRequest("POST", "/api/market/install", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+	req = withAdminSession(req)
+	w := httptest.NewRecorder()
+	apiMarketInstall(w, req)
+	return w
+}
+
+// 用一个不装任何东西的假组件来测：真组件会去 apt。
+func withFakeComp(t *testing.T, key string) {
+	t.Helper()
+	marketComps = append(marketComps, marketComp{
+		Key: key, Name: "假组件", Bin: "definitely-not-a-real-bin-xyz",
+		AptPkgs: []string{"x"}, AptSvc: "x",
+	})
+	t.Cleanup(func() {
+		for i := range marketComps {
+			if marketComps[i].Key == key {
+				marketComps = append(marketComps[:i], marketComps[i+1:]...)
+				break
+			}
+		}
+	})
+}
+
+// clearMarketJob 只清字段，不整体赋值——marketJobState 里带着自己的锁，
+// 整体赋值会把正被占着的锁换成一把新的，后面 Unlock 直接 panic。
+func clearMarketJob() {
+	marketJob.mu.Lock()
+	marketJob.running = false
+	marketJob.key = ""
+	marketJob.name = ""
+	marketJob.stage = ""
+	marketJob.fail = ""
+	marketJob.ok = false
+	marketJob.started = ""
+	marketJob.finishedAt = ""
+	marketJob.mu.Unlock()
+}
+
+// waitJobIdle 等后台任务收尾，别让它在测试清理之后还去动台账。
+func waitJobIdle(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if marketJob.runningKey() == "" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("后台任务一直没收尾")
+}
+
+func resetMarketJob(t *testing.T) {
+	t.Helper()
+	clearMarketJob()
+	t.Cleanup(clearMarketJob)
+}
+
+// 安装跑在后台：apt 那几分钟里全局写锁必须是空的，页面不能被冻住。
+func TestMarketInstallRunsOffGlobalLock(t *testing.T) {
+	testSite(t)
+	withFakeComp(t, "fake1")
+	resetMarketJob(t)
+
+	oldRun := marketInstallRun
+	lockFree := false
+	var sawStage func(string)
+	done := make(chan struct{})
+	marketInstallRun = func(key string, stage func(string)) error {
+		defer close(done)
+		sawStage = stage
+		if storeMu.TryLock() {
+			storeMu.Unlock()
+			lockFree = true
+		}
+		if stage != nil {
+			stage("正在装系统包（这一步最慢）")
+		}
+		return nil
+	}
+	t.Cleanup(func() { marketInstallRun = oldRun })
+
+	start := time.Now()
+	w := installReq("fake1")
+	spent := time.Since(start)
+	var resp struct {
+		Code int            `json:"code"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("回话不是 JSON：%s", w.Body.String())
+	}
+	if resp.Code != 0 || resp.Data["started"] != true {
+		t.Fatalf("点安装应当立刻回「开始装了」：%s", w.Body.String())
+	}
+	if spent > 300*time.Millisecond {
+		t.Fatalf("接口不该等安装，实际等了 %v", spent)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("后台任务没跑起来")
+	}
+	if !lockFree {
+		t.Fatal("装的活跑的时候占着全局写锁，全站又会冻住")
+	}
+	if sawStage == nil {
+		t.Fatal("没把进度回调传下去，页面看不到装到哪一步")
+	}
+
+	// 装完：状态是成功，台账里有一条
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		marketJob.mu.Lock()
+		running, ok, fail := marketJob.running, marketJob.ok, marketJob.fail
+		marketJob.mu.Unlock()
+		if !running {
+			if !ok || fail != "" {
+				t.Fatalf("该报成功，实际 ok=%v fail=%q", ok, fail)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	hasLog := false
+	for _, op := range db.Ops {
+		if op.Action == "应用商店安装" && strings.Contains(op.Detail, "fake1") {
+			hasLog = true
+		}
+	}
+	if !hasLog {
+		t.Fatal("装完了却没记操作日志")
+	}
+}
+
+// 装失败：页面必须拿到失败原因，不能只留一句"稍等"。
+func TestMarketInstallFailureShowsReason(t *testing.T) {
+	testSite(t)
+	withFakeComp(t, "fake2")
+	resetMarketJob(t)
+
+	oldRun := marketInstallRun
+	marketInstallRun = func(key string, stage func(string)) error {
+		return fmt.Errorf("装 假组件 失败：没网")
+	}
+	t.Cleanup(func() { marketInstallRun = oldRun })
+
+	if w := installReq("fake2"); !strings.Contains(w.Body.String(), `"started":true`) {
+		t.Fatalf("点安装没回成功：%s", w.Body.String())
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		marketJob.mu.Lock()
+		running, fail := marketJob.running, marketJob.fail
+		marketJob.mu.Unlock()
+		if !running && fail != "" {
+			if !strings.Contains(fail, "没网") {
+				t.Fatalf("失败原因没带出来：%q", fail)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("失败状态一直没落下来，页面会永远转圈")
+}
+
+// 已经在装一个了，别让人连点两个（apt 会互相锁死）。
+func TestMarketInstallRejectsSecondOne(t *testing.T) {
+	testSite(t)
+	withFakeComp(t, "fake3a")
+	withFakeComp(t, "fake3b")
+	resetMarketJob(t)
+
+	oldRun := marketInstallRun
+	release := make(chan struct{})
+	var once sync.Once
+	marketInstallRun = func(key string, stage func(string)) error {
+		once.Do(func() {})
+		<-release
+		return nil
+	}
+	t.Cleanup(func() { marketInstallRun = oldRun })
+
+	if w := installReq("fake3a"); !strings.Contains(w.Body.String(), `"started":true`) {
+		t.Fatalf("第一个该开跑：%s", w.Body.String())
+	}
+	// 等它真进到后台
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && marketJob.runningKey() == "" {
+		time.Sleep(10 * time.Millisecond)
+	}
+	w := installReq("fake3b")
+	if !strings.Contains(w.Body.String(), "正在装另一个组件") {
+		t.Fatalf("第二个该被拦住并说清在装谁，实际：%s", w.Body.String())
+	}
+	close(release)
+	waitJobIdle(t)
+}
+
+// 轮询接口要把进度原样交出来。
+func TestMarketJobSnapshot(t *testing.T) {
+	testSite(t)
+	resetMarketJob(t)
+	marketJob.begin("php", "PHP")
+	marketJob.setStage("正在装系统包")
+	req := httptest.NewRequest("GET", "/api/market/job", nil)
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+	w := httptest.NewRecorder()
+	apiMarketJob(w, withAdminSession(req))
+	body := w.Body.String()
+	for _, want := range []string{`"running":true`, `"key":"php"`, "正在装系统包", `"name":"PHP"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("轮询回话少了 %s：%s", want, body)
+		}
+	}
+}
+
+// 认不出的组件、已经装好的，都当场回绝，不进后台任务。
+func TestMarketInstallRejectsBadInput(t *testing.T) {
+	testSite(t)
+	resetMarketJob(t)
+	if w := installReq("no-such-comp"); !strings.Contains(w.Body.String(), "没有这个组件") {
+		t.Fatalf("假组件该当场拒：%s", w.Body.String())
+	}
+	if marketJob.runningKey() != "" {
+		t.Fatal("被拒的请求不该占住后台任务")
+	}
+	// 已装好：拿系统里一定有的命令当 Bin
+	marketComps = append(marketComps, marketComp{Key: "fake4", Name: "已装的", Bin: "sh"})
+	t.Cleanup(func() {
+		for i := range marketComps {
+			if marketComps[i].Key == "fake4" {
+				marketComps = append(marketComps[:i], marketComps[i+1:]...)
+				break
+			}
+		}
+	})
+	if w := installReq("fake4"); !strings.Contains(w.Body.String(), "已经装好了") {
+		t.Fatalf("已装好的该当场拒：%s", w.Body.String())
+	}
+}

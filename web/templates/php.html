@@ -1,0 +1,436 @@
+{{define "page_title"}}PHP 设置{{end}}
+{{define "crumb"}}网站程序的上传大小、内存、同时能扛几个访客，都在这儿调{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>这一页改的是什么</b>传大图失败、网站 502，多半是这里设小了</summary>
+  <div class="fold-body">
+<b>这一页调的是网站程序（PHP）的「力气」。</b>传大图失败、报「内存不足」、网站一忙就打不开（502），
+  多半是下面某个数设小了。<b>改完点保存就生效</b>，不用重启服务器。
+  <br>拿不准就别动——框里显示的是服务器上真实在用的值，不是猜的。
+  </div>
+</details>
+
+<div id="php-install" style="margin-bottom:16px"></div>
+
+<div id="php-root">
+  <div class="card"><div class="card-body" style="color:var(--text-2)">正在读服务器上的设置…</div></div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+(function () {
+  var root = document.getElementById("php-root");
+  var instRoot = document.getElementById("php-install");
+  var state = null;
+  var inst = null;
+  var instTimer = null;
+
+  function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
+
+  function inputFor(f, group) {
+    var attrs = 'data-k="' + esc(f.key) + '" data-g="' + group + '" data-o="' + esc(f.value) + '"';
+    if (f.type === "onoff") {
+      var on = f.value === "On" || f.value === "1";
+      return '<select ' + attrs + '>' +
+        '<option value="On"' + (on ? " selected" : "") + '>显示（On）</option>' +
+        '<option value="Off"' + (on ? "" : " selected") + '>不显示（Off）</option>' +
+        "</select>";
+    }
+    if (f.type === "pm") {
+      var opts = [
+        ["dynamic", "dynamic｜按需增减，最省内存（推荐）"],
+        ["ondemand", "ondemand｜有人访问才开，更省但反应慢一点"],
+        ["static", "static｜一直占着，最快但吃内存"]
+      ];
+      return '<select ' + attrs + '>' + opts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (f.value === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+      }).join("") + "</select>";
+    }
+    return '<input ' + attrs + ' value="' + esc(f.value) + '" spellcheck="false" autocomplete="off">';
+  }
+
+  function fieldHtml(f, group) {
+    return '<div class="field">' +
+      "<label>" + esc(f.label) + "</label>" +
+      inputFor(f, group) +
+      '<div class="hint">' + esc(f.hint) + "</div>" +
+      "</div>";
+  }
+
+  function gridHtml(list, group) {
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:0 20px">' +
+      list.map(function (f) { return fieldHtml(f, group); }).join("") +
+      "</div>";
+  }
+
+  function render() {
+    var d = state;
+    var html = "";
+
+    var vers = d.versions || [];
+    if (vers.length > 1) {
+      html += '<div class="card" style="margin-bottom:16px"><div class="card-body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' +
+        '<span style="font-size:13px">改哪个版本的 PHP？</span>' +
+        '<select id="php-ver" style="max-width:220px">' +
+        vers.map(function (v) { return '<option' + (v === d.version ? " selected" : "") + ">" + esc(v) + "</option>"; }).join("") +
+        "</select>" +
+        '<span class="sub">这台机器上装了 ' + vers.length + " 个版本，各改各的，互不影响</span>" +
+        "</div></div>";
+    }
+
+    if (d.running === false) {
+      html += '<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14;margin-bottom:16px">' +
+        "<b>PHP " + esc(d.version) + " 装了，但没在运行。</b>" +
+        "这页照样能调，但眼下没有任何网站用它——先把 php-fpm 启动起来，设置才有意义。" +
+        "</div>";
+    }
+
+    html += '<div class="card" style="margin-bottom:16px">' +
+      '<div class="card-head"><h3>常用设置</h3><span class="sub">PHP ' + esc(d.version) + "</span></div>" +
+      '<div class="card-body">' +
+      gridHtml(d.items || [], "items") +
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+      '<button class="btn btn-primary" id="save-ini">保存这几项</button>' +
+      '<span class="sub">大小写 M（兆）G（千兆），别写 MB；想不限就填 -1</span>' +
+      "</div></div></div>";
+
+    if (d.fpm && d.fpm.length) {
+      var cap = d.capacity || null;
+      var capLine = "";
+      if (cap && cap.available_mb > 0) {
+        capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
+          "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
+          (cap.estimated
+            ? "现在没有 PHP 进程在跑，按配置估每个吃 <b>约 " + cap.per_worker_mb + "M</b>"
+            : (cap.idle_mb && cap.idle_mb < cap.per_worker_mb
+                ? "每个 PHP 进程空着占 " + cap.idle_mb + "M，真跑起网站按 <b>约 " + cap.per_worker_mb + "M</b> 算"
+                : "实测每个 PHP 进程吃 <b>约 " + cap.per_worker_mb + "M</b>") +
+              (cap.workers ? "（现在开着 " + cap.workers + " 个）" : "")) + "。<br>" +
+          "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
+          "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。" +
+          "填太大页面会拦下来，不让这台机器被自己压死。" +
+          "</div>";
+      }
+      html += '<div class="card" style="margin-bottom:16px">' +
+        '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
+        '<div class="card-body">' +
+        '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+        "网站一忙就白屏或报 502，就是这一块给的数太小。1 核 1G 的小机器，最多开 5 到 10 个就够，开多了会把内存吃光。</p>" +
+        capLine +
+        gridHtml(d.fpm, "fpm") +
+        '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+        '<button class="btn btn-primary" id="save-fpm">保存进程数</button>' +
+        '<span class="sub">"至少留几个闲着"不能小于"一开始先开几个"，不然会起不来</span>' +
+        "</div></div></div>";
+    }
+
+    var exs = d.extList || { items: [] };
+    var catalog = exs.items || [];
+    var missing = catalog.filter(function (i) { return !i.installed; });
+    var have = d.extensions || [];
+
+    html += '<div class="card"><div class="card-head"><h3>功能模块（PHP 扩展）</h3>' +
+      '<span class="sub">已装 ' + have.length + ' 个' + (missing.length ? "，" + missing.length + " 个能装" : "") + "</span></div>" +
+      '<div class="card-body">' +
+      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+      "网站提示「缺少某个模块」，就是下面「没装」里有它。点装上，面板会先问你的软件源里有没有这个包，有才装，没有就告诉你怎么加源——不会硬装，硬装会把整个 PHP 弄坏。</p>";
+
+    if (!exs.pkg_manager && exs.message) {
+      html += '<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14;margin-bottom:12px">' + esc(exs.message) + "</div>";
+    }
+
+    if (missing.length) {
+      html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-bottom:16px">' +
+        missing.map(function (i) {
+          return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">' +
+            '<div style="display:flex;align-items:center;gap:8px">' +
+            '<b style="font-size:13.5px">' + esc(i.name) + "</b>" +
+            '<span class="tag tag-gray">没装</span>' +
+            "</div>" +
+            '<div style="font-size:12px;color:var(--text-2);line-height:1.6;flex:1">' + esc(i.label) + "</div>" +
+            '<div style="display:flex;align-items:center;gap:10px">' +
+            '<button class="btn btn-sm btn-primary" data-install="' + esc(i.name) + '">装上</button>' +
+            '<span style="font-size:11.5px;color:var(--text-3)">包名 ' + esc(i.package) + "</span>" +
+            "</div></div>";
+        }).join("") + "</div>";
+    }
+
+    html += '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">已经装好的：</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      have.map(function (e) { return '<span class="tag tag-green">' + esc(e.name) + "</span>"; }).join("") +
+      "</div></div></div>";
+
+    root.innerHTML = html;
+
+    var sel = document.getElementById("php-ver");
+    if (sel) sel.onchange = function () { load(this.value); };
+    var b1 = document.getElementById("save-ini");
+    if (b1) b1.onclick = function () { save("items", this); };
+    var b2 = document.getElementById("save-fpm");
+    if (b2) b2.onclick = function () { save("fpm", this); };
+    root.querySelectorAll("[data-install]").forEach(function (b) {
+      b.onclick = function () { installExt(b); };
+    });
+  }
+
+  async function load(ver) {
+    try {
+      var d = await Sanyi.api("/api/php/settings" + (ver ? "?version=" + encodeURIComponent(ver) : ""));
+      // 扩展清单单独问一次：装没装、能装什么，是两件事
+      d.extList = await Sanyi.api("/api/php/extensions?version=" + encodeURIComponent(d.version)).catch(function () { return null; });
+      state = d;
+      render();
+    } catch (e) {
+      root.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c;line-height:1.8">' +
+        esc(e.message) + "</div></div>";
+    }
+  }
+
+  // 装扩展走后台任务：点一下立刻返回，这里每 2 秒问一次装到哪一步了。
+  // 以前是同步等，装个扩展能等好几分钟，页面像卡死了；关掉页面更是什么都不知道。
+  async function installExt(btn) {
+    var name = btn.getAttribute("data-install");
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "装着呢…";
+    try {
+      await Sanyi.api("/api/php/extensions", "POST", { version: state.version, name: name });
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    var waited = 0;
+    var timer = setInterval(async function () {
+      waited += 2;
+      var d;
+      try { d = await Sanyi.api("/api/php/extensions/job"); } catch (e) { return; }
+      if (d.running) {
+        btn.textContent = "装着呢 " + waited + " 秒…";
+        return;
+      }
+      clearInterval(timer);
+      btn.disabled = false;
+      btn.textContent = old;
+      if (d.error) {
+        Sanyi.toast(d.error, "error");
+        return;
+      }
+      await load(state.version);
+      Sanyi.toast(d.stage || "装好了", "success");
+    }, 2000);
+  }
+
+  async function save(group, btn) {
+    var body = { version: state.version };
+    var box = {};
+    root.querySelectorAll('[data-g="' + group + '"]').forEach(function (el) {
+      var v = el.value.trim();
+      if (v !== el.getAttribute("data-o")) box[el.getAttribute("data-k")] = v;
+    });
+    if (!Object.keys(box).length) {
+      Sanyi.toast("没改动，不用保存", "error");
+      return;
+    }
+    body[group] = box;
+
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+    try {
+      var res = await Sanyi.api("/api/php/settings", "POST", body);
+      state = await Sanyi.api("/api/php/settings?version=" + encodeURIComponent(state.version));
+      render();
+      var warns = (res && res.warnings) || [];
+      if (warns.length) {
+        // 这种"改了但得注意"的话，toast 一闪就没了，看不清。用弹窗说完。
+        await Sanyi.confirmDialog({
+          title: "改好了，但有句话得提醒你",
+          danger: false, okText: "知道了", cancelText: "",
+          message: esc(warns[0]),
+        });
+      } else {
+        Sanyi.toast((res && res.message) || "改好了", res && res.reloaded === false ? "error" : "success");
+      }
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
+    }
+  }
+
+  // ─────────── 装一个新版本 ───────────
+  function stepMark(s) {
+    if (s === "ok") return '<span style="color:#16a34a">✓</span>';
+    if (s === "fail") return '<span style="color:#dc2626">✕</span>';
+    if (s === "run") return '<span style="color:#2563eb">●</span>';
+    if (s === "skip") return '<span style="color:var(--text-3)">–</span>';
+    return '<span style="color:var(--text-3)">○</span>';
+  }
+
+  function renderInstall() {
+    if (!inst) return;
+    var cands = inst.candidates || [];
+    var job = inst.job || {};
+    var steps = job.steps || [];
+    var have = cands.filter(function (c) { return c.installed; }).length;
+    var haveText = have === 0 ? "这台机器还没装 PHP" : "这台机器上装了 " + have + " 个";
+
+    var html = '<div class="card"><div class="card-head"><h3>装一个新版本</h3>' +
+      '<span class="sub">' + haveText + '</span></div><div class="card-body">';
+
+    if (steps.length) {
+      var line, boxStyle = "";
+      if (job.running) {
+        line = "<b>正在装 PHP " + esc(job.version) + "…</b> 这页可以关，回来接着看——进度存在服务器上，不会白跑。";
+        boxStyle = ";border-color:#2563eb55;background:#2563eb10";
+      } else if (job.ok === 1) {
+        line = '<b style="color:#15803d">PHP ' + esc(job.version) + " 装好了，能用了。</b>" +
+          (job.socket ? " 服务已经在 " + esc(job.socket) + " 上等着接活。" : "");
+        boxStyle = ";border-color:#16a34a55;background:#16a34a10";
+      } else if (job.ok === -1) {
+        line = '<b style="color:#b91c1c">这次没装成。</b>' + esc(job.fail || "") +
+          '<div style="font-size:12px;color:var(--text-2);margin-top:4px">' +
+          "系统里已经装好的包不会白下，再点一次会接着装。</div>";
+        boxStyle = ";border-color:#dc262655;background:#dc262610";
+      } else {
+        line = "<b>上次那份进度</b>，停下了没跑完。";
+      }
+      html += '<div class="hint-box" style="margin-bottom:12px;line-height:1.8' + boxStyle + '">' + line + "</div>";
+
+      html += '<div style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px">' +
+        steps.map(function (s) {
+          var color = s.state === "ok" ? "var(--text-1)"
+            : s.state === "fail" ? "#b91c1c"
+            : s.state === "run" ? "#1d4ed8" : "var(--text-3)";
+          return '<div style="display:flex;gap:10px;align-items:flex-start;font-size:13px">' +
+            '<span style="width:14px;flex:none;text-align:center;line-height:1.5">' + stepMark(s.state) + "</span>" +
+            '<div style="color:' + color + ';line-height:1.5;flex:1">' + esc(s.title) +
+            (s.note ? '<div style="font-size:11.5px;color:var(--text-2);margin-top:2px;word-break:break-all">' + esc(s.note) + "</div>" : "") +
+            (s.at ? '<div style="font-size:11px;color:var(--text-3);margin-top:2px">' + esc(s.at) + "</div>" : "") +
+            "</div></div>";
+        }).join("") + "</div>";
+    }
+
+    if (cands.length) {
+      html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px">' +
+        cands.map(function (c) {
+          var tags = "";
+          if (c.running) tags += '<span class="tag tag-green">在用</span>';
+          else if (c.installed) tags += '<span class="tag tag-yellow">装了没跑</span>';
+          if (!c.installed && c.available) tags += '<span class="tag tag-blue">源里有</span>';
+          if (!c.available) tags += '<span class="tag tag-gray">装不了</span>';
+
+          var btn;
+          if (job.running) {
+            btn = '<span style="font-size:11.5px;color:var(--text-3)">等这轮跑完</span>';
+          } else if (c.installed && c.running) {
+            btn = '<span style="font-size:11.5px;color:var(--text-3)">已经在跑了</span>';
+          } else if (c.available) {
+            btn = '<button class="btn btn-sm btn-primary" data-installphp="' + esc(c.version) + '">' +
+              (c.installed ? "把服务启起来" : "装这个版本") + "</button>";
+          } else {
+            btn = '<span style="font-size:11.5px;color:var(--text-3)">软件源里没有</span>';
+          }
+
+          return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<b style="font-size:14px">PHP ' + esc(c.version) + "</b>" + tags + "</div>" +
+            (c.note
+              ? '<div style="font-size:12px;color:var(--text-2);line-height:1.6;flex:1">' + esc(c.note) + "</div>"
+              : '<div style="flex:1"></div>') +
+            '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + btn + "</div>" +
+            "</div>";
+        }).join("") + "</div>";
+    } else {
+      html += '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-bottom:12px">' +
+        "软件源里没问到能装的 PHP 版本——要么这台机器的源里就没有 PHP 的包，要么它不归 apt/dnf 管。</div>";
+    }
+
+    if (inst.source_hint) {
+      html += '<div style="font-size:12px;color:var(--text-2);line-height:1.75;margin-bottom:10px">' +
+        "<b>面板不会替你加第三方源。</b>加错源可能把系统默认的 PHP 换掉，连带这台机器上所有网站一起挂。" +
+        "想要源里没有的版本，加完源再回来刷新：<pre style=\"background:var(--bg-2);border:1px solid var(--border-soft);border-radius:6px;padding:10px 12px;margin:8px 0 0;overflow:auto;font-size:11.5px;line-height:1.6\">" +
+        esc(inst.source_hint) + "</pre></div>";
+    }
+
+    if (cands.length) {
+      html += '<div style="font-size:12px;color:var(--text-3);line-height:1.7">' +
+        "装的是系统包，装完这台机器就多一个 PHP 版本。已经在跑的网站不会被动，各自用各自选好的版本。</div>";
+    }
+
+    html += "</div></div>";
+
+    instRoot.innerHTML = html;
+    instRoot.querySelectorAll("[data-installphp]").forEach(function (b) {
+      b.onclick = function () { startInstall(b); };
+    });
+  }
+
+  async function loadInstall() {
+    try {
+      inst = await Sanyi.api("/api/php/install");
+    } catch (e) {
+      instRoot.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c;line-height:1.8">' +
+        "读不到能装哪些 PHP 版本：" + esc(e.message) + "</div></div>";
+      return;
+    }
+    renderInstall();
+    schedulePoll();
+  }
+
+  function schedulePoll() {
+    if (instTimer) { clearTimeout(instTimer); instTimer = null; }
+    if (!inst || !inst.job || !inst.job.running) return;
+    instTimer = setTimeout(async function () {
+      var wasRunning = inst.job.running;
+      try {
+        inst = await Sanyi.api("/api/php/install");
+      } catch (e) {
+        instTimer = setTimeout(schedulePoll, 4000);
+        return;
+      }
+      renderInstall();
+      if (wasRunning && !inst.job.running) {
+        // 刚跑完：版本列表变了，下面那页也得跟着刷
+        if (inst.job.ok === 1) Sanyi.toast("PHP " + inst.job.version + " 装好了", "success");
+        else if (inst.job.ok === -1) Sanyi.toast("没装成：" + (inst.job.fail || ""), "error");
+        load("");
+      }
+      schedulePoll();
+    }, 2000);
+  }
+
+  async function startInstall(btn) {
+    var ver = btn.getAttribute("data-installphp");
+    var doIt = await Sanyi.confirmDialog({
+      title: "装 PHP " + ver + "？",
+      danger: false,
+      okText: "装",
+      message: "面板会从这台机器自己的软件源里下载安装 PHP " + ver +
+        "（含 php-fpm、常用扩展）。装包要几分钟，中间别关服务器。" +
+        "<br><br>已经在跑的网站不会被动，它们还用原来的版本。",
+    });
+    if (!doIt) return;
+
+    btn.disabled = true;
+    btn.textContent = "开始了…";
+    try {
+      var res = await Sanyi.api("/api/php/install", "POST", { version: ver });
+      Sanyi.toast((res && res.message) || "开始了", "success");
+      await loadInstall();
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = "装这个版本";
+      Sanyi.toast(e.message, "error");
+    }
+  }
+
+  loadInstall();
+  load("");
+})();
+</script>
+{{end}}
