@@ -1,0 +1,143 @@
+{{define "page_title"}}网站日志{{end}}
+{{define "crumb"}}谁来过、哪里出错，都在这儿看{{end}}
+
+{{define "tools"}}
+  <button class="btn" onclick="loadLines()">刷新</button>
+  <button class="btn" onclick="downloadLog()">下载</button>
+{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>日志是什么、会不会撑满硬盘</b>网站的流水账，会自动换新</summary>
+  <div class="fold-body">
+<b>日志就是网站的流水账。</b> 谁几点看了哪个页面，记在「访问日志」里；程序报错、文件找不到，记在「错误日志」里。
+  每个网站各记各的，别的站看不到你的，你也看不到别人的。
+  <br>改了网站设置之后，要等有人访问过才会有内容，刚建的站打开是空的，这属于正常。
+  <br><b>日志不会越攒越大。</b> 一个文件满 100MB 或者过一天，就自动换新的，最多留 7 份、老的自动删掉，一个站最多占几百 MB，不会把硬盘撑满。
+  </div>
+</details>
+
+<div class="card">
+  <div class="card-body">
+    <div class="log-bar">
+      <select id="log-site" title="选一个网站看它的日志"></select>
+      <div class="log-tabs">
+        <button type="button" class="log-tab active" data-type="access">访问日志</button>
+        <button type="button" class="log-tab" data-type="error">错误日志</button>
+      </div>
+      <input id="log-q" placeholder="只看含某个词的行，比如 404、wp-admin">
+      <select id="log-lines" title="看多少行">
+        <option value="100">最近 100 行</option>
+        <option value="200" selected>最近 200 行</option>
+        <option value="500">最近 500 行</option>
+        <option value="2000">最近 2000 行</option>
+      </select>
+    </div>
+    <div class="log-meta" id="log-meta"></div>
+    <pre class="log-box" id="log-box">正在读…</pre>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+let logType = "access";
+let curSite = "";
+let qTimer = null;
+
+async function loadSites() {
+  const sel = document.getElementById("log-site");
+  const meta = document.getElementById("log-meta");
+  try {
+    const d = await Sanyi.api("/api/logs");
+    sel.innerHTML = "";
+    if (!d.ready) {
+      meta.textContent = "日志目录建不出来（" + d.dir + "），面板就没敢往网站配置里写日志。看看这个目录在不在、权限够不够。";
+    }
+    if (!d.sites.length) {
+      sel.innerHTML = "<option value=\"\">还没有网站</option>";
+      document.getElementById("log-box").textContent = "先去「我的网站」建一个站，再回来看日志。";
+      return;
+    }
+    d.sites.forEach((s) => {
+      const opt = document.createElement("option");
+      const label = s.name + (s.domain ? "（" + s.domain + "）" : "");
+      const size = logType === "access" ? s.access_size : s.error_size;
+      const has = logType === "access" ? s.has_access : s.has_error;
+      opt.value = s.name;
+      opt.textContent = label + (has ? " · " + size : " · 还没日志");
+      sel.appendChild(opt);
+    });
+    if (!curSite || !d.sites.some((x) => x.name === curSite)) curSite = d.sites[0].name;
+    sel.value = curSite;
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function loadLines() {
+  const box = document.getElementById("log-box");
+  const meta = document.getElementById("log-meta");
+  const sel = document.getElementById("log-site");
+  const site = sel.value;
+  if (!site) return;
+  const q = document.getElementById("log-q").value.trim();
+  const lines = document.getElementById("log-lines").value;
+  box.textContent = "正在读…";
+  try {
+    const url = "/api/logs/read?site=" + encodeURIComponent(site) +
+      "&type=" + logType + "&lines=" + encodeURIComponent(lines) +
+      "&q=" + encodeURIComponent(q);
+    const d = await Sanyi.api(url);
+    if (d.note) {
+      box.textContent = d.note;
+      meta.textContent = "";
+      return;
+    }
+    if (!d.lines.length) {
+      box.textContent = q ? "没找到含「" + q + "」的行，换个词试试。" : "这个站的日志还是空的。";
+      meta.textContent = "文件大小 " + d.size;
+      return;
+    }
+    box.textContent = d.lines.join("\n");
+    meta.textContent = "文件大小 " + d.size + " · 显示最近 " + d.lines.length + " 行" +
+      (d.truncated ? " · 文件比这长，只看了尾巴" : "");
+    box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    box.textContent = "读不出来：" + e.message;
+  }
+}
+
+document.getElementById("log-site").addEventListener("change", (ev) => {
+  curSite = ev.target.value;
+  loadLines();
+});
+
+// 下载：只给最近 20MB。够看最近几天，也不会让人一不小心拖个几个 G 下来。
+// 不打包成 zip——传输时本身就是压缩的，存下来还是 .log，双击就能看。
+function downloadLog() {
+  if (!curSite) return Sanyi.toast("先选一个网站", "error");
+  const url = "/api/logs/download?site=" + encodeURIComponent(curSite) +
+    "&type=" + encodeURIComponent(logType) + "&mb=20";
+  window.location.href = url;
+  Sanyi.toast("正在下载最近 20MB，浏览器会自己存下来");
+}
+
+document.querySelectorAll(".log-tab").forEach((b) => {
+  b.addEventListener("click", () => {
+    logType = b.dataset.type;
+    document.querySelectorAll(".log-tab").forEach((x) => x.classList.toggle("active", x === b));
+    loadSites().then(loadLines);
+  });
+});
+
+document.getElementById("log-q").addEventListener("input", () => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(loadLines, 300);
+});
+
+document.getElementById("log-lines").addEventListener("change", loadLines);
+
+loadSites().then(loadLines);
+</script>
+{{end}}

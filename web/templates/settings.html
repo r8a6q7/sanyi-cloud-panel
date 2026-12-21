@@ -1,0 +1,2296 @@
+{{define "page_title"}}设置{{end}}
+{{define "crumb"}}改密码、改面板名、查更新、加账号、发通知，都在这儿{{end}}
+
+{{define "content"}}
+{{if .IsAdmin}}
+<div id="force-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c">
+  <b>先把密码改掉，否则别的地方用不了。</b>
+  现在这个密码是安装时随机生成的初始密码，只能用来进这一页。
+  改完密码，其他页面才会放开。
+</div>
+{{end}}
+{{if .IsAdmin}}
+{{if eq .SettingsTab "notice"}}
+<div class="hint-box">
+  <b>面板每五分钟自己查一遍。</b> 磁盘快满了、证书要过期、网站打不开、数据库没气儿了，都会先在这儿列出来；
+  配了群机器人或邮箱，还会另外发一条给你。同一个问题六小时内只吵你一次。
+</div>
+{{else if eq .SettingsTab "update"}}
+<div class="hint-box">
+  <b>这里看现状、查新版、改面板名字。</b> 体检只看不动，每条都写了怎么改；
+  升级会先核对官方校验值，装不起来自动退回你现在这版，不会把面板弄坏。
+</div>
+{{else if eq .SettingsTab "api"}}
+<div class="hint-box">
+  <b>给别的程序、AI 发钥匙，就在这里。</b> 钥匙分三档，能干的事写得明明白白；
+  删站、删库、装软件这些，哪一档都干不了，必须你本人在面板上点。
+</div>
+{{else}}
+<div class="hint-box">
+  <b>这一页管谁能进面板。</b> 刚装好，<b>第一件事是在这儿把安装时那个初始密码改成你自己的</b>，不然谁拿到地址都能进来。
+  页面底下「操作日志」能看谁登录过，出现陌生账号要留神。
+</div>
+{{end}}
+{{else}}
+<div class="hint-box">
+  <b>这一页只能改你自己的密码。</b> 面板名、HTTPS、操作日志这些是管理员的事，你看不到也改不了。
+</div>
+{{end}}
+
+<div class="tab-bar">
+  <a href="/settings?tab=sec"{{if eq .SettingsTab "sec"}} class="on"{{end}}>账号和安全</a>
+  <a href="/settings?tab=notice"{{if eq .SettingsTab "notice"}} class="on"{{end}}>出事通知我</a>
+  <a href="/settings?tab=update"{{if eq .SettingsTab "update"}} class="on"{{end}}>更新和维护</a>
+  <a href="/settings?tab=api"{{if eq .SettingsTab "api"}} class="on"{{end}}>给 AI 和程序开门</a>
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "sec"}} on{{end}}" id="pane-sec">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head"><h3>修改密码</h3></div>
+        <div class="card-body">
+          <div class="field"><label>原密码</label><input id="pw-old" type="password" placeholder="请输入原密码"></div>
+          <div class="field"><label>新密码</label><input id="pw-new" type="password" placeholder="至少 6 位"></div>
+          <div class="field"><label>确认新密码</label><input id="pw-confirm" type="password" placeholder="再次输入新密码"></div>
+          <button class="btn btn-primary" onclick="changePwd()">修改密码</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>系统操作保护</h3>
+          <span class="sub" id="guard-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            这台机器上除了面板自己建的网站和数据库，还有系统本来就有的东西：软件包、Docker、nginx 主配置、别人早就在跑的站和库。<b>这个档位管的就是这些</b>。<br>
+            面板自己建的网站、数据库、备份、证书不受影响，照常能改。
+          </div>
+          <div class="field">
+            <label>动系统层东西时怎么办</label>
+            <select id="guard-mode">
+              <option value="full">完全放开 —— 装什么改什么都不问（自己独用的机器选这个）</option>
+              <option value="confirm">改前确认 —— 每次动系统前弹一句问你要不要（推荐）</option>
+              <option value="readonly">只看不动 —— 系统层一律锁死，看得见改不了</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="saveGuard()">保存档位</button>
+          <div id="guard-external" style="margin-top:16px;font-size:13px;color:var(--text-2)"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>这台面板能不能改</h3>
+          <span class="sub" id="ro-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            这里跟上面的「系统操作保护」不是一回事。<b>上面管的是机器本身原有的东西</b>（软件包、防火墙、别人的站和库），<b>这里总管全部</b>：开了以后连面板自己建的网站也改不了。<br>
+            什么时候用：把面板接到别人机器上先看一眼、给客户演示、交接的时候怕有人顺手动了不该动的东西。看完关掉就恢复原样。
+          </div>
+          <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px;cursor:pointer">
+            <input type="checkbox" id="ro-on" style="margin-top:3px">
+            <span>打开「只给人看」：查、看、导出照常，所有改东西的动作都停下
+              <span style="display:block;color:var(--text-2);font-size:12px;margin-top:2px">后台自己的活儿照跑：证书续期、到期停站、计划任务、备份同步、告警巡检都不停。</span>
+            </span>
+          </label>
+          <button class="btn btn-primary" onclick="saveReadonly()">保存</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>网站里能放多大的文件</h3>
+          <span class="sub" id="up-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            管的是往网站里传文件时收多大：<b>图片、音频按下面的档位卡，视频一律不收</b>。<br>
+            视频传 B 站，视频页点「分享 → 嵌入代码」，把那一段贴到网页里——站里只留一行代码，一点流量都不占，还有播放数据。
+          </div>
+          <div id="up-machine" style="font-size:13px;color:var(--text-2);margin-bottom:10px">正在读这台机器的情况…</div>
+          <div id="up-ask" style="display:none;margin-bottom:12px">
+            <div class="field">
+              <label>先问一句：这台机器一个月多少流量？<span style="color:var(--text-2)">（云服务器控制台里有写；不确定就点「不知道」，按紧着用算）</span></label>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+                <button class="btn btn-sm" onclick="pickFlow(300)">300G 以内</button>
+                <button class="btn btn-sm" onclick="pickFlow(500)">300 到 500G</button>
+                <button class="btn btn-sm" onclick="pickFlow(1024)">500G 到 1T</button>
+                <button class="btn btn-sm" onclick="pickFlow(3072)">1T 以上</button>
+                <button class="btn btn-sm" onclick="pickFlow(0)">不限流量</button>
+                <button class="btn btn-sm" onclick="pickFlow(-1)">不知道</button>
+              </div>
+            </div>
+          </div>
+          <div id="up-recommend" style="display:none;margin-bottom:12px" class="hint-box"></div>
+          <div class="field">
+            <label>档位</label>
+            <select id="up-tier" onchange="upTierChanged()">
+              <option value="light">省流量 —— 图片 2MB、音频 10MB、一次合计 200MB</option>
+              <option value="normal">普通 —— 图片 3MB、音频 50MB、一次合计 1GB</option>
+              <option value="open">放开 —— 图片 5MB、音频 500MB、一次合计 2GB</option>
+              <option value="custom">自定义 —— 自己填三个数</option>
+            </select>
+          </div>
+          <div id="up-custom" style="display:none">
+            <div class="field"><label>图片单张上限（MB）</label><input id="up-img" type="number" min="1" max="10240" placeholder="比如 2"></div>
+            <div class="field"><label>音频单个上限（MB）</label><input id="up-aud" type="number" min="1" max="10240" placeholder="比如 10"></div>
+            <div class="field"><label>一次合计上限（MB）</label><input id="up-tot" type="number" min="1" max="10240" placeholder="比如 200"></div>
+          </div>
+          <label style="display:block;margin:12px 0 4px;font-size:13px">
+            <input type="checkbox" id="up-big" onchange="saveBigOK()">
+            临时允许传超大文件（管理员自己传原图/素材用，<b>传完请关掉</b>；视频照样不收）
+          </label>
+          <button class="btn btn-primary" onclick="saveUploadTier()">保存</button>
+          <div id="up-now" style="margin-top:12px;font-size:13px;color:var(--text-2)"></div>
+          <div id="tr-box" style="display:none;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(128,128,128,.35);font-size:13px"></div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>多人使用（高级）</h3>
+          <span class="sub" id="mu-badge">默认关闭</span>
+        </div>
+        <div class="card-body">
+          <details>
+            <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
+            <div style="margin-top:14px">
+              <div class="hint-box">
+                默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
+                <br><br>
+                <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
+                <b>站点管理员</b>：只能管你分给他的那几个网站。数据库、文件、防火墙、定时任务这些他一概看不见，也进不去。
+                <br><br>
+                为什么要分这两种：能自定义角色听着自由，实际最容易配出一个「看着没权限、其实能绕过去」的洞。两种固定身份足够覆盖「自己加帮手」和「给客户开个号」。
+                <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
+              </div>
+              <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
+                  <input type="checkbox" id="mu-switch" onchange="toggleMultiUser(this.checked)">
+                  启用多人使用（关掉＝所有非管理员账号立刻登不上）
+                </label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>用户名</th><th>身份</th><th>状态</th><th>名下网站</th><th>操作</th></tr></thead>
+                  <tbody id="user-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
+                </table>
+              </div>
+              <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+                给站点管理员分配网站：去「我的网站」，新建站点时选归属人；已经建好的站，点「改」把归属改给他。
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+  {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>面板也走 HTTPS</h3>
+          <span class="sub" id="https-badge">检查中…</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box" id="https-why">
+            现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。开了 HTTPS 之后，这一路就成了密信。
+            HTTPS 得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
+          </div>
+          <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
+
+          <!-- 已开启 -->
+          <div id="https-on" style="display:none">
+            <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
+            <div class="mini-cell"><span>证书咋来的</span><span id="https-mode-text">--</span></div>
+            <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
+            <div class="mini-cell"><span>开在哪儿</span><span id="https-listen">--</span></div>
+            <p class="sub" style="margin:12px 0">关掉之后又回到明信片的走法，密码重新裸着跑。真想关再点。</p>
+            <button class="btn" onclick="disableHTTPS()">关闭 HTTPS</button>
+          </div>
+
+          <!-- 未开启 -->
+          <div id="https-off">
+            <div class="field">
+              <label>面板用哪个域名</label>
+              <input id="https-domain" placeholder="panel.你的域名.com">
+              <div class="sub" style="margin-top:4px">这个域名得提前指到这台机器上，不然证书签不下来。</div>
+            </div>
+            <div class="field">
+              <label>证书咋来</label>
+              <select id="https-mode">
+                <option value="acme">自动签（有域名，推荐，免费）</option>
+                <option value="self">自己签一张（手里只有 IP 时用）</option>
+              </select>
+            </div>
+            <div class="field" id="https-email-wrap">
+              <label>邮箱（可不填）</label>
+              <input id="https-email" placeholder="证书快过期时用来提醒">
+            </div>
+            <p class="sub" style="margin:10px 0">点下去它会自己干完这几步：配好转发 → 申请证书 → 自检 → 面板只留本机能进。哪一步不成，它就自己退回原来的样子，不会把你自己关在门外。</p>
+            <button class="btn btn-primary" onclick="enableHTTPS()">开启 HTTPS</button>
+          </div>
+        </div>
+      </div>
+  {{end}}
+    </div>
+  </div>
+{{if .IsAdmin}}
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>操作日志</h3>
+    <span class="sub">最近 50 条</span>
+    <div class="tools">
+      <button class="btn btn-sm" onclick="loadLogs('operation')">操作日志</button>
+      <button class="btn btn-sm" onclick="loadLogs('login')">登录日志</button>
+    </div>
+  </div>
+  <div class="card-body table-wrap">
+    <table class="table">
+      <thead><tr><th style="width:150px">时间</th><th>用户</th><th>动作</th><th>详情</th></tr></thead>
+      <tbody id="log-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>遇到问题？</h3>
+    <span class="sub" id="fb-count">--</span>
+  </div>
+  <div class="card-body">
+    <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">
+      面板把最近出的错都记着：哪个动作、什么提示、出现了几次。
+      点「复制反馈信息」会连版本、系统和这次出错的位置一起复制，域名和 IP 已经打码。
+      <b>面板不会自己往外发任何东西</b>，复制之后发不发、发给谁，你说了算。
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+      <button class="btn btn-primary" onclick="copyFeedback()">复制反馈信息</button>
+      <button class="btn btn-sm" onclick="clearFeedback()">清空记录</button>
+    </div>
+    <div id="fb-list" style="margin-top:8px"></div>
+    <div class="field" style="margin-top:16px">
+      <label>留个联系方式，给用这个面板的人看</label>
+      <div style="display:flex;gap:8px">
+        <input id="fb-contact" placeholder="微信号 / 邮箱，留空就不显示">
+        <button class="btn btn-sm" onclick="saveFeedbackContact()" style="flex:0 0 auto">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "notice"}} on{{end}}" id="pane-notice">
+      <div class="card">
+        <div class="card-head">
+          <h3>告警：出事第一个告诉你</h3>
+          <span class="sub" id="alert-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div id="alert-list" class="hint-box" style="display:none;margin-bottom:12px"></div>
+
+          <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
+            每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期了、网站是不是打不开、数据库还活着没。<br>
+            有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
+          </p>
+
+          <div class="field">
+            <label class="check-line"><input type="checkbox" id="alert-enabled" checked> 开着（关掉就只显示、不主动通知）</label>
+          </div>
+          <div class="field"><label>磁盘用到多少就提醒（%）</label><input id="alert-disk" type="number" min="50" max="99" value="85"></div>
+          <div class="field"><label>证书到期前几天提醒</label><input id="alert-days" type="number" min="1" max="90" value="30"></div>
+          <div class="field">
+            <label>夜里别吵我（免打扰时段，可留空）</label>
+            <input id="alert-quiet" placeholder="23:00-07:00">
+            <span class="sub" id="alert-quiet-state"></span>
+          </div>
+
+          <div class="settings-group" style="margin-top:14px">
+            <h3>推到群里（可选）</h3>
+            <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+              在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
+            </p>
+            <div class="field"><label>机器人网址</label><input id="alert-hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
+              <span class="sub" id="alert-hook-state"></span>
+            </div>
+          </div>
+
+          <div class="settings-group" style="margin-top:14px">
+            <h3>发到邮箱（可选）</h3>
+            <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
+              国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
+            </p>
+            <div class="field"><label>邮件服务器</label><input id="alert-mail-server" placeholder="smtp.qq.com"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div class="field"><label>端口</label><input id="alert-mail-port" placeholder="465"></div>
+              <div class="field"><label>加密方式</label>
+                <select id="alert-mail-mode">
+                  <option value="">按端口自动判断</option>
+                  <option value="ssl">SSL（465）</option>
+                  <option value="starttls">STARTTLS（587）</option>
+                  <option value="plain">不加密（不建议）</option>
+                </select></div>
+            </div>
+            <div class="field"><label>账号</label><input id="alert-mail-user" placeholder="你@qq.com"></div>
+            <div class="field"><label>密码 / 授权码</label><input id="alert-mail-pass" type="password" placeholder="填过就不用再填"></div>
+            <div class="field" style="margin-top:-4px"><label class="check-line" style="font-size:12px"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
+            <div class="field"><label>发给谁</label><input id="alert-mail-to" placeholder="你@qq.com"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
+              <span class="sub" id="alert-mail-state"></span>
+            </div>
+
+            <div style="border-top:1px dashed var(--border-soft);margin:16px 0 12px"></div>
+            <div class="field" style="margin:0">
+              <label class="check-line" style="font-size:13px">
+                <input type="checkbox" id="mail-notify-on" onchange="saveMailNotify()">
+                给客户发信：快到期、已经停站、续费成功，各发一封
+              </label>
+              <span class="hint">用的是上面这套邮箱，不用再填一遍。「发给谁」那格是给你自己收的：证书快过期、每天的巡检摘要、停站抄送都发那儿。</span>
+            </div>
+            <div id="mail-log-box" style="margin-top:10px"></div>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+            <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
+            <button class="btn" onclick="scanAlerts()" id="alert-scan">现在查一遍</button>
+          </div>
+          <div id="alert-msg" class="hint-box" style="display:none;margin-top:12px"></div>
+        </div>
+      </div>
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "update"}} on{{end}}" id="pane-update">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>安全体检</h3>
+          <span class="sub" id="sec-summary">正在查…</span>
+        </div>
+        <div class="card-body">
+          <div id="sec-list" style="display:flex;flex-direction:column;gap:10px"></div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
+            <button class="btn btn-sm" id="sec-btn" onclick="runSecCheck()">重新检查</button>
+            <span class="sub">查的是这台机器本身的配置，跟面板功能无关</span>
+          </div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            <b>要紧</b>的先处理，<b>建议改</b>的看情况。每一条下面都写了怎么改，照着点就行。
+          </p>
+        </div>
+      </div>
+  {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>版本与升级</h3>
+          <span class="sub" id="upd-badge">当前 {{.PanelVersion}}</span>
+        </div>
+        <div class="card-body">
+          <div class="mini-cell"><span>你现在这版</span><span>{{.PanelVersion}}</span></div>
+          <div class="mini-cell"><span>线上最新版</span><span id="upd-latest">还没查</span></div>
+          <div id="upd-msg" class="hint-box" style="display:none;margin-top:10px"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
+            <button class="btn btn-primary btn-sm" id="upd-go" style="display:none" onclick="applyUpdate()">升级到最新版</button>
+          </div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
+            <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
+          </p>
+        </div>
+      </div>
+  {{end}}
+      {{if .IsAdmin}}
+      <div class="card">
+        <div class="card-head">
+          <h3>nginx 旧配置备份</h3>
+          <span class="sub" id="oldconf-badge">正在查…</span>
+        </div>
+        <div class="card-body">
+          <div id="oldconf-list" style="display:flex;flex-direction:column;gap:8px"></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-sm" id="oldconf-btn" onclick="cleanOldConfs()">收拾一下</button>
+            <span class="sub">挪进子目录存着，一个文件都不删</span>
+          </div>
+          <div id="oldconf-msg" class="hint-box" style="display:none;margin-top:10px"></div>
+          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+            换过几回站、或者从其他面板搬过来的机器，这个目录里会攒下一批改了名的老配置（<span class="mono">xxx.conf.off-时间</span>、<span class="mono">xxx.conf.disabled</span>）。<br>
+            nginx 早就不加载它们了，留着只占眼。<b>收拾不动正在跑的站点</b>，挪走的也是能翻回来的。
+          </p>
+        </div>
+      </div>
+  {{end}}
+      <div class="card">
+        <div class="card-head">
+          <h3>白标（换成你自己的牌子）</h3>
+          <span class="sub" id="wl-badge">没开</span>
+        </div>
+        <div class="card-body">
+          <div id="wl-off">
+            <p style="font-size:13px;color:var(--text-2);margin:0 0 12px;line-height:1.75">
+              开了以后，面板名、公司名、logo、页脚都换成你自己的，界面上不再出现"三亿"字样，客户看到的是你的品牌。<br>
+              这是商业授权功能，得有一串授权码才能开：没有的话，发邮件到 <b>597396128@qq.com</b>，说清品牌名、给几个站用、要不要长期。
+            </p>
+            <div class="field">
+              <label>商业授权码</label>
+              <input id="wl-code" placeholder="SYWL1. 开头的一长串，整串粘进来" autocomplete="off">
+              <span class="hint">这串码本机就能验，不联网、不上传</span>
+            </div>
+            <button class="btn btn-primary btn-sm" id="wl-save-btn" onclick="wlSave()">保存</button>
+          </div>
+
+          <div id="wl-on" style="display:none">
+            <div class="mini-cell"><span>授权给</span><span id="wl-to">-</span></div>
+            <div class="mini-cell"><span>到期</span><span id="wl-exp">-</span></div>
+            <div class="field" style="margin-top:14px">
+              <label>面板名</label>
+              <input id="wl-name" placeholder="例：某某云面板">
+              <span class="hint">浏览器标题、登录页、侧栏顶上都是它</span>
+            </div>
+            <div class="field">
+              <label>公司名（署名）</label>
+              <input id="wl-company" placeholder="留空就不署名">
+              <span class="hint">显示在页面底部；留空就什么都不显示</span>
+            </div>
+            <div class="field">
+              <label>页脚一行字</label>
+              <input id="wl-footer" placeholder="例：某某科技 · 服务电话 400-xxx-xxxx">
+            </div>
+            <div class="field">
+              <label>官网地址</label>
+              <input id="wl-home" placeholder="https://你的官网">
+              <span class="hint">点 logo 会跳到这里</span>
+            </div>
+            <div class="field">
+              <label>logo</label>
+              <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+                <img id="wl-logo-preview" src="" alt="logo" style="width:44px;height:44px;object-fit:contain;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+                <input type="file" id="wl-logo-file" accept=".png,.jpg,.jpeg,.svg" style="font-size:12.5px">
+                <button class="btn btn-sm" onclick="wlLogo()">传上去</button>
+                <button class="btn btn-sm" onclick="wlLogoClear()">换回自带的</button>
+              </div>
+              <span class="hint">png / jpg / svg，512 KB 以内，方形最合适</span>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+              <button class="btn btn-primary btn-sm" onclick="wlSaveOn()">保存</button>
+              <button class="btn btn-sm" onclick="wlOff()">关掉白标</button>
+            </div>
+            <p style="font-size:12.5px;color:var(--text-2);margin:12px 0 0;line-height:1.7">
+              关掉以后界面立刻变回原来的样子，填的名字、logo 都留着，下次开还在。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>关于</h3>
+          <span class="sub">谁做的，有事找谁</span>
+        </div>
+        <div class="card-body">
+          <div class="mini-cell"><span>出品</span><span>泗水县亿晨信息科技工作室</span></div>
+          <div class="mini-cell"><span>官网</span><span><a href="https://www.sishuix.com" target="_blank" rel="noopener">www.sishuix.com</a></span></div>
+          <div class="mini-cell"><span>版本</span><span>{{.PanelVersion}}</span></div>
+          <p style="font-size:13px;color:var(--text-2);margin:14px 0 0;line-height:1.75">
+            装的时候卡住了、用着哪儿别扭、想要啥功能，别憋着，扫下面码子找我。面板出毛病、服务器有活儿，也都能聊。
+          </p>
+          <div style="display:flex;gap:26px;flex-wrap:wrap;margin-top:14px">
+            <div style="text-align:center">
+              <img src="/static/img/wechat-qr.png" alt="微信公众号：三亿财团" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+              <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">公众号 · 三亿财团</div>
+            </div>
+            <div style="text-align:center">
+              <img src="/static/img/douyin-qr.png" alt="抖音：王强.中国" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
+              <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">抖音 · 王强.中国</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head"><h3>面板叫啥名</h3></div>
+        <div class="card-body">
+          <div class="settings-group">
+            <h3>想改名字就改这里</h3>
+            <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
+            <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>我这里有多少东西</h3></div>
+        <div class="card-body">
+          <div id="saveErrBox" class="alert alert-danger" style="display:none;margin-bottom:12px"></div>
+          <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
+          <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
+          <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
+          {{if .IsAdmin}}
+          <div class="mini-cell"><span>数据库数量</span><span id="stat-db">--</span></div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tab-pane{{if eq .SettingsTab "api"}} on{{end}}" id="pane-api">
+  <div class="grid grid-settings">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head">
+          <h3>给别的 AI 和程序开的门（对外 API）</h3>
+          <span class="sub" id="api-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
+            <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
+            <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
+            <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句「已完成」。
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>钥匙用在哪了</h3>
+          <span class="sub" id="audit-badge">--</span>
+        </div>
+        <div class="card-body">
+          <div class="hint-box">
+            每一回拿钥匙调面板，都在这儿留一笔：谁、几点、调的哪个口子、成没成。被拒的也记——有人拿废钥匙撞门，最先看见的就是这里。<br>
+            <b>只留最近 3000 条</b>，装满就顶掉最老的。上面的「用了几回」是终身累计，这儿看的是最近几天。
+          </div>
+          <div class="table-wrap" style="margin-top:10px">
+            <table class="table">
+              <thead><tr><th>谁的账</th><th>今天</th><th>近 7 天</th></tr></thead>
+              <tbody id="usage-tenant-rows"><tr><td colspan="3" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="margin-top:12px">
+            <table class="table">
+              <thead><tr><th>时间</th><th>谁</th><th>租户</th><th>动作</th><th>结果</th><th>慢不慢</th></tr></thead>
+              <tbody id="audit-rows"><tr><td colspan="6" style="color:var(--text-2)">正在读…</td></tr></tbody>
+            </table>
+          </div>
+          <button class="btn btn-sm" style="margin-top:10px" onclick="loadAudit()">刷新一下</button>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-head">
+          <h3>AI 助手（可选，不填也照样用）</h3>
+          <span class="sub" id="ai-badge">没配</span>
+        </div>
+        <div class="card-body">
+          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
+            面板本身不装 AI 的「脑子」——这台机器内存小，装不动。它只负责「打电话」，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
+          </p>
+          <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
+            三种填法，都用下面这三个格子：<br>
+            ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
+            ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
+            ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
+          </div>
+          <div class="field">
+            <label>接口地址</label>
+            <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
+            <span class="hint" id="ai-url-hint">填到 /v1 就行，后面的路径面板自己补</span>
+          </div>
+          <div class="field">
+            <label>钥匙（Key）</label>
+            <input id="ai-key" type="password" placeholder="sk-..." autocomplete="new-password">
+            <span class="hint" id="ai-key-hint">填过就不用再填，留空表示不改</span>
+          </div>
+          <div class="field" style="margin-top:-4px">
+            <label class="check-line" style="font-size:12px"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
+          </div>
+          <div class="field">
+            <label>模型名</label>
+            <input id="ai-model" placeholder="deepseek-chat" autocomplete="off">
+            <span class="hint">名字必须跟对方给的一模一样，写错了它会说「不认识这个模型」</span>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px">
+            <button class="btn btn-primary" onclick="saveAISettings()">保存</button>
+            <button class="btn" onclick="testAI()" id="ai-test">试一下</button>
+            <button class="btn" onclick="openAIChat()" id="ai-chat-open">跟它聊聊</button>
+            <span class="sub" id="ai-state"></span>
+          </div>
+          <p style="font-size:12px;color:var(--text-2);line-height:1.8;margin:10px 0 0">
+            「跟它聊聊」是能自己打字的框：它只会去查（机器概况、站点、证书、计划任务、存储占用、最近操作），不会改任何东西。查不到就说没查到，不会瞎编。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{{end}}
+
+{{define "scripts"}}
+<script>
+// 老书签是 /settings#api 这种写法，落到对应的那一页去
+(function () {
+  const h = (location.hash || "").replace("#", "");
+  if (["sec", "notice", "update", "api"].includes(h)) {
+    location.replace("/settings?tab=" + h);
+  }
+})();
+
+let logType = "operation";
+
+// 被强制押到这一页时，把提示亮出来，并把光标送到新密码框
+(function () {
+  const forced = new URLSearchParams(location.search).get("force") === "1";
+  if (!forced) return;
+  const box = document.getElementById("force-box");
+  if (box) box.style.display = "";
+  const el = document.getElementById("pw-new");
+  if (el) setTimeout(() => el.focus(), 200);
+})();
+
+const IS_ADMIN = {{if .IsAdmin}}true{{else}}false{{end}};
+
+async function loadSettings() {
+  const d = await Sanyi.api("/api/settings");
+  document.getElementById("set-name").value = d.panel_name;
+  document.getElementById("stat-login").textContent = d.login_count;
+  document.getElementById("stat-op").textContent = d.operation_count;
+  document.getElementById("stat-site").textContent = d.site_count;
+
+  // 数据没写进磁盘的话，必须当场喊出来。
+  // 不然用户看到的是"操作成功"，重启之后改动全没了，只会以为自己点错了。
+  const errBox = document.getElementById("saveErrBox");
+  if (errBox) {
+    if (d.save_error) {
+      errBox.style.display = "";
+      errBox.innerHTML = "<b>刚才的改动没存进磁盘（" + (d.save_error_at || "") + "）</b><br>" +
+        Sanyi.esc(d.save_error) +
+        "<br>界面上的东西还在，但重启面板就没了。先去看磁盘是不是满了、目录权限对不对。";
+    } else {
+      errBox.style.display = "none";
+      errBox.innerHTML = "";
+    }
+  }
+  const dbEl = document.getElementById("stat-db");
+  if (dbEl) dbEl.textContent = d.db_count;
+  if (IS_ADMIN) {
+    loadLogs("operation");
+    loadHTTPS();
+    loadUsers();
+    loadGuard();
+    loadTokens();
+    loadAudit();
+    loadUpdateStatus();
+    loadAlertSettings();
+  }
+}
+
+// ---------- 版本与升级 ----------
+let updLatest = "";
+
+// 页面一打开就看一眼：上次升级到底成了没有（包括"新版本没起来、已经退回"这种情况）
+async function loadUpdateStatus() {
+  const box = document.getElementById("upd-msg");
+  if (!box) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/update/status");
+  } catch (e) {
+    return; // 读不到就算了，不影响别的功能
+  }
+  if (d.running) {
+    box.style.display = "";
+    box.innerHTML = "<b>正在升级</b>，面板会断几十秒，这期间别关页面。";
+    pollUpdate();
+    return;
+  }
+  const r = d.result;
+  if (!r) return;
+  if (r.phase === "OK") {
+    box.style.display = "";
+    box.innerHTML = "上次升级成功：现在跑的是 <b>" + Sanyi.esc(r.version) + "</b>。";
+  } else if (r.phase === "ROLLBACK" || r.phase === "FAIL") {
+    box.style.display = "";
+    box.style.borderColor = "#e74c3c55";
+    box.style.background = "#e74c3c10";
+    box.innerHTML = "<b>上次升级没成，已经退回 " + Sanyi.esc(r.version || d.current) + "，面板照旧能用。</b><br>" +
+      Sanyi.esc(r.msg || "没留下原因") +
+      "<br>想再试一次，过一会儿点下面的按钮。";
+  }
+}
+
+async function checkUpdate() {
+  const badge = document.getElementById("upd-badge");
+  const latestEl = document.getElementById("upd-latest");
+  const msg = document.getElementById("upd-msg");
+  const btnCheck = document.getElementById("upd-check");
+  const btnGo = document.getElementById("upd-go");
+  btnCheck.disabled = true;
+  btnCheck.textContent = "正在查…";
+  latestEl.textContent = "正在查…";
+  try {
+    const d = await Sanyi.api("/api/update/check");
+    updLatest = d.latest || "";
+    latestEl.textContent = d.latest || "—";
+    msg.style.display = "";
+    msg.style.borderColor = "";
+    msg.style.background = "";
+    if (d.has_update) {
+      msg.innerHTML = "<b>有新版本 " + Sanyi.esc(d.latest) + "</b>（来源：" +
+        (d.source === "gitee" ? "国内源" : "GitHub") + "）。点下面按钮就装。";
+      btnGo.style.display = "";
+      btnGo.textContent = "升级到 " + d.latest;
+      if (badge) badge.textContent = "有新版本";
+    } else if (d.same) {
+      msg.innerHTML = "已经是最新版了，不用动。";
+      btnGo.style.display = "none";
+      if (badge) badge.textContent = "已是最新";
+    } else {
+      msg.innerHTML = "线上最新是 " + Sanyi.esc(d.latest) + "，比你现在这版还旧——你跑的可能是自己打包换上去的版本，这种情况不自动往下降。";
+      btnGo.style.display = "none";
+    }
+  } catch (e) {
+    latestEl.textContent = "没查到";
+    msg.style.display = "";
+    msg.style.borderColor = "#e74c3c55";
+    msg.style.background = "#e74c3c10";
+    msg.innerHTML = Sanyi.esc(e.message);
+    btnGo.style.display = "none";
+  } finally {
+    btnCheck.disabled = false;
+    btnCheck.textContent = "查一下有没有新版";
+  }
+}
+
+async function applyUpdate() {
+  if (!updLatest) return;
+  const ok = await Sanyi.confirmDialog({
+    title: "升级到 " + updLatest,
+    message: "面板会下载新程序、核对校验值，然后重启一次。重启那几十秒里页面打不开是正常的，别关页面、别重复点。万一新版本起不来，会自动退回现在这版。",
+    okText: "开始升级",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/update/apply", "POST", {});
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  const box = document.getElementById("upd-msg");
+  box.style.display = "";
+  box.innerHTML = "<b>开始升级了</b>，面板马上会断线，这几十秒打不开是正常的。";
+  Sanyi.toast("开始升级，别关页面");
+  pollUpdate();
+}
+
+// 升级期间面板会自己重启，请求断断续续是常态，断了就等两秒再问，最多等三分钟。
+function pollUpdate() {
+  const started = Date.now();
+  const box = document.getElementById("upd-msg");
+  const btnGo = document.getElementById("upd-go");
+  if (btnGo) {
+    btnGo.disabled = true;
+    btnGo.textContent = "正在升级…";
+  }
+  const tick = async () => {
+    if (Date.now() - started > 180000) {
+      box.style.display = "";
+      box.innerHTML = "<b>等了 3 分钟还没回话。</b>刷新一下页面看版本变没变：变了就是升好了；还是老版本就说明这次没成，可以再点一次。";
+      if (btnGo) { btnGo.disabled = false; btnGo.textContent = "升级到最新版"; }
+      return;
+    }
+    try {
+      const d = await Sanyi.api("/api/update/status");
+      const cur = d.current || "";
+      if (updLatest && cur === updLatest) {
+        box.style.display = "";
+        box.style.borderColor = "";
+        box.style.background = "";
+        box.innerHTML = "<b>升到 " + Sanyi.esc(cur) + " 了。</b>刷新页面就是新版本。";
+        if (btnGo) { btnGo.disabled = false; btnGo.style.display = "none"; }
+        const latestEl = document.getElementById("upd-latest");
+        if (latestEl) latestEl.textContent = cur;
+        Sanyi.toast("升级完成，刷新页面");
+        return;
+      }
+      const r = d.result;
+      if (r && (r.phase === "ROLLBACK" || r.phase === "FAIL")) {
+        box.style.display = "";
+        box.style.borderColor = "#e74c3c55";
+        box.style.background = "#e74c3c10";
+        box.innerHTML = "<b>这次没升成，已经退回 " + Sanyi.esc(r.version || cur) + "，面板照旧能用。</b><br>" +
+          Sanyi.esc(r.msg || "没留下原因");
+        if (btnGo) { btnGo.disabled = false; btnGo.textContent = "再试一次"; }
+        return;
+      }
+    } catch (e) {
+      // 面板正在重启，连不上是预期内的，继续等
+    }
+    setTimeout(tick, 2000);
+  };
+  tick();
+}
+
+// ---------- 系统操作保护 ----------
+const GUARD_ZH = { full: "完全放开", confirm: "改前确认", readonly: "只看不动" };
+
+async function loadGuard() {
+  const sel = document.getElementById("guard-mode");
+  if (!sel) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/guard/status");
+  } catch (e) {
+    document.getElementById("guard-badge").textContent = "读不到";
+    return;
+  }
+  sel.value = d.mode;
+  setGuardBadge(d.mode);
+
+  // 整机只读跟档位一起返回，省一次请求
+  const roBox = document.getElementById("ro-on");
+  if (roBox) {
+    roBox.checked = !!d.readonly;
+    setReadonlyBadge(!!d.readonly);
+  }
+
+  // 这台机器上不归面板管的东西：只提示，不碰
+  const parts = [];
+  if (!d.nginx_ready) {
+    parts.push(`没装 nginx，系统里没有别人的站可谈`);
+  } else if (d.site_count > 0) {
+    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.site_count} 个网站不归面板管</b>（面板不会去动它们）：</div>
+      <div style="word-break:break-all;margin-bottom:12px">${(d.external_sites || []).map(Sanyi.esc).join("、")}</div>`);
+  }
+  if (d.db_count > 0) {
+    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
+      <div style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</div>`);
+  }
+  document.getElementById("guard-external").innerHTML =
+    parts.length ? parts.join("") : "系统里没发现别人的网站和数据库，这台机器就是面板自己在用。";
+}
+
+function setGuardBadge(mode) {
+  const b = document.getElementById("guard-badge");
+  if (b) b.textContent = GUARD_ZH[mode] || mode;
+}
+
+async function saveGuard() {
+  const mode = document.getElementById("guard-mode").value;
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { sys_guard: mode });
+    setGuardBadge(mode);
+    Sanyi.toast("档位已保存");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 整机只读（这台面板能不能改） ----------
+function setReadonlyBadge(on) {
+  const b = document.getElementById("ro-badge");
+  if (b) b.textContent = on ? "只给人看" : "能改";
+}
+
+async function saveReadonly() {
+  const box = document.getElementById("ro-on");
+  if (!box) return;
+  const on = box.checked;
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { readonly: on ? "1" : "0" });
+    setReadonlyBadge(on);
+    Sanyi.toast(on ? "已打开：现在只给人看" : "已恢复：可以正常改了");
+    // 页面顶部那条说明是服务端渲染的，刷一下才跟着变
+    setTimeout(() => location.reload(), 700);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 对外 API 钥匙 ----------
+const TOKEN_LEVEL_ZH = { read: "只读", write: "可写（一点点）", deploy: "AI 发布（只给一个站换网页）" };
+
+async function loadTokens() {
+  const box = document.getElementById("token-rows");
+  if (!box) return;
+  let list;
+  try {
+    list = await Sanyi.api("/api/tokens");
+  } catch (e) {
+    box.innerHTML = `<tr><td colspan="8" style="color:var(--text-2)">读不到钥匙列表：${Sanyi.esc(e.message)}</td></tr>`;
+    return;
+  }
+  const active = (list || []).filter((t) => t.status === 1 && !t.expired).length;
+  const badge = document.getElementById("api-badge");
+  if (badge) badge.textContent = active ? active + " 个能用" : "没发过";
+
+  box.innerHTML = (list || []).map((t) => {
+    const st = t.status !== 1
+      ? '<span style="color:#b91c1c">已停用</span>'
+      : t.expired
+        ? '<span style="color:#b45309">已过期</span>'
+        : '<span style="color:#16a34a">能用</span>';
+    const ops = t.status === 1
+      ? `<button class="btn btn-sm" onclick="revokeToken(${t.id}, '${Sanyi.escAttr(t.name)}')">停用</button>`
+      : `<button class="btn btn-sm btn-danger" onclick="delToken(${t.id}, '${Sanyi.escAttr(t.name)}')">删除</button>`;
+    return `<tr>
+      <td><b>${Sanyi.esc(t.name)}</b></td>
+      <td style="font-family:monospace;font-size:12px;color:var(--text-2)">${Sanyi.esc(t.prefix)}…</td>
+      <td>${TOKEN_LEVEL_ZH[t.level] || Sanyi.esc(t.level)}</td>
+      <td>${t.site_id ? Sanyi.esc(t.site_name || ("#" + t.site_id)) : '<span style="color:var(--text-2)">全局</span>'}</td>
+      <td>${t.expires_at ? Sanyi.esc(t.expires_at) : "不过期"}</td>
+      <td>${t.calls}</td>
+      <td>${st}</td>
+      <td style="white-space:nowrap">${ops}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过钥匙</p><p style="font-size:12px">别人要查你的面板，在这儿生成一串给它</p></div></td></tr>`;
+}
+
+// ---------- 钥匙用在哪了 ----------
+function auditResult(e) {
+  if (e.status >= 200 && e.status < 300) return '<span style="color:#16a34a">成了</span>';
+  if (e.status === 401) return '<span style="color:#b91c1c">钥匙不对</span>';
+  if (e.status === 403) return '<span style="color:#b45309">不让干</span>';
+  if (e.status === 429) return '<span style="color:#b45309">调太快被拦</span>';
+  return '<span style="color:#b91c1c">出错 ' + e.status + "</span>";
+}
+
+function auditShortTime(t) {
+  // 后端给的是 "2026-12-19 21:33:02"，列表里留"月-日 时:分"就够看，
+  // 年份同一年里没信息量，秒也没人看
+  return (t || "").slice(5, 16);
+}
+
+async function loadAudit() {
+  const tBody = document.getElementById("usage-tenant-rows");
+  const aBody = document.getElementById("audit-rows");
+  if (!aBody) return;
+  try {
+    const usage = await Sanyi.api("/api/tokens/usage?days=7");
+    const tenants = usage.tenants || [];
+    const total = tenants.reduce((n, t) => n + (t.window || 0), 0);
+    const badge = document.getElementById("audit-badge");
+    if (badge) badge.textContent = total ? "近 7 天 " + total + " 次" : "最近没人用";
+    tBody.innerHTML = tenants.map((t) => `<tr>
+      <td>${t.tenant === "整机" ? '<span style="color:var(--text-2)">整机（万能钥匙）</span>' : Sanyi.esc(t.tenant)}</td>
+      <td>${t.today}</td>
+      <td><b>${t.window}</b></td>
+    </tr>`).join("") || `<tr><td colspan="3" style="color:var(--text-2)">近 7 天没人拿钥匙调过</td></tr>`;
+  } catch (e) {
+    tBody.innerHTML = `<tr><td colspan="3" style="color:var(--text-2)">读不到用量：${Sanyi.esc(e.message)}</td></tr>`;
+  }
+
+  try {
+    const list = await Sanyi.api("/api/audit?page=1&page_size=20");
+    const items = list.items || [];
+    aBody.innerHTML = items.map((e) => `<tr>
+      <td style="white-space:nowrap;font-size:12px;color:var(--text-2)">${Sanyi.esc(auditShortTime(e.at))}</td>
+      <td style="font-size:12px">${Sanyi.esc(e.actor)}${e.note ? `<div style="color:var(--text-2);font-size:11.5px">${Sanyi.esc(e.note)}</div>` : ""}</td>
+      <td style="font-size:12px">${Sanyi.esc(e.tenant || "-")}</td>
+      <td style="font-family:monospace;font-size:11.5px;word-break:break-all">${Sanyi.esc(e.method)} ${Sanyi.esc(e.path)}</td>
+      <td style="white-space:nowrap">${auditResult(e)}</td>
+      <td style="font-size:12px;color:var(--text-2)">${(function (ms) {
+        ms = Number(ms) || 0; // 4 毫秒以下的 0 被 JSON 的 omitempty 省掉了，别把 undefined 印到脸上
+        return ms >= 1000 ? (ms / 1000).toFixed(1) + " 秒" : ms + " 毫秒";
+      })(e.cost_ms)}</td>
+    </tr>`).join("") || `<tr><td colspan="6" style="color:var(--text-2)">还没有记录。拿钥匙调一次接口，这里就会出东西</td></tr>`;
+  } catch (e) {
+    aBody.innerHTML = `<tr><td colspan="6" style="color:var(--text-2)">读不到调用记录：${Sanyi.esc(e.message)}</td></tr>`;
+  }
+}
+
+async function newToken() {
+  // 先拉站点列表，给"绑定站点"下拉用
+  const siteOptions = [{ value: "", label: "不绑定（万能钥匙，所有站都能看）" }];
+  try {
+    const sites = await Sanyi.api("/api/sites");
+    for (const s of sites || []) {
+      siteOptions.push({ value: String(s.id), label: s.name + (s.domain ? "（" + s.domain + "）" : "") });
+    }
+  } catch (e) { /* 站点拉不到就只给全局选项，不挡着生成钥匙 */ }
+  Sanyi.formDialog({
+    title: "生成一串钥匙",
+    submitText: "生成",
+    fields: [
+      { name: "name", label: "给谁用（起个名）", placeholder: "例如：查询机器人", hint: "以后看日志时能认出是哪个" },
+      {
+        name: "level", label: "能干啥", type: "select", value: "read",
+        options: [
+          { value: "read", label: "只读 —— 只能查（推荐先发这个）" },
+          { value: "write", label: "可写 —— 查 + 建备份 + 证书那四件小事" },
+          { value: "deploy", label: "AI 发布 —— 只给指定的一个站换网页，别的啥也干不了" },
+        ],
+        hint: "三档不一样：只读＝只能查；可写＝查，外加建备份、申请证书、续期、出诊断包这四件小事；AI 发布＝只能给指定的那一个站换网页，得在下面挑一个站。删站、删库、装软件这些，哪档都干不了",
+      },
+      {
+        name: "site_id", label: "管哪个站（可不选）", type: "select", value: "",
+        options: siteOptions,
+        hint: "选了就只能看、只能操作这一个站，别的站它连名字都看不到；不选就是管所有站。挑「AI 发布」就必须选一个站",
+      },
+      { name: "expires_at", label: "过期日期（可不填）", placeholder: "2026-12-31", hint: "只填日期，那天过完就失效；不填就是永不过期" },
+    ],
+    async onSubmit(data, mask) {
+      const name = (data.name || "").trim();
+      if (!name) {
+        Sanyi.toast("先给它起个名字", "error");
+        return false;
+      }
+      const exp = (data.expires_at || "").trim();
+      if (exp && !/^\d{4}-\d{2}-\d{2}$/.test(exp)) {
+        Sanyi.toast("日期写成 2026-12-31 这样", "error");
+        return false;
+      }
+      try {
+          const payload = { name, level: data.level, expires_at: exp };
+        if (data.level === "deploy" && !data.site_id) {
+          Sanyi.toast("挑「AI 发布」得指定一个站；不指定就等于配了把能开所有站的钥匙，这个口子不能开", "error");
+          return false;
+        }
+        if (data.site_id) payload.site_id = data.site_id;
+        const d = await Sanyi.api("/api/tokens", "POST", payload);
+        mask.remove();
+        showTokenSecret(d.token);
+        loadTokens();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+      return true;
+    },
+  });
+}
+
+// 明文只显示这一次，所以给个能选中、能一键复制的框，别让用户手抄。
+function showTokenSecret(plain) {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:520px">
+      <div class="modal-head"><h3>钥匙生成好了</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body">
+        <div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14">
+          <b>这串只显示这一次</b>，关了窗口就再也看不到，只能重新生成。现在就复制走。
+        </div>
+        <div class="field">
+          <input id="tok-plain" readonly value="${Sanyi.escAttr(plain)}" style="font-family:monospace;font-size:13px">
+        </div>
+        <p style="font-size:13px;color:var(--text-2);line-height:1.8">
+          怎么用：在请求头里加 <code>X-API-Token: 这串钥匙</code>，或者 <code>Authorization: Bearer 这串钥匙</code>。<br>（下面两行是给程序看的，照抄就行，看不懂也不影响。）<br>
+          例：<code>curl -H "X-API-Token: 这串钥匙" http://这台机器:8888/api/sites</code>
+        </p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>关了</button>
+        <button class="btn btn-primary" data-copy>复制钥匙</button>
+      </div>
+    </div>`
+  );
+  const input = mask.querySelector("#tok-plain");
+  mask.querySelector("[data-copy]").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(plain);
+      Sanyi.toast("复制好了");
+    } catch (e) {
+      input.select();
+      Sanyi.toast("浏览器不让自动复制，已经帮你选中了，按 Ctrl+C", "error");
+    }
+  };
+  mask.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => mask.remove()));
+  mask.onclick = (e) => {
+    if (e.target === mask) mask.remove();
+  };
+}
+
+async function revokeToken(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "停用这串钥匙",
+    message: `"${Sanyi.esc(name)}"这串钥匙会立刻作废，正在用它的程序马上就连不上了。确定？`,
+    okText: "停用",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/tokens/${id}/revoke`, "POST");
+    Sanyi.toast("已经停用了");
+    loadTokens();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function delToken(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉这串钥匙",
+    message: `把"${Sanyi.esc(name)}"的记录彻底删掉（它已经失效了）。确定？`,
+    okText: "删除",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/tokens/${id}`, "DELETE");
+    Sanyi.toast("已删除");
+    loadTokens();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 多人使用 ----------
+async function loadUsers() {
+  const box = document.getElementById("user-rows");
+  if (!box) return; // 站点管理员没有这块，直接跳过
+  let d;
+  try {
+    d = await Sanyi.api("/api/users");
+  } catch (e) {
+    box.innerHTML = `<tr><td colspan="5" style="color:var(--text-2)">读取账号失败：${Sanyi.esc(e.message)}</td></tr>`;
+    return;
+  }
+  window.__users = d.users || [];
+  const sw = document.getElementById("mu-switch");
+  if (sw) sw.checked = !!d.enabled;
+  const badge = document.getElementById("mu-badge");
+  if (badge) badge.textContent = d.enabled ? d.users.length + " 个账号" : "默认关闭";
+
+  box.innerHTML = d.users.map((u) => {
+    const role = u.role === "admin" ? "管理员" : "站点管理员";
+    const st = u.status === 1
+      ? '<span style="color:#16a34a">启用中</span>'
+      : '<span style="color:#b91c1c">已停用</span>';
+    const self = u.is_self ? ' <span style="color:var(--text-2);font-size:12px">（你）</span>' : "";
+    return `<tr>
+      <td><b>${Sanyi.esc(u.username)}</b>${self}</td>
+      <td>${role}</td>
+      <td>${st}</td>
+      <td>${u.site_count}${u.quota_sites > 0 ? " / " + u.quota_sites : ""}</td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-sm" onclick="editUser(${u.id})">改</button>
+        ${u.is_self ? "" : `<button class="btn btn-sm btn-danger" onclick="delUser(${u.id}, '${Sanyi.escAttr(u.username)}')">删</button>`}
+      </td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="5"><div class="empty"><p>还没有别的账号</p></div></td></tr>`;
+}
+
+async function toggleMultiUser(on) {
+  try {
+    await Sanyi.api("/api/settings/multi_user", "POST", { enabled: on ? "1" : "0" });
+    Sanyi.toast(on ? "已启用，之前的账号现在能登录了" : "已停用，非管理员账号立刻登不上，数据都还在");
+    loadUsers();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadUsers();
+  }
+}
+
+function addUser() {
+  Sanyi.formDialog({
+    title: "加一个账号",
+    submitText: "加好了",
+    fields: [
+      { name: "username", label: "用户名", placeholder: "字母数字下划线，3-32 位" },
+      { name: "password", label: "初始密码", type: "password", placeholder: "至少 8 位", hint: "给对方之后让他自己登进来改掉" },
+      { name: "role", label: "身份", type: "select", value: "site", options: [
+        { value: "site", label: "站点管理员（只能管分给他的网站）" },
+        { value: "admin", label: "管理员（全部权限）" },
+      ]},
+      { name: "quota_sites", label: "最多几个站", type: "number", placeholder: "0 或不填 = 不限",
+        hint: "只管这个账号能建几个网站。到数了建站会被拦住，已经建好的站不受影响", advanced: true },
+      { name: "quota_disk_mb", label: "网站空间上限（MB）", type: "number", placeholder: "0 或不填 = 不限",
+        hint: "他名下所有站合起来能占多少。传文件、解压、在线保存都按这个卡", advanced: true },
+      { name: "quota_traffic_gb", label: "每月流量上限（GB）", type: "number", placeholder: "0 或不填 = 不限",
+        hint: "只统计、不掐站：超了在页面上标红提醒，要不要限速你自己定", advanced: true },
+    ],
+    onSubmit: async (v) => {
+      try {
+        await Sanyi.api("/api/users", "POST", v);
+        Sanyi.toast("账号加好了");
+        loadUsers();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+function editUser(id) {
+  const u = (window.__users || []).find((x) => x.id === id);
+  if (!u) return;
+  Sanyi.formDialog({
+    title: "改账号：" + u.username,
+    submitText: "保存",
+    fields: [
+      { name: "username", label: "登录用户名", value: u.username,
+        hint: "字母数字下划线，3-32 位。改完对方下次登录用新名字；他正登录着的话不用重登，也不用改密码" },
+      { name: "role", label: "身份", type: "select", value: u.role, options: [
+        { value: "site", label: "站点管理员（只能管分给他的网站）" },
+        { value: "admin", label: "管理员（全部权限）" },
+      ]},
+      { name: "status", label: "状态", type: "select", value: String(u.status), options: [
+        { value: "1", label: "启用" },
+        { value: "0", label: "停用（立刻踢下线，数据保留）" },
+      ]},
+      { name: "password", label: "重设密码", type: "password", placeholder: "留空就不改", hint: "改了之后对方当前登录会失效，要用新密码重新登" },
+      { name: "quota_sites", label: "最多几个站", type: "number", value: String(u.quota_sites || 0),
+        placeholder: "0 = 不限", hint: "到数了建站会被拦住；已经建好的站不受影响", advanced: true },
+      { name: "quota_disk_mb", label: "网站空间上限（MB）", type: "number", value: String(u.quota_disk_mb || 0),
+        placeholder: "0 = 不限", hint: "名下所有站合起来能占多少。传文件、解压、在线保存都按这个卡", advanced: true },
+      { name: "quota_traffic_gb", label: "每月流量上限（GB）", type: "number", value: String(u.quota_traffic_gb || 0),
+        placeholder: "0 = 不限", hint: "只统计、不掐站：超了在页面上标红提醒，要不要限速你自己定", advanced: true },
+    ],
+    onSubmit: async (v) => {
+      const body = { role: v.role, status: v.status };
+      // 额度三项照原样传：填 0 就是取消上限，不能因为"看起来像空"被吞掉
+      body.quota_sites = Number(v.quota_sites || 0);
+      body.quota_disk_mb = Number(v.quota_disk_mb || 0);
+      body.quota_traffic_gb = Number(v.quota_traffic_gb || 0);
+      if (v.username && v.username !== u.username) body.username = v.username;
+      if (v.password) body.password = v.password;
+      try {
+        await Sanyi.api("/api/users/" + id, "PUT", body);
+        Sanyi.toast("已保存");
+        loadUsers();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+async function delUser(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉账号 " + name + "？",
+    message: "删了之后这个号就登不进来了。<br><b>他名下的网站不会被删</b>，只是改回「未分配」，之后你可以分给别人。<br>如果只是想临时不让他用，用「停用」更稳妥。",
+    okText: "确认删除",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api("/api/users/" + id, "DELETE");
+    Sanyi.toast("已删除");
+    loadUsers();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+// ---------- 面板 HTTPS ----------
+async function loadHTTPS() {
+  if (!IS_ADMIN) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/settings/https");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    return;
+  }
+  const badge = document.getElementById("https-badge");
+  const onBox = document.getElementById("https-on");
+  const offBox = document.getElementById("https-off");
+  const errBox = document.getElementById("https-error-box");
+  const why = document.getElementById("https-why");
+
+  if (d.error) {
+    errBox.style.display = "";
+    errBox.innerHTML = "<b>上次出过问题：</b>" + Sanyi.esc(d.error);
+  } else {
+    errBox.style.display = "none";
+  }
+
+  if (d.enabled) {
+    badge.textContent = "已开启";
+    why.style.display = "none";
+    onBox.style.display = "";
+    offBox.style.display = "none";
+    document.getElementById("https-url").textContent = "https://" + d.domain;
+    document.getElementById("https-mode-text").textContent = d.mode === "self" ? "自己签的" : "自动申请的";
+    document.getElementById("https-listen").textContent = (d.listen_host || "0.0.0.0") === "0.0.0.0" ? "所有网卡都能进" : d.listen_host;
+    const exp = d.cert && d.cert.valid_to ? d.cert.valid_to : "还没读到";
+    document.getElementById("https-exp").textContent = exp;
+  } else {
+    badge.textContent = d.nginx_ready ? "未开启" : "未开启（缺 Nginx）";
+    why.style.display = "";
+    onBox.style.display = "none";
+    offBox.style.display = "";
+    if (d.domain) document.getElementById("https-domain").value = d.domain;
+    if (d.mode === "self") document.getElementById("https-mode").value = "self";
+  }
+}
+
+document.getElementById("https-mode").addEventListener("change", function () {
+  // 自签不需要邮箱，收起来省得干扰
+  document.getElementById("https-email-wrap").style.display = this.value === "self" ? "none" : "";
+});
+
+async function enableHTTPS() {
+  const domain = document.getElementById("https-domain").value.trim();
+  const mode = document.getElementById("https-mode").value;
+  const email = document.getElementById("https-email").value.trim();
+  if (!domain) return Sanyi.toast("先填面板要用的域名，或者服务器 IP", "error");
+
+  const tip = mode === "self"
+    ? `会用自签证书给"${Sanyi.esc(domain)}"配上 HTTPS。浏览器会提示证书不受信任，点继续访问即可，流量是加密的。开完面板会重启，必须改成 https 访问。确定吗？`
+    : `会给"${Sanyi.esc(domain)}"自动申请免费证书。要求：这个域名已解析到本机，且 80 端口能通。开完面板会重启，必须改成 https 访问。确定吗？`;
+  const yes = await Sanyi.confirmDialog({ title: "开启面板 HTTPS", message: tip, danger: false, okText: "开启" });
+  if (!yes) return;
+
+  try {
+    const r = await Sanyi.api("/api/settings/https/enable", "POST", { domain, mode, email });
+    Sanyi.toast((r && r.message) || "已切到 HTTPS，正在重启，马上用 https 访问", "success");
+    setTimeout(() => {
+      const url = r && r.url ? r.url : "https://" + domain;
+      location.href = url;
+    }, 6000);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadHTTPS();
+  }
+}
+
+async function disableHTTPS() {
+  const yes = await Sanyi.confirmDialog({
+    title: "关闭面板 HTTPS",
+    message: "关掉之后面板会退回明文 HTTP，登录密码又会在网络上裸跑，任何能连到这台机器的人都能在中间把密码截走。真要关吗？",
+    danger: true,
+    okText: "仍然关闭",
+  });
+  if (!yes) return;
+  try {
+    const r = await Sanyi.api("/api/settings/https/disable", "POST", {});
+    Sanyi.toast((r && r.message) || "已关闭，正在重启", "success");
+    setTimeout(() => {
+      const url = r && r.url ? r.url : "/";
+      if (url.startsWith("http")) location.href = url; else location.reload();
+    }, 6000);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadHTTPS();
+  }
+}
+
+async function savePanel() {
+  const name = document.getElementById("set-name").value.trim();
+  if (!name) return Sanyi.toast("面板名称不能为空", "error");
+  try {
+    await Sanyi.api("/api/settings/panel", "POST", { panel_name: name });
+    Sanyi.toast("面板信息已保存");
+    setTimeout(() => location.reload(), 500);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function changePwd() {
+  const old = document.getElementById("pw-old").value;
+  const nw = document.getElementById("pw-new").value;
+  const cf = document.getElementById("pw-confirm").value;
+  try {
+    await Sanyi.api("/api/settings/password", "POST", { old, new: nw, confirm: cf });
+    Sanyi.toast("密码修改成功，请重新登录");
+    setTimeout(() => (location.href = "/logout"), 800);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function loadLogs(type) {
+  if (!IS_ADMIN) return;
+  logType = type;
+  const rows = await Sanyi.api(`/api/settings/logs?type=${type}`);
+  const tbody = document.getElementById("log-body");
+  if (type === "operation") {
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.action)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.detail)}</td></tr>`
+    ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.result)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.ip)} · ${Sanyi.esc(r.msg)}</td></tr>`
+    ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
+  }
+}
+
+// ---------- 告警 ----------
+let alertItems = [];
+
+async function loadAlertSettings() {
+  if (!IS_ADMIN) return;
+  let d;
+  try {
+    d = await Sanyi.api("/api/alerts");
+  } catch (e) {
+    return; // 读不到不影响别的设置
+  }
+  const on = document.getElementById("alert-enabled");
+  if (on) on.checked = !!d.enabled;
+  const dk = document.getElementById("alert-disk");
+  if (dk) dk.value = d.disk_percent || 85;
+  const dy = document.getElementById("alert-days");
+  if (dy) dy.value = d.cert_days || 30;
+  const q = document.getElementById("alert-quiet");
+  if (q) q.value = d.quiet || "";
+  const qs = document.getElementById("alert-quiet-state");
+  if (qs) {
+    qs.textContent = !d.quiet ? "没设，半夜出事照样发"
+      : (d.quiet_in ? "现在就在免打扰里：只在面板上显示，不发群也不发邮件，过了这段再补一条"
+                    : "这段里只显示在面板上，不往外发；过了时段攒下的问题一起发一条");
+  }
+  const hook = document.getElementById("alert-hook");
+  if (hook) hook.value = d.webhook || "";
+  document.getElementById("alert-hook-state").textContent = d.webhook_on ? "已填好" : "还没填";
+  document.getElementById("alert-mail-server").value = d.mail_server || "";
+  document.getElementById("alert-mail-port").value = d.mail_port || "";
+  document.getElementById("alert-mail-mode").value = d.mail_mode || "";
+  document.getElementById("alert-mail-user").value = d.mail_user || "";
+  document.getElementById("alert-mail-to").value = d.mail_to || "";
+  document.getElementById("alert-mail-pass").value = "";
+  document.getElementById("alert-mail-pass").placeholder = d.mail_pass_set ? "已经存了，不改就空着" : "填授权码";
+  document.getElementById("alert-mail-state").textContent =
+    d.mail_on ? ("配好了，会发到 " + d.mail_to) : "还没配全";
+
+  const at = document.getElementById("alert-at");
+  at.textContent = d.checked_at ? ("上次查：" + d.checked_at) : "还没查过";
+  const badge = document.getElementById("alert-badge");
+  renderAlertList(d.items || []);
+  if (!d.items || d.items.length === 0) {
+    badge.textContent = "一切正常";
+  } else {
+    const errs = d.items.filter(x => x.level === "error").length;
+    badge.textContent = errs > 0 ? (errs + " 件要马上处理") : (d.items.length + " 件要留意");
+  }
+  // 后台还没扫过第一轮，页面上先帮着扫一次，别让人对着空的等
+  if (!d.checked_at) scanAlerts(true);
+}
+
+function renderAlertList(items) {
+  alertItems = items;
+  const box = document.getElementById("alert-list");
+  if (!box) return;
+  if (!items.length) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  box.style.display = "";
+  box.innerHTML = items.map((a) => {
+    const red = a.level === "error";
+    return `<div style="margin-bottom:8px;padding:8px 10px;border-radius:6px;border-left:3px solid ${red ? "#e74c3c" : "#f0a020"};background:${red ? "#e74c3c0d" : "#f0a0200d"}">
+      <b>${Sanyi.esc(a.title)}</b>
+      <div style="font-size:12.5px;line-height:1.6;margin-top:2px">${Sanyi.esc(a.detail || "")}</div>
+      ${a.action ? `<div style="font-size:12.5px;line-height:1.6;color:var(--text-2)">怎么办：${Sanyi.esc(a.action)}</div>` : ""}
+      ${a.since ? `<div style="font-size:12px;color:var(--text-2);margin-top:2px">从 ${Sanyi.esc(a.since)} 起</div>` : ""}
+      ${a.page ? `<a href="${a.page}" style="font-size:12.5px">去处理 →</a>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function alertMsg(text, bad) {
+  const box = document.getElementById("alert-msg");
+  if (!box) return;
+  box.style.display = "";
+  box.style.borderColor = bad ? "#e74c3c55" : "";
+  box.style.background = bad ? "#e74c3c10" : "";
+  box.textContent = text;
+  if (!bad) setTimeout(() => { box.style.display = "none"; }, 4000);
+}
+
+async function saveAlertSettings() {
+  const body = {
+    enabled: document.getElementById("alert-enabled").checked,
+    disk_percent: document.getElementById("alert-disk").value,
+    cert_days: document.getElementById("alert-days").value,
+    quiet: document.getElementById("alert-quiet").value.trim(),
+    webhook: document.getElementById("alert-hook").value.trim(),
+    mail_server: document.getElementById("alert-mail-server").value.trim(),
+    mail_port: document.getElementById("alert-mail-port").value.trim(),
+    mail_mode: document.getElementById("alert-mail-mode").value,
+    mail_user: document.getElementById("alert-mail-user").value.trim(),
+    mail_to: document.getElementById("alert-mail-to").value.trim(),
+    mail_pass: document.getElementById("alert-mail-pass").value,
+    mail_pass_clear: document.getElementById("alert-mail-pass-clear").checked,
+  };
+  try {
+    await Sanyi.api("/api/alerts/settings", "POST", body);
+    alertMsg("告警设置已保存", false);
+    document.getElementById("alert-mail-pass").value = "";
+    loadAlertSettings();
+  } catch (e) {
+    alertMsg(e.message || "没存上", true);
+  }
+}
+
+async function testAlert(channel) {
+  const label = channel === "mail" ? "邮件" : "群消息";
+  alertMsg("正在发" + label + "…", false);
+  try {
+    await Sanyi.api("/api/alerts/test", "POST", { channel });
+    alertMsg("测试" + label + "发出去了，去看看收到没（邮件可能在垃圾箱）", false);
+  } catch (e) {
+    alertMsg("没发出去：" + (e.message || "原因不明"), true);
+  }
+}
+
+async function scanAlerts(quiet) {
+  const btn = document.getElementById("alert-scan");
+  if (btn) { btn.disabled = true; btn.textContent = "正在查…"; }
+  try {
+    const d = await Sanyi.api("/api/alerts/scan", "POST", {});
+    renderAlertList(d.items || []);
+    document.getElementById("alert-at").textContent = d.checked_at ? ("上次查：" + d.checked_at) : "刚查过";
+    const badge = document.getElementById("alert-badge");
+    const items = d.items || [];
+    if (!items.length) {
+      badge.textContent = "一切正常";
+    } else {
+      const errs = items.filter(x => x.level === "error").length;
+      badge.textContent = errs > 0 ? (errs + " 件要马上处理") : (items.length + " 件要留意");
+    }
+    if (!quiet) alertMsg(items.length ? ("查完了，" + items.length + " 件要留意") : "查完了，啥问题都没有", false);
+  } catch (e) {
+    if (!quiet) alertMsg("没查成：" + (e.message || "原因不明"), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "现在查一遍"; }
+  }
+}
+
+loadSettings();
+
+// ---------- 安全体检 ----------
+// 把"机器安不安全"翻译成三档颜色，别让用户自己去看 sshd 配置和 ss -tln。
+async function runSecCheck() {
+  const box = document.getElementById("sec-list");
+  const sum = document.getElementById("sec-summary");
+  const btn = document.getElementById("sec-btn");
+  if (!box) return;
+  if (btn) { btn.disabled = true; btn.textContent = "正在查…"; }
+  box.innerHTML = '<div class="sub">正在查…</div>';
+  try {
+    const d = await Sanyi.api("/api/security/check");
+    sum.textContent = d.summary || "";
+    const color = { ok: "#2e9e5b", warn: "#d39e00", risk: "#e74c3c" };
+    const label = { ok: "正常", warn: "建议改", risk: "要紧" };
+    const items = d.items || [];
+    if (!items.length) {
+      box.innerHTML = '<div class="sub">什么都没查出来</div>';
+      return;
+    }
+    box.innerHTML = items.map(it => {
+      const c = color[it.status] || "#888";
+      const tag = label[it.status] || "";
+      return '<div style="display:flex;gap:10px;align-items:flex-start;border-left:3px solid ' + c +
+        ';padding:8px 10px;background:var(--panel-2);border-radius:6px">' +
+        '<span style="flex:0 0 auto;font-size:12px;color:' + c + ';font-weight:600;min-width:38px">' + Sanyi.esc(tag) + '</span>' +
+        '<div style="flex:1;min-width:0">' +
+        '<div style="font-weight:600;font-size:13.5px">' + Sanyi.esc(it.title) + '</div>' +
+        '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:2px">' + Sanyi.esc(it.detail) + '</div>' +
+        (it.fix ? '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:4px">→ ' + Sanyi.esc(it.fix) + '</div>' : '') +
+        '</div></div>';
+    }).join("");
+  } catch (e) {
+    sum.textContent = "没查成";
+    box.innerHTML = '<div class="sub">' + Sanyi.esc(e.message || "查不了，刷新再试") + '</div>';
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "重新检查"; }
+  }
+}
+runSecCheck();
+
+async function loadAISettings() {
+  const badge = document.getElementById("ai-badge");
+  const st = document.getElementById("ai-state");
+  try {
+    const d = await Sanyi.api("/api/assistant/settings");
+    document.getElementById("ai-base").value = d.base || "";
+    document.getElementById("ai-model").value = d.model || "";
+    if (d.has_key) {
+      document.getElementById("ai-key-hint").textContent = "已经存过一把（" + d.key_mask + "），不改就空着";
+    }
+    if (d.url_hint) {
+      document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
+    }
+    badge.textContent = d.ready ? "已配" : "没配";
+    badge.style.color = d.ready ? "var(--ok,#0f766e)" : "";
+    if (!d.ready) st.textContent = "不填也没关系，面板别的地方都能用";
+  } catch (e) {
+    badge.textContent = "读不出来";
+  }
+}
+
+async function saveAISettings() {
+  const st = document.getElementById("ai-state");
+  st.textContent = "";
+  try {
+    const body = {
+      base: document.getElementById("ai-base").value.trim(),
+      model: document.getElementById("ai-model").value.trim(),
+      key: document.getElementById("ai-key").value.trim(),
+      clear_key: document.getElementById("ai-key-clear").checked,
+    };
+    const d = await Sanyi.api("/api/assistant/settings", "POST", body);
+    document.getElementById("ai-key").value = "";
+    document.getElementById("ai-key-clear").checked = false;
+    document.getElementById("ai-key-hint").textContent = d.has_key
+      ? "已经存过一把（" + d.key_mask + "），不改就空着"
+      : "现在没有钥匙（本机模型不需要钥匙）";
+    if (d.url_hint) document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
+    const badge = document.getElementById("ai-badge");
+    badge.textContent = d.ready ? "已配" : "没配";
+    Sanyi.toast("存好了");
+    st.textContent = "地址和模型名都填了才能试";
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+async function testAI() {
+  const btn = document.getElementById("ai-test");
+  const st = document.getElementById("ai-state");
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "正在问它…";
+  st.textContent = "";
+  try {
+    const d = await Sanyi.api("/api/assistant/test", "POST", {});
+    st.textContent = "它回了（" + d.ms + " 毫秒）：" + d.reply;
+  } catch (e) {
+    st.textContent = "";
+    await Sanyi.confirmDialog({
+      title: "没通，原因在这儿",
+      message: Sanyi.esc(e.message || "不知道哪儿的问题，刷新再试"),
+      okText: "知道了",
+      hideCancel: true,
+    });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+// ---------- 跟面板里的助手聊聊（能自由打字的那条路） ----------
+// 它是只看不改的：后端只给了几个「看一眼现状」的工具，写操作一个都没有。
+// 这里只管把话发过去、把回话摆出来；哪些气泡是我问的哪些是它答的，靠 aiChatMsgs 记着。
+let aiChatMsgs = [];
+let aiChatBusy = false;
+
+const AI_CHAT_LIMIT = 12; // 跟后端一个口径：一次最多带 12 条
+
+function aiChatBubble(kind, text) {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;flex-direction:column;gap:3px;align-items:" +
+    (kind === "user" ? "flex-end" : "flex-start");
+  const who = document.createElement("span");
+  who.className = "sub";
+  who.style.fontSize = "11px";
+  who.textContent = kind === "user" ? "我问" : kind === "assistant" ? "它说" : kind === "note" ? "" : "没成";
+  const body = document.createElement("div");
+  body.style.cssText = "max-width:86%;white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13.5px;padding:8px 11px;border-radius:10px;";
+  if (kind === "user") {
+    body.style.background = "var(--primary,#2563eb)";
+    body.style.color = "#fff";
+  } else if (kind === "note") {
+    body.style.cssText = "max-width:86%;font-size:11.5px;color:var(--text-2);line-height:1.6;padding:0 2px";
+  } else if (kind === "error") {
+    body.style.background = "rgba(220,38,38,.08)";
+    body.style.color = "var(--danger,#b91c1c)";
+  } else {
+    body.style.background = "var(--bg-2,#f3f4f6)";
+    body.style.color = "inherit";
+  }
+  // 一律用 textContent：模型回什么都当文字摆出来，不能当 HTML 插
+  body.textContent = text;
+  if (who.textContent) wrap.appendChild(who);
+  wrap.appendChild(body);
+  return wrap;
+}
+
+function aiChatPaint(mask) {
+  const list = mask.querySelector("#ai-chat-list");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!aiChatMsgs.length) {
+    const tip = document.createElement("div");
+    tip.className = "sub";
+    tip.style.cssText = "font-size:12.5px;line-height:2;color:var(--text-2)";
+    tip.textContent = "直接问就行。它只能查不能改：机器累不累、磁盘还剩多少、哪个站证书快过期、最近谁动过东西。";
+    list.appendChild(tip);
+    return;
+  }
+  aiChatMsgs.forEach(function (m) {
+    list.appendChild(aiChatBubble(m.role, m.content));
+  });
+  list.scrollTop = list.scrollHeight;
+}
+
+function openAIChat() {
+  if (!IS_ADMIN) return;
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:640px;max-width:96vw">
+      <div class="modal-head">
+        <h3>跟面板里的助手聊聊</h3>
+        <button class="close" data-close>×</button>
+      </div>
+      <div class="modal-body" style="padding:0">
+        <div id="ai-chat-list" style="height:min(48vh,400px);overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px"></div>
+        <div style="border-top:1px solid var(--line,#e5e7eb);padding:10px 12px;display:flex;gap:8px;align-items:flex-end">
+          <textarea id="ai-chat-in" rows="2" placeholder="问它点事，回车发送，Shift+回车换行" style="flex:1;resize:none;font:inherit;font-size:13.5px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#e5e7eb);background:var(--bg,#fff);color:inherit"></textarea>
+          <button class="btn btn-primary" id="ai-chat-send">发送</button>
+        </div>
+        <div style="padding:0 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-sm" data-quick="磁盘还剩多少？">磁盘还剩多少</button>
+          <button class="btn btn-sm" data-quick="哪个站的证书快过期了？">证书快过期</button>
+          <button class="btn btn-sm" data-quick="最近谁动过东西？">最近谁动过</button>
+          <button class="btn btn-sm" id="ai-chat-clear">清空</button>
+          <span class="sub" id="ai-chat-state" style="font-size:12px"></span>
+        </div>
+      </div>
+    </div>`
+  );
+
+  mask.querySelectorAll("[data-close]").forEach(function (b) {
+    b.onclick = function () { mask.remove(); };
+  });
+  aiChatPaint(mask);
+
+  const inp = mask.querySelector("#ai-chat-in");
+  const send = mask.querySelector("#ai-chat-send");
+  const clearbtn = mask.querySelector("#ai-chat-clear");
+
+  send.onclick = function () { aiChatGo(mask); };
+  inp.onkeydown = function (e) {
+    // 回车就发，Shift+回车换行；输入法选字时的回车不能当发送
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      aiChatGo(mask);
+    }
+  };
+  clearbtn.onclick = function () {
+    aiChatMsgs = [];
+    mask.querySelector("#ai-chat-state").textContent = "";
+    aiChatPaint(mask);
+    inp.focus();
+  };
+  mask.querySelectorAll("[data-quick]").forEach(function (b) {
+    b.onclick = function () {
+      inp.value = b.getAttribute("data-quick");
+      aiChatGo(mask);
+    };
+  });
+  setTimeout(function () { inp.focus(); }, 120);
+}
+
+async function aiChatGo(mask) {
+  if (aiChatBusy) return;
+  const inp = mask.querySelector("#ai-chat-in");
+  const st = mask.querySelector("#ai-chat-state");
+  const btn = mask.querySelector("#ai-chat-send");
+  const text = (inp.value || "").trim();
+  if (!text) return;
+  // 跟后端一个口径：只数「我问」「它答」，"查了：…"那几行提示不占数
+  const spoken = aiChatMsgs.filter(function (m) { return m.role === "user" || m.role === "assistant"; }).length;
+  if (spoken >= AI_CHAT_LIMIT) {
+    st.textContent = "这一段太长了，点「清空」重新开一段更快";
+    return;
+  }
+  if (text.length > 4000) {
+    st.textContent = "这段话太长了（最多 4000 字），分开问它看得清";
+    return;
+  }
+
+  aiChatMsgs.push({ role: "user", content: text });
+  inp.value = "";
+  aiChatBusy = true;
+  btn.disabled = true;
+  st.textContent = "它正在看，等它十来秒…";
+  aiChatPaint(mask);
+
+  // 只把「我问」和「它答」发上去；查了什么的提示是给人看的，不占对话条数
+  const payload = {
+    messages: aiChatMsgs
+      .filter(function (m) { return m.role === "user" || m.role === "assistant"; })
+      .map(function (m) { return { role: m.role, content: m.content }; })
+  };
+
+  try {
+    const d = await Sanyi.api("/api/ai/chat", "POST", payload);
+    const tools = d.tools || [];
+    if (tools.length) aiChatMsgs.push({ role: "note", content: "查了：" + tools.join("、") });
+    aiChatMsgs.push({ role: "assistant", content: d.reply || "（它没说话）" });
+    st.textContent = "用了 " + (d.ms || 0) + " 毫秒";
+  } catch (e) {
+    aiChatMsgs.push({ role: "error", content: e.message || "不知道哪儿的问题，再问一次试试" });
+    st.textContent = "这次没成";
+  } finally {
+    aiChatBusy = false;
+    btn.disabled = false;
+    aiChatPaint(mask);
+    inp.focus();
+  }
+}
+
+// 旧配置备份：列一下 + 整批收拾（只在「更新和维护」页有这几个元素，别的地方直接跳过）
+function fmtBytes(n) {
+  if (!n) return "0 字节";
+  if (n < 1024) return n + " 字节";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+async function loadOldConfs() {
+  const box = document.getElementById("oldconf-list");
+  const badge = document.getElementById("oldconf-badge");
+  if (!box || !badge) return;
+  try {
+    const d = await Sanyi.api("/api/settings/nginx-oldconfs");
+    const items = d.items || [];
+    if (!items.length) {
+      badge.textContent = "干净，没有多余的";
+      box.innerHTML = '<div class="sub">这个目录里没有停用的旧配置。</div>';
+      const b = document.getElementById("oldconf-btn");
+      if (b) b.style.display = "none";
+      return;
+    }
+    badge.textContent = items.length + " 个，共 " + fmtBytes(d.total_size || 0);
+    box.innerHTML = items.slice(0, 8).map(function (it) {
+      return '<div class="mini-cell"><span class="mono">' + Sanyi.esc(it.name) + '</span><span>' +
+        Sanyi.esc(it.when || "") + '</span></div>';
+    }).join("") + (items.length > 8
+      ? '<div class="sub">还有 ' + (items.length - 8) + ' 个，一起收拾就行</div>' : "");
+  } catch (e) {
+    badge.textContent = "没查成，刷新再试";
+  }
+}
+
+async function cleanOldConfs() {
+  const btn = document.getElementById("oldconf-btn");
+  const msg = document.getElementById("oldconf-msg");
+  if (!btn || !msg) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "正在收拾…";
+  try {
+    const d = await Sanyi.api("/api/settings/nginx-oldconfs/clean", "POST", {});
+    msg.style.display = "";
+    msg.textContent = d.msg || "收拾好了";
+    Sanyi.toast("收拾好了");
+    await loadOldConfs();
+  } catch (e) {
+    msg.style.display = "";
+    msg.textContent = e.message || "没收拾成，刷新再试";
+    Sanyi.toast(e.message || "没收拾成", "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+/* ---------- 白标 ---------- */
+let wlState = { on: false };
+
+async function wlLoad() {
+  try {
+    const d = await Sanyi.api("/api/whitelabel");
+    wlState = d;
+    const off = document.getElementById("wl-off");
+    const on = document.getElementById("wl-on");
+    const badge = document.getElementById("wl-badge");
+    if (!off || !on) return;
+    if (d.on) {
+      off.style.display = "none";
+      on.style.display = "";
+      badge.textContent = "已开启";
+      document.getElementById("wl-to").textContent = d.to || "-";
+      document.getElementById("wl-exp").textContent = d.exp || "永久";
+      document.getElementById("wl-name").value = d.name || "";
+      document.getElementById("wl-company").value = d.company || "";
+      document.getElementById("wl-footer").value = d.footer || "";
+      document.getElementById("wl-home").value = d.home || "";
+      document.getElementById("wl-logo-preview").src = d.logo ? "/brand/logo?t=" + Date.now() : "/static/img/logo.svg";
+    } else {
+      off.style.display = "";
+      on.style.display = "none";
+      badge.textContent = "没开";
+    }
+  } catch (e) {
+    /* 没权限或接口没起来：卡片保持原样，不弹错 */
+  }
+}
+
+async function wlSave() {
+  const code = (document.getElementById("wl-code").value || "").trim();
+  if (!code) { Sanyi.toast("先把授权码粘进来", "error"); return; }
+  const btn = document.getElementById("wl-save-btn");
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = "正在验…";
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", { license: code });
+    Sanyi.toast(d.msg || "开好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没验过", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+
+async function wlSaveOn() {
+  // 只改资料，不带 license：后端认得出这是"别动授权码"
+  const body = {
+    name: document.getElementById("wl-name").value,
+    company: document.getElementById("wl-company").value,
+    footer: document.getElementById("wl-footer").value,
+    home: document.getElementById("wl-home").value,
+  };
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", body);
+    Sanyi.toast(d.msg || "存好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+async function wlLogo() {
+  const f = document.getElementById("wl-logo-file").files[0];
+  if (!f) { Sanyi.toast("先选一张图", "error"); return; }
+  const fd = new FormData();
+  fd.append("file", f, f.name);
+  try {
+    const d = await Sanyi.api("/api/whitelabel/logo", "POST", fd);
+    Sanyi.toast(d.msg || "换好了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没传上去", "error");
+  }
+}
+
+async function wlLogoClear() {
+  try {
+    const d = await Sanyi.api("/api/whitelabel/logo", "DELETE");
+    Sanyi.toast(d.msg || "换回来了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没换成", "error");
+  }
+}
+
+async function wlOff() {
+  const ok = await Sanyi.confirmDialog({
+    title: "关掉白标",
+    message: "界面会立刻变回原来的样子（三亿控云）。填过的名字和 logo 都留着，下次开还在。",
+    okText: "关掉",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/whitelabel", "POST", { license: "" });
+    Sanyi.toast(d.msg || "关掉了");
+    await wlLoad();
+  } catch (e) {
+    Sanyi.toast(e.message || "没关掉", "error");
+  }
+}
+
+/* ---------- 给客户发信 ---------- */
+async function loadMailNotify() {
+  const box = document.getElementById("mail-notify-on");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/mail/notify");
+    box.checked = !!d.on;
+    const logBox = document.getElementById("mail-log-box");
+    if (!logBox) return;
+    const items = (d.logs || []).slice(0, 5);
+    let html = "";
+    if (!d.ready) {
+      html += '<div class="sub" style="margin-bottom:6px">上面这套邮箱还没填全，填好之前一封信也发不出去。</div>';
+    }
+    if (!items.length) {
+      html += '<span class="sub">还没发过信</span>';
+    } else {
+      html += '<div class="sub" style="margin-bottom:4px">最近发出的信</div>';
+      html += items.map(function (l) {
+        const t = (l.at || "").slice(5, 16);
+        const ok = l.ok ? '<span style="color:#0f8f7a">已发</span>' : '<span style="color:#c0392b">没发成</span>';
+        const why = l.ok ? "" : ' <span class="sub">' + Sanyi.esc(l.err || "") + '</span>';
+        return '<div style="font-size:12.5px;line-height:1.8">' + Sanyi.esc(t) + '　' +
+          Sanyi.esc(l.to || "") + '　' + ok + why + '</div>';
+      }).join("");
+    }
+    logBox.innerHTML = html;
+  } catch (e) {
+    /* 接口没起来就安静点，别在设置页弹错 */
+  }
+}
+
+async function saveMailNotify() {
+  const box = document.getElementById("mail-notify-on");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/mail/notify", "POST", { on: box.checked });
+    Sanyi.toast(d.msg || "存好了");
+  } catch (e) {
+    box.checked = !box.checked;
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+/* ---------- 遇到问题？ ---------- */
+// 列出最近出的错。这里只读不写：记录是中间件自己攒的，页面不插手。
+async function loadFeedbackPanel() {
+  const list = document.getElementById("fb-list");
+  const cnt = document.getElementById("fb-count");
+  if (!list) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/recent?limit=8");
+    const items = d.items || [];
+    if (cnt) cnt.textContent = d.total ? "最近 " + d.total + " 条" : "目前没有错误";
+    const box = document.getElementById("fb-contact");
+    if (box && d.contact) box.value = d.contact;
+    if (!items.length) {
+      list.innerHTML = '<div class="sub" style="line-height:1.8">还没有记到错误。真出了错，这里会列出来，点上面的按钮就能把详细信息复制走。</div>';
+      return;
+    }
+    list.innerHTML = items.map(function (it) {
+      const flag = it.panic
+        ? '<span style="color:#c0392b">崩溃</span>'
+        : '<span class="sub">出错</span>';
+      const times = it.count > 1 ? '　×' + it.count : '';
+      return '<div style="font-size:12.5px;line-height:1.85;border-top:1px solid var(--border-soft);padding:8px 0">' +
+        '<span style="font-family:ui-monospace,Consolas,monospace;color:var(--accent);letter-spacing:1px">' +
+        Sanyi.esc(it.code || "") + '</span>　' + flag + '　' + Sanyi.esc(it.action || "") + times +
+        '<div class="sub" style="margin-top:2px">' + Sanyi.esc((it.last_at || "").slice(5, 16)) +
+        '　' + Sanyi.esc(it.detail || "") + '</div></div>';
+    }).join("");
+  } catch (e) {
+    /* 接口没起来就安静点 */
+  }
+}
+
+async function copyFeedback() {
+  await Sanyi.copyFeedback(location.pathname, "");
+}
+
+async function clearFeedback() {
+  const ok = await Sanyi.confirmDialog({
+    title: "清空错误记录",
+    message: "清完这一页就空了，已经复制出去的文本不受影响。确定清？",
+    danger: true,
+    okText: "清空",
+    cancelText: "算了",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/clear", "POST", {});
+    Sanyi.toast(d.msg || "清空了");
+    loadFeedbackPanel();
+  } catch (e) {
+    Sanyi.toast(e.message || "没清掉", "error");
+  }
+}
+
+async function saveFeedbackContact() {
+  const box = document.getElementById("fb-contact");
+  if (!box) return;
+  try {
+    const d = await Sanyi.api("/api/feedback/contact", "POST", { contact: box.value.trim() });
+    Sanyi.toast(d.msg || "存好了");
+  } catch (e) {
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+loadOldConfs();
+loadAISettings();
+loadMailNotify();
+loadFeedbackPanel();
+wlLoad();
+
+// ---------- 网站里能放多大的文件 ----------
+// 只让管理员回答一个问题（月流量多少），剩下的限额由档位定，不给他一堆勾选框。
+var upState = null;
+
+function upHuman(n){
+  if(!n) return "0";
+  if(n >= 1073741824) return (n/1073741824).toFixed(1) + " GB";
+  if(n >= 1048576) return Math.round(n/1048576) + " MB";
+  return Math.round(n/1024) + " KB";
+}
+
+async function loadUploadLimits(){
+  try{
+    var r = await fetch("/api/upload/limits", {credentials:"same-origin"});
+    var j = await r.json();
+    if(j.code !== 0){ return; }
+    upState = j.data;
+    renderUpMachine();
+    renderUpNow();
+    document.getElementById("up-tier").value = upState.limits.tier;
+    upTierChanged();
+    if(!upState.asked){
+      document.getElementById("up-ask").style.display = "";
+    }
+    var rec = upState.recommended;
+    var box = document.getElementById("up-recommend");
+    if(rec && rec.tier && rec.tier !== upState.limits.tier){
+      box.style.display = "";
+      box.innerHTML = "按这台机器的底子，建议用 <b>" + rec.name + "</b> 档：" + rec.reason +
+        ' <button class="btn btn-sm" style="margin-left:8px" onclick="applyTier(\'' + rec.tier + '\')">就按这个</button>';
+    }
+    document.getElementById("up-big").checked = !!upState.limits.big_ok;
+    if(upState.custom){
+      document.getElementById("up-img").value = upState.custom.image_mb || "";
+      document.getElementById("up-aud").value = upState.custom.audio_mb || "";
+      document.getElementById("up-tot").value = upState.custom.total_mb || "";
+    }
+  }catch(e){}
+  loadTraffic();
+}
+
+function upEsc(v){
+  return String(v).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+// 这个月跑了多少、月底大概多少、哪个站吃得最多。
+// 这些数是面板自己数的（网卡 + 站点日志），不是云厂商账单，所以话里只说"跑了"不说"已扣费"。
+async function loadTraffic(){
+  var box = document.getElementById("tr-box");
+  if(!box) return;
+  try{
+    var r = await fetch("/api/traffic/summary", {credentials:"same-origin"});
+    if(!r.ok){ box.style.display = "none"; return; }
+    var j = await r.json();
+    if(j.code !== 0 || !j.data){ return; }
+    var d = j.data;
+    var html = "<b>这个月跑了 " + upHuman(d.total_out || 0) + "</b>";
+    if(d.limit_gb > 0){
+      html += " / " + d.limit_gb + "G（" + (d.percent || 0).toFixed(1) + "%）";
+      if(d.ready && d.estimate_gb){ html += "，照这个速度月底大约 " + d.estimate_gb + "G"; }
+      else { html += "，刚过几天，过两天再看月底估多少"; }
+    }else if(d.limit_gb === 0){
+      html += "（流量不限，不用管）";
+    }
+    if(d.sites && d.sites.length){
+      var top = d.sites[0];
+      html += "<br>网站里吃得最多的是 <b>" + upEsc(top.name) + "</b>：" + upHuman(top.bytes || 0) +
+        "，占网站流量的 " + (top.percent || 0).toFixed(0) + "%";
+      if(d.sites.length > 1){
+        var others = [];
+        for(var i=1;i<d.sites.length;i++){ others.push(upEsc(d.sites[i].name) + " " + upHuman(d.sites[i].bytes || 0)); }
+        html += "；其它：" + others.join("、");
+      }
+      html += '<br><span style="font-size:12px;color:var(--text-2)">上面那个总数是整机对外的量（含系统更新、备份外传、面板自己传文件）；分站只算网站，两个数不相等是正常的。</span>';
+    }
+    if(d.limit_gb > 0 && (d.percent || 0) >= 100){
+      html += '<br><b style="color:#b91c1c">已经超了，超出的按 G 另外收钱，赶紧调到「省流量」档</b>';
+    }else if(d.limit_gb > 0 && (d.percent || 0) >= 80){
+      html += '<br><b style="color:#b45309">快到上限了</b>，建议把上面调到「省流量」档';
+    }
+    box.innerHTML = html;
+    box.style.display = "";
+  }catch(e){ box.style.display = "none"; }
+}
+
+function renderUpMachine(){
+  if(!upState || !upState.machine) return;
+  var m = upState.machine;
+  var flow = upState.flow_gb;
+  var flowText = flow === -1 ? "流量没填" : (flow === 0 ? "流量不限" : "月流量 " + flow + "G");
+  document.getElementById("up-machine").innerHTML = "这台机器：" + m.cores + " 核 · " +
+    m.mem_mb + " MB 内存 · 磁盘还剩 " + m.disk_free_gb + "G · " + flowText;
+}
+
+function renderUpNow(){
+  if(!upState || !upState.limits) return;
+  var l = upState.limits;
+  document.getElementById("up-badge").textContent = l.tier_name + "档";
+  document.getElementById("up-now").innerHTML = "现在生效：图片 " + upHuman(l.image_max) +
+    " 以内 · 音频 " + upHuman(l.audio_max) + " 以内 · <b>视频不收</b> · 一次合计 " +
+    upHuman(l.total_max) + " 以内" +
+    (l.big_ok ? ' <b style="color:#b45309">· 已临时放开，传完记得回来关掉</b>' : "");
+}
+
+function upTierChanged(){
+  var t = document.getElementById("up-tier").value;
+  document.getElementById("up-custom").style.display = (t === "custom") ? "" : "none";
+}
+
+function applyTier(t){
+  document.getElementById("up-tier").value = t;
+  upTierChanged();
+  saveUploadTier();
+}
+
+async function pickFlow(g){
+  // 点一下流量档就行：既记下流量，也按它把档位设好，不用再点保存
+  var tier = "normal";
+  if(g === 0) tier = "open";
+  else if(g === -1) tier = "light";
+  else if(g <= 500) tier = "light";
+  else if(g > 2048) tier = "open";
+  document.getElementById("up-tier").value = tier;
+  upTierChanged();
+  await saveUploadTier(g);
+}
+
+async function saveBigOK(){
+  var body = {tier: document.getElementById("up-tier").value,
+              big_ok: document.getElementById("up-big").checked};
+  // 自定义档连三个数一起带上，不然后端会以为没填、退回预设
+  if(body.tier === "custom"){
+    body.image_mb = parseInt(document.getElementById("up-img").value || "0", 10);
+    body.audio_mb = parseInt(document.getElementById("up-aud").value || "0", 10);
+    body.total_mb = parseInt(document.getElementById("up-tot").value || "0", 10);
+  }
+  if(upState && upState.flow_gb !== -1 && upState.flow_gb !== null){ body.flow_gb = upState.flow_gb; }
+  try{
+    var r = await fetch("/api/upload/limits", {
+      method:"POST", credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    });
+    var j = await r.json();
+    if(j.code !== 0){ throw new Error(j.msg || "没存上"); }
+    Sanyi.toast(body.big_ok ? "已放开，传完记得关掉" : "已关掉");
+    await loadUploadLimits();
+  }catch(e){
+    Sanyi.toast(e.message || "没存上", "err");
+  }
+}
+
+async function saveUploadTier(flowGb){
+  var body = {tier: document.getElementById("up-tier").value};
+  if(body.tier === "custom"){
+    body.image_mb = parseInt(document.getElementById("up-img").value || "0", 10);
+    body.audio_mb = parseInt(document.getElementById("up-aud").value || "0", 10);
+    body.total_mb = parseInt(document.getElementById("up-tot").value || "0", 10);
+  }
+  if(typeof flowGb === "number"){ body.flow_gb = flowGb; }
+  else if(upState && upState.flow_gb !== -1 && upState.flow_gb !== null){ body.flow_gb = upState.flow_gb; }
+  try{
+    var r = await fetch("/api/upload/limits", {
+      method:"POST", credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    });
+    var j = await r.json();
+    if(j.code !== 0){ throw new Error(j.msg || "没存上"); }
+    Sanyi.toast(j.msg || "记下了");
+    await loadUploadLimits();
+  }catch(e){
+    Sanyi.toast(e.message || "没存上", "error");
+  }
+}
+
+loadUploadLimits();
+
+</script>
+{{end}}

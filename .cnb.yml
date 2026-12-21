@@ -1,0 +1,41 @@
+main:
+  push: &pipeline
+    - name: 构建并部署
+      docker:
+        image: golang:1.27
+      env:
+        CGO_ENABLED: "0"
+      lock:
+        key: sanyi-build-deploy
+      imports:
+        - https://cnb.cool/sishuix/secrets/-/blob/main/deploy.yml
+      stages:
+        - name: 文档检查
+          script: |
+            # 新加接口/新加页面必须有文档交代，不然卡在这里（纯 grep，几毫秒，不耗核时）
+            sh scripts/doccheck.sh
+        - name: 环境自检
+          script: |
+            go version
+        - name: 静态检查
+          script: go vet ./...
+        - name: 编译面板主程序
+          script: |
+            mkdir -p dist
+            go build -mod=vendor -trimpath -ldflags "-s -w" -o dist/sanyi-panel .
+            ls -lh dist/
+        - name: 部署到测试机并验收
+          script: |
+            set -e
+            apt-get update -qq >/dev/null 2>&1
+            apt-get install -y -qq rsync openssh-client >/dev/null 2>&1
+            mkdir -p ~/.ssh
+            printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/cnb_deploy
+            chmod 600 ~/.ssh/cnb_deploy
+            SSHOPT="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+            echo "目标：$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/"
+            rsync -az --checksum -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" dist/sanyi-panel "$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/sanyi-panel.new"
+            rsync -az --delete -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" web/ "$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/web/"
+            ssh -i /root/.ssh/cnb_deploy $SSHOPT "$DEPLOY_USER@$DEPLOY_HOST" 'cd /www/test-deploy; [ -f sanyi-panel ] && cp -a sanyi-panel sanyi-panel.prev; mv -f sanyi-panel.new sanyi-panel && chmod +x sanyi-panel; systemctl restart sanyi-panel-test; sleep 3; code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7475/login); echo "健康检查 /login => $code"; if [ "$code" = "200" ]; then systemctl stop sanyi-panel-test; echo "验收通过，已按需停止（要看页面执行 systemctl start sanyi-panel-test）"; echo "老面板 8888 => $(systemctl is-active sanyi-panel)"; else echo "健康检查没过，保留运行以便排查"; tail -20 /var/log/sanyi-panel-test.log; exit 1; fi'
+$:
+  api_trigger: *pipeline

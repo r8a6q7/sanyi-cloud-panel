@@ -1,0 +1,84 @@
+{{define "page_title"}}我的网站{{end}}
+{{define "crumb"}}看自己的网站现在什么状态{{end}}
+
+{{define "content"}}
+<div class="hint-box" id="quota-bar" style="display:none;margin-bottom:12px">
+  <b>你的额度：</b><span id="quota-text">正在读…</span>
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>网站</th><th>状态</th><th>到期日</th><th>加密锁</th><th style="text-align:right">打开</th></tr>
+      </thead>
+      <tbody id="my-sites"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+async function loadMySites() {
+  const body = document.getElementById("my-sites");
+  const d = await Sanyi.api("/api/sites");
+  const sites = d.items || d.data || [];
+  if (!sites.length) {
+    body.innerHTML = '<tr><td colspan="5"><div class="empty"><p>你名下还没有网站。要是确定该有的，联系给你开账号的人确认一下。</p></div></td></tr>';
+    return;
+  }
+  body.innerHTML = sites.map(function (s) {
+    const domain = s.domain_cn || s.domain || "没绑域名，用 IP 打开";
+    let state;
+    if (s.suspended_by === "expired") {
+      state = '<span class="tag tag-red"><i class="t-dot"></i>已到期</span>';
+    } else if (s.status) {
+      state = '<span class="tag tag-green"><i class="t-dot"></i>运行中</span>';
+    } else {
+      state = '<span class="tag tag-gray"><i class="t-dot"></i>已停用</span>';
+    }
+    const expire = s.expires_at || '<span class="sub">没设</span>';
+    let lock;
+    if (s.cert_state === "ok") {
+      lock = '<span class="tag tag-green"><i class="t-dot"></i>' + Sanyi.esc(s.cert_text || "已加密") + '</span>';
+    } else if (s.cert_state === "expired" || s.cert_state === "broken") {
+      lock = '<span class="tag tag-red"><i class="t-dot"></i>' + Sanyi.esc(s.cert_text || "有问题") + '</span>';
+    } else {
+      lock = '<span class="tag tag-gray">没加密</span>';
+    }
+    const canOpen = s.status && s.suspended_by !== "expired";
+    return '<tr><td><b>' + Sanyi.esc(s.name) + '</b><div class="sub" style="margin-top:2px">' +
+      Sanyi.esc(domain) + '</div></td><td>' + state + '</td><td>' + expire + '</td><td>' + lock +
+      '</td><td style="text-align:right">' +
+      (canOpen ? '<a class="btn btn-sm" href="' + Sanyi.escAttr(s.access_url) + '" target="_blank" rel="noopener">打开</a>' : '<span class="sub">暂打不开</span>') +
+      '</td></tr>';
+  }).join("");
+}
+// 额度条：客户最常问"我还能放多少""是不是满了"，自己一眼看见，不用来问你。
+// 三样都没设上限就整块藏起来，别给人添噪音。
+(async function loadQuotaBar() {
+  const box = document.getElementById("quota-bar");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/quota"); } catch (e) { return; }
+  if (!d || d.unlimited) { box.style.display = "none"; return; }
+  const bits = [];
+  if (d.quota_sites > 0) {
+    bits.push("网站 " + d.sites_used + " / " + d.quota_sites + " 个" + (d.sites_over ? "（已满，要加站联系开账号的人）" : ""));
+  }
+  if (d.quota_disk_mb > 0) {
+    bits.push("空间 " + d.disk_used_str + " / " + d.disk_limit_str + (d.disk_over ? "（已超，先清点东西）" : "，还能放 " + d.disk_left_str));
+  }
+  if (d.quota_traffic_gb > 0) {
+    bits.push("本月流量 " + d.traffic_used_str + " / " + d.traffic_limit_str + (d.traffic_over ? "（已超）" : ""));
+  }
+  document.getElementById("quota-text").textContent = bits.join("；");
+  const over = d.sites_over || d.disk_over || d.traffic_over;
+  box.style.borderColor = over ? "#f0a8a1" : "";
+  box.style.background = over ? "#fdecea" : "";
+  box.style.display = "";
+})();
+
+loadMySites();
+</script>
+{{end}}

@@ -1,0 +1,1171 @@
+{{define "page_title"}}备份与诊断{{end}}
+{{define "crumb"}}给网站留个后悔药，出问题也能把情况打包给人看{{end}}
+
+{{define "content"}}
+<!-- ============ 备份占了多大地方 ============ -->
+<div class="card">
+  <div class="card-head">
+    <h3>备份占了多大地方</h3>
+    <span class="sub" id="st-disk-sum">正在算…</span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px" id="st-summary">
+      面板会往盘上存四类东西，这里一次看清楚各占多少。前面两样可以设上限，超了自动删最老的。
+    </div>
+    <div id="st-areas"><div class="hint">正在统计…</div></div>
+
+    <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+      <div class="row-2">
+        <div class="field">
+          <label>整站备份最多占（MB）</label>
+          <input id="st-cap-site" type="number" min="0" step="1" placeholder="2048">
+          <span class="hint">填 0 是不限。超了从最老的删，最新一份永远留。默认 2048 MB。</span>
+        </div>
+        <div class="field">
+          <label>数据库导出最多占（MB）</label>
+          <input id="st-cap-db" type="number" min="0" step="1" placeholder="512">
+          <span class="hint">每个库至少留一份，不会被别的大库挤掉。默认 512 MB。</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="saveStorageCap(this)">保存上限</button>
+        <button class="btn" onclick="cleanStorage(this,'all')">现在按上限清一次</button>
+      </div>
+      <div class="hint" style="margin-top:8px">
+        回收站那两样本来就有自己的寿命：删掉的库 30 天过期，删掉的文件按时间清。想立刻腾地方，去
+        <a href="/trash">回收站</a> 手工清。
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 备份加密（钥匙在这台机器上） ============ -->
+<div class="card">
+  <div class="card-head">
+    <h3>备份加密</h3>
+    <span class="sub" id="enc-state">正在看…</span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      备份包里有网站源码、证书私钥、数据库密码，是全盘最敏感的东西。开着这层，包落在盘上、进了对象存储、
+      被同步到别处，全是密文；面板自己恢复、下载、导出的时候自动解开，你手上的 zip 里还是能直接解开的包。
+      钥匙就一个文件，在这台机器上（<span class="mono" id="enc-keyfile">…</span>），<b>不会</b>被打进备份包。
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px">
+        <input type="checkbox" id="enc-on" onchange="toggleEncryption(this)">
+        以后做的备份加密
+      </label>
+      <span class="hint" id="enc-counts"></span>
+    </div>
+
+    <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:14px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <b style="font-size:13.5px">加密体检</b>
+        <span class="hint" id="enc-health-sum">正在查…</span>
+        <button class="btn" onclick="loadHealth(this)">再查一次</button>
+      </div>
+      <div id="enc-health-list" style="margin-top:6px"></div>
+    </div>
+
+    <div style="border-top:1px solid var(--border);padding-top:14px">
+      <div class="hint" style="margin-bottom:8px">
+        <b>换机器、重装必看：</b>这把钥匙不跟着备份包走（跟着走就等于没锁）。搬家前先在这儿把「迁移码」抄下来，
+        新机器上导进去，老包才能恢复。迁移码就是钥匙本体，抄到纸上或者存密码管理器，别发群、别贴工单。
+      </div>
+      <div class="row-2">
+        <div class="field">
+          <label>看 / 复制迁移码</label>
+          <input id="enc-pw1" type="password" placeholder="输一下现在的登录密码" autocomplete="current-password">
+          <span class="hint">给钥匙本体，所以每次都要再验一遍密码。</span>
+        </div>
+        <div class="field">
+          <label>&nbsp;</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="showMigrationCode(this)">显示迁移码</button>
+            <button class="btn" onclick="copyMigrationCode(this)">复制</button>
+          </div>
+        </div>
+      </div>
+      <div id="enc-code-box" style="display:none;margin:10px 0">
+        <div class="mono" id="enc-code" style="padding:12px 14px;border:1px dashed var(--border);border-radius:8px;word-break:break-all;line-height:1.9;background:var(--card-soft,#fafbfc)"></div>
+        <div class="hint" id="enc-code-fp"></div>
+      </div>
+
+      <div class="row-2" style="margin-top:14px">
+        <div class="field">
+          <label>导入迁移码（在新机器上做）</label>
+          <input id="enc-code-in" placeholder="SYBK1-XXXX-XXXX-…">
+          <span class="hint">导进来以后，用这把钥匙做的老包就能恢复了。</span>
+        </div>
+        <div class="field">
+          <label>确认密码</label>
+          <input id="enc-pw2" type="password" placeholder="现在的登录密码" autocomplete="current-password">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <label style="display:flex;gap:6px;align-items:center;font-size:13px">
+              <input type="checkbox" id="enc-confirm-replace">
+              我知道换钥匙后旧包会打不开
+            </label>
+            <button class="btn" onclick="importMigrationCode(this)">导入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 文件备份 ============ -->
+<div class="card">
+  <div class="card-head">
+    <h3>文件备份</h3>
+    <span class="sub">
+      <button class="btn btn-sm" onclick="openImport()">导入备份包</button>
+      <button class="btn btn-sm btn-primary" onclick="openBackupDialog()">新建备份</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>建议隔几天备份一次。</b> 恢复时会先把当前文件挪进回收站，再把备份放回来，恢复错了也能退。
+      可以只备份你挑的网站或库，勾了网站会自动把它的库、证书、站点配置一起带上。
+      换新服务器时，把备份包下载下来，在另一台面板上点「导入备份包」。
+    </div>
+    <div id="backupProgress" class="hint-box" style="display:none;margin-bottom:12px">
+      <b>备份正在后台跑：</b><span id="backupStage">准备中</span>
+      <span class="sub" style="margin-left:8px">可以接着干别的，页面会自己刷新</span>
+    </div>
+    <div style="margin-bottom:10px">
+      <button class="btn btn-sm" onclick="exportSelectedBk(this)">把勾的几份导出（打包成一个 zip）</button>
+      <span class="hint" style="margin-left:8px">浏览器会问你要存到哪儿；不动服务器上那几份</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th style="width:30px"><input type="checkbox" id="bk-all" title="全选" onchange="toggleAllBk(this)"></th><th>备份范围</th><th>内容</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+        </thead>
+        <tbody id="backup-body"></tbody>
+      </table>
+    </div>
+    <div id="orphanBox" style="display:none;margin-top:12px"></div>
+  </div>
+</div>
+
+<!-- ============ 备份存到别处 ============ -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>备份存到别处</h3>
+    <span class="sub">
+      <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
+      <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>备份现在只在这台机器上。</b> 盘坏了、机器被人重装了、欠费被回收了，备份跟着一起没。
+      在这儿指个地方，往后每次备份做完，自动多送一份过去。
+    </div>
+    <div class="field">
+      <label>送到哪儿</label>
+      <select id="mirror-mode" onchange="renderMirrorFields()">
+        <option value="off">不用，就存本机</option>
+        <option value="dir">这台机器的另一个目录（U 盘、NAS、挂载的云盘）</option>
+        <option value="ssh">另一台服务器（走 SSH，面板自己送过去）</option>
+        <option value="s3">对象存储（阿里云 OSS、腾讯 COS、七牛、MinIO、Cloudflare R2 都行）</option>
+      </select>
+    </div>
+
+    <div id="mirror-dir-box" style="display:none">
+      <div class="field">
+        <label>目录（要完整的绝对路径）</label>
+        <input id="mirror-dir" placeholder="/mnt/usb/backup">
+        <span class="hint">这个目录不存在的话，面板会自己建。U 盘没插着的时候会推送失败，页面会告诉你原因。</span>
+      </div>
+    </div>
+
+    <div id="mirror-ssh-box" style="display:none">
+      <div class="field">
+        <label>服务器地址</label>
+        <input id="mirror-host" placeholder="203.0.113.10 或 backup.example.com">
+      </div>
+      <div class="field">
+        <div class="row-2">
+          <div>
+            <label>SSH 端口</label>
+            <input id="mirror-port" type="number" min="1" max="65535" value="22">
+          </div>
+          <div>
+            <label>登录用户</label>
+            <input id="mirror-user" placeholder="root">
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label>对方机器上的目录</label>
+        <input id="mirror-remote-dir" placeholder="/root/sanyi-backup">
+        <span class="hint">不存在会自己建，路径里不要有空格。</span>
+      </div>
+      <div class="hint-box" style="margin:6px 0 14px">
+        <b>第一次要贴一次钥匙，以后就不用管了。</b><br>
+        把下面这一行整行复制，贴到对方服务器 <span class="mono">~/.ssh/authorized_keys</span> 文件的最后（用 root 登录就贴到 <span class="mono">/root/.ssh/authorized_keys</span>）。
+        面板不保存也不发送任何密码。
+        <div class="mono" id="mirror-pubkey" style="margin:10px 0;padding:10px;background:var(--bg-2);border-radius:6px;word-break:break-all;font-size:12px;line-height:1.6">（保存后这里出现一行公钥）</div>
+        <button class="btn btn-sm" onclick="copyPubKey(this)">复制这一行</button>
+      </div>
+    </div>
+
+    <div id="mirror-s3-box" style="display:none">
+      <div class="hint-box" style="margin:6px 0 14px">
+        <b>先把这个桶建成「私有」。</b>备份里有整站文件和数据库，别设成公开读。
+        面板只开一个前缀（下面那格），桶里别的东西它不碰、也不删。
+      </div>
+      <div class="field">
+        <label>服务地址</label>
+        <input id="mirror-s3-endpoint" placeholder="https://oss-cn-qingdao.aliyuncs.com">
+        <span class="hint">阿里云 OSS 填 <span class="mono">https://oss-cn-区域.aliyuncs.com</span>；腾讯 COS 填 <span class="mono">https://cos.区域.myqcloud.com</span>；Cloudflare R2 填 <span class="mono">https://账号ID.r2.cloudflarestorage.com</span>；自己搭的 MinIO 填 <span class="mono">http://内网IP:9000</span>。前面要带 http:// 或 https://。<br>一般填到域名就完事；只有自己前面挂了反向代理、存储挂在某个子路径下（比如 <span class="mono">https://文件.example.com/s3</span>），才把那段路径一起写进来，面板会原样带上。</span>
+      </div>
+      <div class="field">
+        <div class="row-2">
+          <div>
+            <label>桶名</label>
+            <input id="mirror-s3-bucket" placeholder="my-backup-1250000000">
+          </div>
+          <div>
+            <label>区域</label>
+            <input id="mirror-s3-region" placeholder="us-east-1">
+          </div>
+        </div>
+        <span class="hint">区域填错会报签名不匹配。阿里云是 <span class="mono">oss-cn-qingdao</span> 这种（跟 OSS 控制台一致），腾讯 COS 是 <span class="mono">ap-guangzhou</span> 这种；MinIO 随便填 <span class="mono">us-east-1</span> 就行。</span>
+      </div>
+      <div class="field">
+        <label>Access Key ID</label>
+        <input id="mirror-s3-access-key" placeholder="LTAI... 或 AKID...">
+        <span class="hint">在云控制台建一个只给这个桶读写权限的子账号，别用主账号的钥匙。</span>
+      </div>
+      <div class="field">
+        <label>Secret Access Key</label>
+        <input id="mirror-s3-secret-key" type="password" autocomplete="new-password" placeholder="保存后不回显；留空表示不改动">
+      </div>
+      <div class="field">
+        <div class="row-2">
+          <div>
+            <label>目录前缀</label>
+            <input id="mirror-s3-prefix" placeholder="sanyi-backup">
+          </div>
+          <div>
+            <label>寻址方式</label>
+            <select id="mirror-s3-style">
+              <option value="auto">自动判断（推荐）</option>
+              <option value="path">路径式（桶名放路径里）</option>
+              <option value="host">域名式（桶名放域名里）</option>
+            </select>
+          </div>
+        </div>
+        <span class="hint">前缀可以写多级，用斜杠隔开，比如 <span class="mono">bak/sanyi/生产</span>，面板会一层层建好；留空就放桶的根上。<br>MinIO、七牛这类一般会自己判断对；报 404 或证书不对，就手动改成另一种试试。</span>
+      </div>
+      <div style="margin:10px 0 4px">
+        <button class="btn btn-sm" onclick="listS3(this)">看看桶里现在有什么</button>
+      </div>
+      <div id="s3-list" style="margin-top:8px"></div>
+    </div>
+
+    <div class="field">
+      <label>那边最多留几份</label>
+      <input id="mirror-keep" type="number" min="1" max="60" value="7">
+      <span class="hint">多留几份保险，但别把对方的盘塞满。默认 7 份。</span>
+    </div>
+
+    <div style="margin-top:6px">
+      <button class="btn btn-primary" onclick="saveMirror(this)">保存</button>
+    </div>
+    <div id="mirror-status" style="margin-top:12px;display:none"></div>
+  </div>
+</div>
+
+<!-- ============ 诊断包 ============ -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>一键诊断包</h3>
+    <span class="sub">
+      <button class="btn btn-sm btn-primary" data-act="diag" onclick="createDiag()">生成诊断包</button>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="hint-box" style="margin-bottom:14px">
+      <b>网站出问题又看不懂时用它。</b> 点一下，机器情况、自检结果、日志会打成一个包，下载发给懂技术的人，人家一看就知道哪坏了。
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>诊断包</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+        </thead>
+        <tbody id="diag-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{end}}
+
+
+{{define "scripts"}}
+<script>
+// ===== 备份加密 =====
+async function loadEncryption() {
+  try {
+    const d = await Sanyi.api("/api/backups/encryption");
+    document.getElementById("enc-on").checked = !!d.enabled;
+    document.getElementById("enc-keyfile").textContent = d.key_file || "还没生成（做第一份备份时自动生成）";
+    document.getElementById("enc-state").textContent = d.has_key
+      ? ("已加密 · 钥匙指纹 " + (d.short || ""))
+      : (d.key_error || "还没生成钥匙");
+    document.getElementById("enc-counts").textContent =
+      "盘上现在：加密包 " + (d.encrypted_packages || 0) + " 份，明文老包 " + (d.plain_packages || 0) + " 份（老包照样能恢复）";
+  } catch (e) {
+    document.getElementById("enc-state").textContent = "状态没取到";
+  }
+}
+
+// 体检：钥匙在不在、权限对不对、盘上的包哪些打不开、开关有没有被关
+async function loadHealth(btn) {
+  const sum = document.getElementById("enc-health-sum");
+  const list = document.getElementById("enc-health-list");
+  if (btn) btn.disabled = true;
+  try {
+    const d = await Sanyi.api("/api/backups/encryption/check");
+    sum.textContent = d.summary || "";
+    const items = d.issues || [];
+    list.innerHTML = "";
+    if (!items.length) {
+      const ok = document.createElement("div");
+      ok.className = "hint";
+      ok.textContent = "没发现问题，不用管。";
+      list.appendChild(ok);
+    }
+    items.forEach(function (it) {
+      const div = document.createElement("div");
+      div.className = "hint";
+      div.style.cssText = "margin:4px 0;line-height:1.75" + (it.level === "warn" ? ";color:var(--danger,#c0392b)" : "");
+      div.textContent = (it.level === "warn" ? "要处理：" : "提醒：") + it.text;
+      list.appendChild(div);
+    });
+  } catch (e) {
+    sum.textContent = "体检没跑成：" + e.message;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleEncryption(cb) {
+  const on = cb.checked;
+  const pw = prompt((on ? "打开备份加密" : "关掉备份加密（以后做的是明文包）") + "，输一下现在的登录密码：");
+  if (pw === null) { cb.checked = !on; return; }
+  cb.disabled = true;
+  try {
+    await Sanyi.api("/api/backups/encryption/toggle", "POST", { enabled: on ? "1" : "0", password: pw });
+    Sanyi.toast(on ? "以后做的备份会加密" : "以后做的备份是明文包", "success");
+    loadEncryption();
+    loadHealth();
+  } catch (e) {
+    cb.checked = !on;
+    Sanyi.toast(e.message, "error");
+  } finally {
+    cb.disabled = false;
+    loadEncryption();
+    loadHealth();
+  }
+}
+
+async function showMigrationCode(btn) {
+  const pw = document.getElementById("enc-pw1").value;
+  btn.disabled = true;
+  try {
+    const d = await Sanyi.api("/api/backups/encryption/code", "POST", { password: pw });
+    document.getElementById("enc-code-box").style.display = "";
+    document.getElementById("enc-code").textContent = d.code;
+    document.getElementById("enc-code-fp").textContent = "这把钥匙的指纹：" + (d.fingerprint || "");
+    Sanyi.toast("迁移码出来了，抄走再关页面", "success");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function copyMigrationCode() {
+  const t = document.getElementById("enc-code").textContent.trim();
+  if (!t) { Sanyi.toast("先点「显示迁移码」", "error"); return; }
+  try {
+    await navigator.clipboard.writeText(t);
+    Sanyi.toast("复制好了", "success");
+  } catch (e) {
+    Sanyi.toast("这个浏览器不让复制，手抄一下吧", "error");
+  }
+}
+
+async function importMigrationCode(btn) {
+  const code = document.getElementById("enc-code-in").value.trim();
+  const password = document.getElementById("enc-pw2").value;
+  const confirm = document.getElementById("enc-confirm-replace").checked ? "1" : "0";
+  if (!code) { Sanyi.toast("先把迁移码粘进来", "error"); return; }
+  btn.disabled = true;
+  try {
+    const d = await Sanyi.api("/api/backups/encryption/import", "POST", { code, password, confirm });
+    Sanyi.toast((d && d.short) ? ("钥匙换好了，指纹 " + d.short) : "钥匙导进来了", "success");
+    document.getElementById("enc-code-in").value = "";
+    document.getElementById("enc-pw2").value = "";
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    loadEncryption();
+    loadHealth();
+  }
+}
+
+// ===== 备份存到别处 =====
+const MIRROR_LABEL = { off: "只存本机", dir: "另一个目录", ssh: "另一台服务器", s3: "对象存储" };
+
+function renderMirrorFields() {
+  const mode = document.getElementById("mirror-mode").value;
+  document.getElementById("mirror-dir-box").style.display = mode === "dir" ? "" : "none";
+  document.getElementById("mirror-ssh-box").style.display = mode === "ssh" ? "" : "none";
+  document.getElementById("mirror-s3-box").style.display = mode === "s3" ? "" : "none";
+}
+
+// 桶里的清单：整站包一组、各库导出一组，每行都能「拉回来」。
+function renderS3List(d) {
+  const box = document.getElementById("s3-list");
+  const rows = (arr, isDB) => (arr || []).map(o => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border-soft)">
+      <div style="min-width:0">
+        <div class="mono" style="word-break:break-all">${Sanyi.esc(o.name)}${isDB && o.db ? `　<span class="hint">（${Sanyi.esc(o.db)}）</span>` : ""}</div>
+        <div class="hint">${Sanyi.esc(o.size_str || "")}　${Sanyi.esc(o.at || "")}</div>
+      </div>
+      <span><button class="btn btn-sm" onclick="pullS3(this, '${Sanyi.esc(o.key)}')">拉回来</button></span>
+    </div>`).join("");
+  const pk = rows(d.packages, false);
+  const db = rows(d.databases, true);
+  if (!pk && !db) {
+    box.innerHTML = `<div class="hint-box">桶里这个前缀下一个备份都还没有。点上面「把最近一份马上送过去」试一下。</div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="hint" style="margin:6px 0">桶 ${Sanyi.esc(d.bucket || "")}（${Sanyi.esc(d.endpoint || "")}），前缀 ${Sanyi.esc(d.prefix || "")}</div>
+    ${pk ? `<div style="margin-top:8px"><b style="font-size:13px">整站备份包</b>${pk}</div>` : ""}
+    ${db ? `<div style="margin-top:12px"><b style="font-size:13px">数据库导出</b>${db}</div>` : ""}`;
+}
+
+async function listS3(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "翻着…";
+  try {
+    const d = await Sanyi.api("/api/backup/mirror/s3/files");
+    renderS3List(d);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function pullS3(btn, key) {
+  if (!confirm("从对象存储把这份拉回本机？\n\n" + key + "\n\n拉回来以后会出现在下面的备份列表里，可以直接还原。")) return;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "拉着…";
+  try {
+    const r = await Sanyi.api("/api/backup/mirror/s3/pull", "POST", { key });
+    Sanyi.toast((r && r.file) ? "拉回来了：" + r.file : "拉回来了", "success");
+    if (typeof loadBackups === "function") loadBackups();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function renderMirrorStatus(d) {
+  const box = document.getElementById("mirror-status");
+  if (!d || d.mode === "off") { box.style.display = "none"; return; }
+  box.style.display = "";
+  // 整站包和数据库导出是两条线，各记各的。只说一条，用户会以为另一个没送。
+  if (!d.last_at && !d.dblast_at) {
+    box.innerHTML = `<div class="hint-box">还没送过。等下一次备份做完，或者点上面「把最近一份马上送过去」试一下（那个只送整站包，数据库导出到点自个儿送）。</div>`;
+    return;
+  }
+  let html = "";
+  if (d.last_at) {
+    const ok = d.last_ok === "1";
+    const head = ok
+      ? `整站备份包：上次送成功 ${Sanyi.esc(d.last_at)}，文件 ${Sanyi.esc(d.last_file || "")}`
+      : `整站备份包：上次没送成（${Sanyi.esc(d.last_at)}）`;
+    const detail = ok ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.last_err || "原因没记下来")}</div>`;
+    html += `<div class="alert ${ok ? "alert-tip" : "alert-warn"}" style="margin-bottom:8px"><b>${head}</b>${detail}</div>`;
+  }
+  if (d.dblast_at) {
+    const ok2 = d.dblast_ok === "1";
+    const head2 = ok2
+      ? `数据库导出：上次送成功 ${Sanyi.esc(d.dblast_at)}，文件 ${Sanyi.esc(d.dblast_file || "")}`
+      : `数据库导出：上次没送成（${Sanyi.esc(d.dblast_at)}）`;
+    const detail2 = ok2 ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.dblast_err || "原因没记下来")}</div>`;
+    html += `<div class="alert ${ok2 ? "alert-tip" : "alert-warn"}"><b>${head2}</b>${detail2}</div>`;
+  }
+  if (!d.last_at && d.dblast_at) {
+    html = `<div class="hint-box" style="margin-bottom:8px">整站备份包还没送过（它只在你手动做整站备份之后才送，数据库导出是自己定时送的）。</div>` + html;
+  }
+  box.innerHTML = html;
+}
+
+async function loadMirror() {
+  try {
+    const d = await Sanyi.api("/api/backup/mirror");
+    document.getElementById("mirror-mode").value = d.mode || "off";
+    document.getElementById("mirror-dir").value = d.dir || "";
+    document.getElementById("mirror-host").value = d.host || "";
+    document.getElementById("mirror-port").value = d.port || 22;
+    document.getElementById("mirror-user").value = d.user || "";
+    document.getElementById("mirror-remote-dir").value = d.remote_dir || "";
+    document.getElementById("mirror-keep").value = d.keep || 7;
+    document.getElementById("mirror-s3-endpoint").value = d.s3_endpoint || "";
+    document.getElementById("mirror-s3-bucket").value = d.s3_bucket || "";
+    document.getElementById("mirror-s3-region").value = d.s3_region || "";
+    document.getElementById("mirror-s3-access-key").value = d.s3_access_key || "";
+    document.getElementById("mirror-s3-secret-key").value = "";
+    document.getElementById("mirror-s3-secret-key").placeholder = d.s3_secret_set ? "已保存（留空不改）" : "保存后不回显；留空表示不改动";
+    document.getElementById("mirror-s3-prefix").value = d.s3_prefix || "";
+    document.getElementById("mirror-s3-style").value = d.s3_style || "auto";
+    if (d.public_key) document.getElementById("mirror-pubkey").textContent = d.public_key;
+    renderMirrorFields();
+    renderMirrorStatus(d);
+  } catch (e) {
+    // 配置读不出来不该挡着备份列表，静静失败
+  }
+}
+
+function mirrorForm() {
+  return {
+    mode: document.getElementById("mirror-mode").value,
+    dir: document.getElementById("mirror-dir").value.trim(),
+    host: document.getElementById("mirror-host").value.trim(),
+    port: parseInt(document.getElementById("mirror-port").value || "22", 10),
+    user: document.getElementById("mirror-user").value.trim(),
+    remote_dir: document.getElementById("mirror-remote-dir").value.trim(),
+    keep: parseInt(document.getElementById("mirror-keep").value || "7", 10),
+    s3_endpoint: document.getElementById("mirror-s3-endpoint").value.trim(),
+    s3_bucket: document.getElementById("mirror-s3-bucket").value.trim(),
+    s3_region: document.getElementById("mirror-s3-region").value.trim(),
+    s3_access_key: document.getElementById("mirror-s3-access-key").value.trim(),
+    s3_secret_key: document.getElementById("mirror-s3-secret-key").value,
+    s3_prefix: document.getElementById("mirror-s3-prefix").value.trim(),
+    s3_style: document.getElementById("mirror-s3-style").value,
+  };
+}
+
+async function saveMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "保存中…";
+  try {
+    const r = await Sanyi.api("/api/backup/mirror", "POST", mirrorForm());
+    if (r && r.public_key) document.getElementById("mirror-pubkey").textContent = r.public_key;
+    Sanyi.toast("记下了", "success");
+    loadMirror();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function testMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "试着连…";
+  try {
+    await Sanyi.api("/api/backup/mirror/test", "POST", {});
+    Sanyi.toast("通了，能往那儿送", "success");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function pushMirror(btn) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "送着…";
+  try {
+    const r = await Sanyi.api("/api/backup/mirror/push", "POST", {});
+    Sanyi.toast((r && r.file) ? "送过去了：" + r.file : "送过去了", "success");
+    loadMirror();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    loadMirror();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function copyPubKey(btn) {
+  const txt = document.getElementById("mirror-pubkey").textContent.trim();
+  if (!txt || txt.startsWith("（")) { Sanyi.toast("先点保存，公钥才生成出来", "error"); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    Sanyi.toast("复制好了，去对方服务器粘上", "success");
+  } catch (e) {
+    Sanyi.toast("浏览器不让复制，手动选中那一行复制吧", "error");
+  }
+}
+</script>
+<script>
+function fmtSize(n) {
+  if (n >= 1 << 30) return (n / (1 << 30)).toFixed(1) + " GB";
+  if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+  return n + " B";
+}
+
+// 盘上有、列表里没有的备份包（恢复备份后最常见）。
+// 不说出来的话，这些包一直占着磁盘，用户在列表上还看不见、也删不掉。
+function renderOrphans(list) {
+  const box = document.getElementById("orphanBox");
+  if (!box) return;
+  if (!list.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const total = list.reduce((s, o) => s + (o.size || 0), 0);
+  const names = list.map((o) => Sanyi.esc(o.filename) + "（" + Sanyi.esc(o.size_str) + "）").join("<br>");
+  box.style.display = "";
+  box.innerHTML = `<div class="alert alert-tip">
+    <div style="margin-bottom:8px"><b>还有 ${list.length} 个备份包没人认领，共占 ${fmtSize(total)}。</b>
+    它们还在备份目录里躺着，只是列表上看不见了——恢复备份之后常见。</div>
+    <div class="mono" style="font-size:12px;color:var(--text-2);margin-bottom:10px">${names}</div>
+    <button class="btn btn-sm btn-danger" onclick="cleanupOrphans(this)">清理这些包</button>
+  </div>`;
+}
+
+async function cleanupOrphans(btn) {
+  const ok = await Sanyi.confirmDialog({
+    title: "清理没人认领的备份包",
+    message: "这些包在列表上已经看不见了，但还占着磁盘。删了就找不回来，确定清理？",
+    okText: "清理",
+  });
+  if (!ok) return;
+  btn.disabled = true;
+  btn.textContent = "清理中…";
+  try {
+    const r = await Sanyi.api("/api/backups/cleanup", "POST", {});
+    Sanyi.toast(r && r.removed ? `清掉 ${r.removed} 个，腾出 ${r.freed_str}` : "清理完成", "success");
+    loadBackups();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+    btn.textContent = "清理这些包";
+  }
+}
+</script>
+
+<script>
+// ---------- 存储占用 ----------
+const ST_AUTO_NOTE = {
+  site: "超上限自动删最老的，至少留最新一份",
+  db: "超上限自动删最老的，每个库至少留一份",
+};
+
+async function loadStorage() {
+  const box = document.getElementById("st-areas");
+  let d;
+  try {
+    d = await Sanyi.api("/api/storage");
+  } catch (e) {
+    box.innerHTML = '<div class="hint">统计不出来：' + Sanyi.esc(e.message) + "</div>";
+    return;
+  }
+
+  // 顶上那句话：总共占多少、跟整块盘比占几成、盘还剩多少
+  const disk = d.disk;
+  const sum = document.getElementById("st-summary");
+  const parts = [
+    "四处加起来 <b>" + Sanyi.esc(d.total_str) + "</b>",
+  ];
+  if (disk) {
+    parts.push("这块盘一共 " + Sanyi.esc(disk.total_str) + "，已经用了 " + Sanyi.esc(disk.used_str) +
+      "（" + disk.percent + "%），还能放 " + Sanyi.esc(disk.free_str));
+    if (typeof d.backup_pct === "number") {
+      parts.push("备份占整块盘 " + d.backup_pct + "%");
+    }
+  }
+  sum.innerHTML = parts.join("；") + "。";
+
+  const ds = document.getElementById("st-disk-sum");
+  if (disk) {
+    ds.textContent = "盘已用 " + disk.percent + "% · 还剩 " + disk.free_str;
+  } else {
+    ds.textContent = "盘信息读不出来";
+  }
+
+  if (!d.areas || !d.areas.length) { box.innerHTML = '<div class="hint">还没存过任何备份</div>'; return; }
+
+  box.innerHTML = d.areas.map((a) => {
+    // 有上限的按上限算比例；没上限（回收站）按占四类总和的多少算，好歹有个长短
+    const capBytes = (a.cap_mb || 0) * 1024 * 1024;
+    const base = capBytes > 0 ? capBytes : (d.total || 1);
+    let pct = base > 0 ? (a.bytes / base) * 100 : 0;
+    if (pct > 100) pct = 100;
+    const cls = a.over ? "progress danger" : (pct >= 85 ? "progress warn" : "progress");
+    const right = a.cap_mb > 0
+      ? Sanyi.esc(a.size_str) + " / " + Sanyi.esc(a.cap_str)
+      : Sanyi.esc(a.size_str);
+    const overTag = a.over
+      ? '<span style="color:#ef4444;font-weight:600">已超上限</span> · '
+      : "";
+    const auto = ST_AUTO_NOTE[a.key] || a.auto || "";
+    return `<div style="margin:0 0 16px">
+      <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-bottom:6px">
+        <b>${Sanyi.esc(a.name)}</b>
+        <span>${right}</span>
+      </div>
+      <div class="${cls}" style="height:8px"><i style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="hint" style="font-size:12px;margin-top:5px">
+        ${overTag}${Sanyi.esc(a.files)} 个文件 · ${Sanyi.esc(a.note || "")}${auto ? " · " + Sanyi.esc(auto) : ""}
+      </div>
+      <div class="mono" style="font-size:11px;color:var(--text-2);margin-top:2px;word-break:break-all">${Sanyi.esc(a.path)}</div>
+    </div>`;
+  }).join("");
+
+  const capSite = document.getElementById("st-cap-site");
+  const capDb = document.getElementById("st-cap-db");
+  if (capSite && document.activeElement !== capSite) capSite.value = d.cap_site_mb;
+  if (capDb && document.activeElement !== capDb) capDb.value = d.cap_db_mb;
+}
+
+async function saveStorageCap(btn) {
+  const site = document.getElementById("st-cap-site").value.trim();
+  const dbv = document.getElementById("st-cap-db").value.trim();
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "存着…";
+  try {
+    const r = await Sanyi.api("/api/storage/cap", "POST", { site_mb: site, db_mb: dbv });
+    if (r && r.removed) {
+      Sanyi.toast("上限存下了，按新上限清掉 " + r.removed + " 个旧备份", "success");
+      loadBackups();
+    } else {
+      Sanyi.toast("上限存下了", "success");
+    }
+    loadStorage();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function cleanStorage(btn, key) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "清着…";
+  try {
+    const r = await Sanyi.api("/api/storage/clean", "POST", { key: key });
+    Sanyi.toast(r && r.removed ? "清掉 " + r.removed + " 个，腾出 " + r.freed_str : "没有超上限的，一个都没删", "success");
+    loadBackups();
+    loadStorage();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+</script>
+
+<script>
+async function loadBackups() {
+  try {
+    const d = await Sanyi.api("/api/backups");
+    const tbody = document.getElementById("backup-body");
+    tbody.innerHTML = "";
+    renderOrphans(d.orphans || []);
+    if (!d.items.length) {
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><p>还没有备份</p></div></td></tr>`;
+      return;
+    }
+    d.items.forEach((b) => {
+      const id = Sanyi.escAttr(b.id);
+      // 手动导出的那条是 .sql，不是打包好的 tar.gz，点「恢复」只会得到一句
+      // "解不开这个包"。干脆不给这个按钮，让人去用 phpMyAdmin / 命令行 source。
+      const restoreBtn = b.kind === "dbexport"
+        ? `<span style="color:var(--text-3);font-size:12px" title="这是 SQL 文件，不是整站包；恢复请用 phpMyAdmin 或命令行 source">SQL 文件</span>`
+        : `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
+      const ops = b.exists
+        ? `<a class="btn btn-sm" href="/api/backups/download/${id}">下载</a>
+           ${restoreBtn}
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
+        : `<span style="color:var(--text-3)">文件已不在</span>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
+      const scope = b.scope || (b.kind === "full" ? "全量" : b.note);
+      const canPick = b.exists ? `<input type="checkbox" class="bk-pick" data-id="${id}">` : "";
+      tbody.innerHTML += `<tr>
+        <td>${canPick}</td>
+        <td>${Sanyi.esc(scope)}</td>
+        <td style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.note)}</td>
+        <td>${b.size_str}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(b.created_at)}</td>
+        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+      </tr>`;
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+function toggleAllBk(box) {
+  document.querySelectorAll(".bk-pick").forEach((c) => { c.checked = box.checked; });
+}
+
+// 勾几份，打成一个 zip 让浏览器下载。服务器上那几份不动，
+// 所以这不算"删除/移动"，不用二次确认。
+function exportSelectedBk(btn) {
+  const ids = Array.from(document.querySelectorAll(".bk-pick:checked")).map((c) => c.dataset.id);
+  if (!ids.length) { Sanyi.toast("先勾几份要导出的备份", "error"); return; }
+  if (btn) { btn.disabled = true; setTimeout(() => { btn.disabled = false; }, 3000); }
+  window.location.href = "/api/backups/export?ids=" + encodeURIComponent(ids.join(","));
+}
+
+async function loadDiags() {
+  try {
+    const d = await Sanyi.api("/api/diagnose");
+    const tbody = document.getElementById("diag-body");
+    tbody.innerHTML = "";
+    if (!d.items.length) {
+      tbody.innerHTML = `<tr><td colspan="4"><div class="empty"><p>还没有诊断包</p></div></td></tr>`;
+      return;
+    }
+    d.items.forEach((g) => {
+      const id = Sanyi.escAttr(g.id);
+      const ops = g.exists
+        ? `<a class="btn btn-sm btn-primary" href="/api/diagnose/download/${id}">下载</a>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
+        : `<span style="color:var(--text-3)">文件已不在</span>
+           <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
+      tbody.innerHTML += `<tr>
+        <td class="mono">${Sanyi.esc(g.filename)}</td>
+        <td>${g.size_str}</td>
+        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(g.created_at)}</td>
+        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+      </tr>`;
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 备份改成后台跑了：点一下立刻返回，这里轮询进度，跑完自动刷列表。
+let backupTimer = null;
+
+function showBackupProgress(s) {
+  const box = document.getElementById("backupProgress");
+  if (!box) return;
+  if (s && s.running) {
+    box.style.display = "";
+    document.getElementById("backupStage").textContent = s.stage || "准备中";
+  } else {
+    box.style.display = "none";
+  }
+}
+
+function pollBackup(notify) {
+  if (backupTimer) return;
+  backupTimer = setInterval(async () => {
+    let s;
+    try { s = await Sanyi.api("/api/backups/status"); } catch (e) { return; }
+    showBackupProgress(s);
+    if (!s.running) {
+      clearInterval(backupTimer); backupTimer = null;
+      if (notify) {
+        if (s.fail) Sanyi.toast("备份失败：" + s.fail, "error");
+        else if (s.last_id) Sanyi.toast(s.last_msg || "备份完成", "success");
+      }
+      loadBackups();
+    }
+  }, 1500);
+}
+
+async function createBackup(path) {
+  try {
+    const body = path ? { path } : {};
+    await Sanyi.api("/api/backups", "POST", body);
+    showBackupProgress({ running: true, stage: "准备中" });
+    Sanyi.toast("备份开始了，在后台跑，页面会显示进度", "success");
+    pollBackup(true);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 导入备份包：选文件 → 上传 → 预检结果 → 确认 → 逐项结果
+async function openImport() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".tar.gz,.tgz,.gz";
+  input.onchange = async () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    let prev;
+    try {
+      const res = await fetch("/api/backups/import/upload", { method: "POST", body: fd });
+      prev = await res.json();
+    } catch (e) { Sanyi.toast("上传失败，检查网络或包大小", "error"); return; }
+    if (prev.code !== 0) { Sanyi.toast(prev.msg || "这个包不能导", "error"); return; }
+    showImportPreview(prev.data);
+  };
+  input.click();
+}
+
+function showImportPreview(d) {
+  const esc = Sanyi.esc;
+  const man = d.manifest || {};
+  const issues = (d.issues || []).map((i) => {
+    const cls = i.level === "block" ? "#e74c3c" : "#d97706";
+    const tag = i.level === "block" ? "必须解决" : "注意";
+    return `<li style="margin-bottom:6px"><b style="color:${cls}">${tag}</b> ${esc(i.text)}</li>`;
+  }).join("") || `<li style="color:var(--text-3)">检查都过了，没有发现冲突</li>`;
+
+  const siteList = (man.sites || []).map((s) => `<li>${esc(s.name)} · ${esc(s.domain)}</li>`).join("") || "<li>没有网站</li>";
+  const dbList = (man.databases || []).map((x) => `<li>${esc(x.name)}${x.site_name ? " · 绑 " + esc(x.site_name) : ""}</li>`).join("") || "<li>没有数据库</li>";
+  const cronList = (man.crons || []).map((j) => `<li>${esc(j.name)} · ${esc(j.timing)}</li>`).join("") || "<li>没有计划任务</li>";
+
+  const mask = Sanyi._createModal(`<div class="modal" style="max-width:620px">
+    <div class="modal-head"><h3>导入备份包</h3><button class="close" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="hint-box" style="margin-bottom:12px">
+        包来自 <b>${esc(man.panel_version || "未知版本")}</b>，类型 <b>${man.kind === "full" ? "全量" : "自选"}</b>，
+        打包于 ${esc(man.created_at || "未知时间")}。
+      </div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>包里有什么</b></div>
+        <div style="font-size:13px;line-height:1.9">
+          <div><b>网站</b>（${(man.sites || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${siteList}</ul></div>
+          <div><b>数据库</b>（${(man.databases || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${dbList}</ul></div>
+          <div><b>计划任务</b>（${(man.crons || []).length}）<ul style="margin:2px 0 0 18px;padding:0">${cronList}</ul></div>
+        </div>
+      </div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>导入前检查</b></div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8">${issues}</ul>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>先不导</button>
+      <button class="btn btn-primary" data-submit ${d.can_run ? "" : "disabled"}>${d.can_run ? "确认导入" : "有冲突，先处理"}</button>
+    </div>
+  </div>`);
+
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  const btn = mask.querySelector("[data-submit]");
+  if (d.can_run) {
+    btn.onclick = async () => {
+      btn.disabled = true; btn.textContent = "正在导入…";
+      try {
+        const r = await Sanyi.api("/api/backups/import/run", "POST", { token: d.token });
+        mask.remove();
+        const steps = (r.steps || []).map((s) =>
+          `<tr><td>${s.kind === "site" ? "网站" : s.kind === "db" ? "数据库" : "任务"}</td>
+            <td>${Sanyi.esc(s.name)}</td>
+            <td>${s.ok ? '<span class="tag tag-green">成功</span>' : '<span class="tag tag-red">失败</span>'}</td>
+            <td style="font-size:12px;color:var(--text-2)">${Sanyi.esc(s.msg)}</td></tr>`).join("");
+        Sanyi._createModal(`<div class="modal" style="max-width:640px">
+          <div class="modal-head"><h3>导入结果</h3><button class="close" data-close>×</button></div>
+          <div class="modal-body"><div class="table-wrap"><table class="table">
+            <thead><tr><th>类型</th><th>名称</th><th>结果</th><th>说明</th></tr></thead>
+            <tbody>${steps || '<tr><td colspan="4">包里没有可导入的项</td></tr>'}</tbody>
+          </table></div></div>
+          <div class="modal-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+        </div>`).querySelectorAll("[data-close]").forEach((b) => {
+          b.onclick = () => location.reload();
+        });
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "确认导入";
+        Sanyi.toast(e.message, "error");
+      }
+    };
+  }
+}
+
+// 新建备份：三组勾选。勾网站会自动带它的库/证书/站点配置/跑它目录的任务，
+// 所以那些条目勾不勾都不影响结果，界面上直接写清楚"自带"。
+async function openBackupDialog() {
+  let opt;
+  try { opt = await Sanyi.api("/api/backup/options"); }
+  catch (e) { Sanyi.toast(e.message, "error"); return; }
+
+  const esc = Sanyi.esc, escA = Sanyi.escAttr;
+  const siteRows = opt.sites.map((s) => {
+    const deps = [];
+    if (s.db_count) deps.push(`${s.db_count} 个库`);
+    if (s.cert_count) deps.push(`${s.cert_count} 张证书`);
+    if (s.cron_count) deps.push(`${s.cron_count} 个任务`);
+    const dep = deps.length ? `自带 ${deps.join("、")}` : "没有关联的库和任务";
+    return `<label class="bkp-row"><input type="checkbox" data-grp="sites" value="${escA(s.name)}"/>
+      <span><b>${esc(s.name)}</b><span class="bkp-sub">${esc(s.domain)} · ${esc(dep)}</span></span></label>`;
+  }).join("") || `<div class="bkp-empty">还没有网站</div>`;
+
+  const dbRows = opt.databases.map((d) => `<label class="bkp-row"><input type="checkbox" data-grp="dbs" value="${escA(d.name)}"/>
+      <span><b>${esc(d.name)}</b><span class="bkp-sub">${d.site_name ? "绑在 " + esc(d.site_name) : "没绑网站"}</span></span></label>`
+  ).join("") || `<div class="bkp-empty">还没有接管的数据库</div>`;
+
+  const cronRows = opt.crons.map((j) => `<label class="bkp-row"><input type="checkbox" data-grp="crons" value="${escA(String(j.id))}"/>
+      <span><b>${esc(j.name)}</b><span class="bkp-sub">${esc(j.timing)}</span></span></label>`
+  ).join("") || `<div class="bkp-empty">还没有计划任务</div>`;
+
+  const notes = opt.notes.map((n) => `<li>${esc(n)}</li>`).join("");
+
+  const mask = Sanyi._createModal(`<div class="modal" style="max-width:600px">
+    <div class="modal-head"><h3>新建备份</h3><button class="close" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="hint-box" style="margin-bottom:12px"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
+      <label class="bkp-row" style="background:var(--bg-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
+        <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
+      </label>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>网站</b><button class="btn btn-sm" data-all="sites">全选</button></div>${siteRows}</div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>数据库</b><button class="btn btn-sm" data-all="dbs">全选</button></div>${dbRows}</div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>计划任务</b><button class="btn btn-sm" data-all="crons">全选</button></div>${cronRows}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>先不</button>
+      <button class="btn btn-primary" data-submit>开始备份</button>
+    </div>
+  </div>`);
+
+  const allBox = mask.querySelector("#bkp-all");
+  const boxes = () => [...mask.querySelectorAll("[data-grp]")];
+  const syncAll = () => {
+    const on = allBox.checked;
+    boxes().forEach((b) => { b.disabled = on; if (on) b.checked = false; });
+  };
+  allBox.onchange = syncAll;
+  mask.querySelectorAll("[data-all]").forEach((btn) => {
+    btn.onclick = () => {
+      const grp = btn.dataset.all;
+      const list = boxes().filter((b) => b.dataset.grp === grp);
+      const toCheck = list.some((b) => !b.checked);
+      list.forEach((b) => { b.checked = toCheck; });
+    };
+  });
+
+  mask.querySelector("[data-submit]").onclick = async () => {
+    const body = { all: allBox.checked ? "1" : "0", sites: [], dbs: [], crons: [] };
+    if (!allBox.checked) {
+      boxes().filter((b) => b.checked).forEach((b) => {
+        if (b.dataset.grp === "crons") body.crons.push(Number(b.value));
+        else body[b.dataset.grp].push(b.value);
+      });
+      if (!body.sites.length && !body.dbs.length && !body.crons.length) {
+        Sanyi.toast("先勾上要备份的东西", "error"); return;
+      }
+    }
+    const btn = mask.querySelector("[data-submit]");
+    btn.disabled = true; btn.textContent = "正在下单…";
+    try {
+      await Sanyi.api("/api/backups", "POST", body);
+      mask.remove();
+      showBackupProgress({ running: true, stage: "准备中" });
+      Sanyi.toast("备份开始了，在后台跑，别关页面", "success");
+      pollBackup(true);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = "开始备份";
+      Sanyi.toast(e.message, "error");
+    }
+  };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+}
+
+// 打诊断包：点一下先起任务，然后每 2 秒问一次打到哪一步了。
+// 以前是同步等到底，站点和日志一多要十几秒，页面一直没反应。
+async function createDiag() {
+  const btn = document.querySelector('[data-act="diag"]');
+  const baseText = btn ? btn.textContent : "";
+  try {
+    const d = await Sanyi.api("/api/diagnose", "POST");
+    if (btn) { btn.disabled = true; btn.textContent = "正在打包…"; }
+    Sanyi.toast(d.msg || "开始打包了");
+    let waited = 0;
+    const timer = setInterval(async () => {
+      waited += 2;
+      let j;
+      try { j = await Sanyi.api("/api/diagnose/job"); } catch (e) { return; }
+      if (j.running) {
+        if (btn) btn.textContent = (j.stage || "正在打包") + "（已经等了 " + waited + " 秒）";
+        return;
+      }
+      clearInterval(timer);
+      if (btn) { btn.disabled = false; btn.textContent = baseText; }
+      if (j.error) { Sanyi.toast(j.error, "error"); return; }
+      if (j.ok) {
+        Sanyi.toast(j.stage || "诊断包已生成", "success");
+        loadDiags();
+        return;
+      }
+      Sanyi.toast("没查到进度，可能面板刚重启过。刷新看看打没打成", "error");
+    }, 2000);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = baseText; }
+    Sanyi.toast(e.message, "error");
+  }
+}
+
+document.getElementById("backup-body").addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el) return;
+  const id = el.dataset.id;
+  if (el.dataset.act === "del") {
+    const ok = await Sanyi.confirmDialog({ title: "删除备份", message: "删掉就找不回来了，确定吗？" });
+    if (!ok) return;
+    try {
+      await Sanyi.api(`/api/backups/${id}`, "DELETE");
+      Sanyi.toast("已删除"); loadBackups();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  } else if (el.dataset.act === "restore") {
+    const ok = await Sanyi.confirmDialog({
+      title: "恢复备份",
+      message:
+        "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
+        "<br><br><b>全量包还会把面板账号一起换回备份那一刻。</b>" +
+        "你现在用的这个账号和密码不受影响（恢复完还能接着用），" +
+        "但其它账号、以及你后来改过的密码，都会变成备份时的样子。" +
+        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。",
+    });
+    if (!ok) return;
+    try {
+      const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");
+      Sanyi.toast(d.msg || "恢复完成"); loadBackups();
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+  }
+});
+
+document.getElementById("diag-body").addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-act]");
+  if (!el || el.dataset.act !== "del") return;
+  const ok = await Sanyi.confirmDialog({ title: "删除诊断包", message: "确定删除吗？" });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/diagnose/${el.dataset.id}`, "DELETE");
+    Sanyi.toast("已删除"); loadDiags();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+});
+
+loadBackups();
+loadDiags();
+loadEncryption();
+loadHealth();
+loadMirror();
+loadStorage();
+// 重新打开页面时如果后台还有备份在跑，接着显示进度（不再弹旧结果）
+(async () => {
+  try {
+    const s = await Sanyi.api("/api/backups/status");
+    showBackupProgress(s);
+    if (s.running) pollBackup(false);
+  } catch (e) {}
+})();
+</script>
+{{end}}

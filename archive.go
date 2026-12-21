@@ -1,0 +1,341 @@
+// 打包/解包工具：标准库 tar.gz，解包带路径穿越防护。
+package main
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// archiveEntry 一个待打包条目：磁盘路径 src，归档内名字 name
+type archiveEntry struct {
+	src  string
+	name string
+}
+
+// createTarGz 把条目打成 tar.gz 写到 dst（明文，诊断包这类不敏感的东西用它）
+func createTarGz(dst string, entries []archiveEntry) error {
+	return createTarGzOpt(dst, entries, false)
+}
+
+// createTarGzOpt 同上，但可以选择加密。
+//
+// 先打成临时文件、再整包加密写进 dst：中途断电最多留一个 .part 垃圾，
+// 不会出现"目标文件在那儿、解开却是半截"的情况——那种包最难查，也最容易被当成好包。
+func createTarGzOpt(dst string, entries []archiveEntry, encrypt bool) error {
+	tmp := dst + ".part"
+	f, err := os.Create(tmp) // #nosec G304 -- 归档目标由调用方的站点路径 + 固定后缀拼出
+	if err != nil {
+		return err
+	}
+	cleanup := func() { f.Close(); _ = os.Remove(tmp) }
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+
+	for _, e := range entries {
+		if err := addToTar(tw, e); err != nil {
+			cleanup()
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if !encrypt {
+		return os.Rename(tmp, dst)
+	}
+	key, kerr := backupKeyEnsure()
+	if kerr != nil {
+		_ = os.Remove(tmp)
+		return kerr
+	}
+	in, err := os.Open(tmp) // #nosec G304 -- 刚生成的临时包
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- 备份目录 + 本程序生成的文件名
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	enc, err := newBackupEncWriter(out, key)
+	if err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		_ = os.Remove(tmp)
+		return err
+	}
+	if _, err := io.Copy(enc, in); err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		_ = os.Remove(tmp)
+		return fmt.Errorf("加密写盘失败（磁盘满了？）：%w", err)
+	}
+	if err := enc.Close(); err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		_ = os.Remove(tmp)
+		return err
+	}
+	_ = os.Chmod(dst, 0o600)
+	return os.Remove(tmp)
+}
+
+func addToTar(tw *tar.Writer, e archiveEntry) error {
+	info, err := os.Lstat(e.src)
+	if err != nil {
+		// 条目不存在就跳过，不因为一个文件失败整包作废
+		return nil
+	}
+	// 软链接：只存链接本身，不顺着指出去
+	if info.Mode()&os.ModeSymlink != 0 {
+		link, err := os.Readlink(e.src)
+		if err != nil {
+			return err
+		}
+		hdr, err := tar.FileInfoHeader(info, link)
+		if err != nil {
+			return err
+		}
+		hdr.Name = e.name
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		return nil
+	}
+	if !info.IsDir() {
+		hdr, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = e.name
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		in, err := os.Open(e.src)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(tw, in)
+		in.Close()
+		return err
+	}
+	return filepath.WalkDir(e.src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		// rel 相对目录自身：根条目是 "."，拼回 e.name 不重复
+		rel, err := filepath.Rel(e.src, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		hdr, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = filepath.ToSlash(filepath.Join(e.name, rel))
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		if d.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		// #nosec G122,G304 -- 遍历根由调用方给出，条目名来自 ReadDir，拿到的绝对路径已过 safePath 校验
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(tw, in)
+		in.Close()
+		return err
+	})
+}
+
+// extractTarGz 解包到 destRoot，任何条目想指出去都拒绝（tar slip）
+// 一个正常的站点备份不会有两万个以上的文件条目；
+// 超过这个数多半是异常包（或压缩炸弹），先拦下来再说。
+// 抽成变量是为了测试能把阈值临时调小，造出"文件太多"的现场。
+var maxArchiveEntries = 200000
+
+// archiveFootprint 只读地过一遍包，算出"解开后总共多大、有多少个条目"。
+// 不写盘，纯粹为了在动手前知道这一包要占多大地方——
+// 拿自己的大备份往小磁盘上恢复，是会把盘写满、连面板一起带死的。
+func archiveFootprint(archive string) (int64, int, error) {
+	// 加密过的备份包要先解开再数；明文包原样放过。
+	f, err := openBackupPlain(archive)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return 0, 0, fmt.Errorf("备份包格式不对")
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	var total int64
+	count := 0
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return 0, 0, fmt.Errorf("备份包读不完整")
+		}
+		count++
+		if count > maxArchiveEntries {
+			return total, count, fmt.Errorf("这个包里有超过 %d 个文件，不像是正常备份，已停止", maxArchiveEntries)
+		}
+		if hdr.Size > 0 {
+			total += hdr.Size
+			if total < 0 { // 溢出兜底：算不准就当作无限大
+				total = 1 << 62
+			}
+		}
+	}
+	return total, count, nil
+}
+
+// checkArchiveFits 动手前先算账：这包解开要多少地方，目标盘还剩多少。
+// 宁可一句话拒绝，也不要解到一半把盘写满——那时候面板自己也写不了数据了。
+func checkArchiveFits(archive, destRoot string) error {
+	total, count, err := archiveFootprint(archive)
+	if err != nil {
+		return err
+	}
+	if total <= 0 {
+		return nil // 只有目录条目或者空包，没什么可算的
+	}
+	free := freeBytesAt(destRoot)
+	if free <= 0 {
+		return nil // 空间查不出来就别拦着，后面写失败会报错
+	}
+	// 留一成余量：解压过程中系统自己也在写日志。
+	if total > free*9/10 {
+		return fmt.Errorf("这个包解开要占 %s，可目标盘只剩 %s（里面还有 %d 个文件）。"+
+			"先腾出空间再来，这次一个文件都没动", humanSize(total), humanSize(free), count)
+	}
+	return nil
+}
+
+// skipLinks 为 true 时，包里的软链接一个都不落盘（搬迁用）。
+//
+// 为什么搬迁要跳：包是外人给的，里面塞一个 foo -> /etc/shadow，
+// 落盘之后 nginx 默认会把目标内容原样吐到公网上。自己打的备份包则要保留，
+// 软的链接也是站点的一部分（wp-content/cache 之类）。
+//
+// 跳过而不是整包拒绝：从别的面板搬来的站经常带几个无害的软链接，整包拒了用户就卡死在这，
+// 而且他也不知道怎么改包。跳过了顶多少一个链接，站照样能跑。
+func extractTarGz(archive, destRoot string, skipLinks bool) (skipped int, err error) {
+	if err := checkArchiveFits(archive, destRoot); err != nil {
+		return 0, err
+	}
+	// 加密过的备份包在这里自动解开；明文老包、用户上传的普通包原样放过。
+	f, err := openBackupPlain(archive)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return 0, fmt.Errorf("备份包格式不对")
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	rootAbs, err := filepath.Abs(destRoot)
+	if err != nil {
+		return 0, err
+	}
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return skipped, fmt.Errorf("备份包读不完整")
+		}
+		// 名字清洗：不许绝对路径、不许 ..
+		name := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		if strings.HasPrefix(name, "/") || strings.Contains(name, "../") {
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
+		}
+		target := filepath.Join(rootAbs, name)
+		targetAbs, err := filepath.Abs(target)
+		if err != nil {
+			return skipped, err
+		}
+		if !isWithin(rootAbs, targetAbs) {
+			return skipped, fmt.Errorf("备份包里有越界路径，已停止")
+		}
+
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, os.FileMode(hdr.Mode)); err != nil {
+				return skipped, err
+			}
+		case tar.TypeSymlink:
+			if skipLinks {
+				skipped++
+				continue
+			}
+			link := hdr.Linkname
+			if filepath.IsAbs(link) || strings.Contains(link, "..") {
+				return skipped, fmt.Errorf("备份包里有越界链接，已停止")
+			}
+			_ = os.MkdirAll(filepath.Dir(target), 0o755)
+			_ = os.Remove(target)
+			if err := os.Symlink(link, target); err != nil {
+				return skipped, err
+			}
+		default:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return skipped, err
+			}
+			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
+				os.FileMode(hdr.Mode))
+			if err != nil {
+				return skipped, err
+			}
+			if _, err := io.Copy(out, tr); err != nil { // #nosec G110 -- 解压前已由 checkArchiveFits 预估并比对磁盘剩余空间，tar 头声明的长度也限制了单文件读取
+				out.Close()
+				return skipped, err
+			}
+			out.Close()
+		}
+	}
+	return skipped, nil
+}
+
+func isWithin(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}

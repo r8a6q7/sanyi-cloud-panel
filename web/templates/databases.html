@@ -1,0 +1,579 @@
+{{define "page_title"}}数据库{{end}}
+{{define "crumb"}}网站存数据的地方（可选功能，不懂可以先跳过）{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>数据库是什么、怎么建</b>普通静态网页用不到，可以跳过</summary>
+  <div class="fold-body">
+<b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
+  <b>两种建法：</b>在「我的网站」给站点点「装博客」，会自动建好独立的库；
+  也可以在这一页点右上角「新建数据库」手动建。自己建的库只允许本机连接，外面摸不到 3306 端口。库要是在别的服务器上（云数据库、另一台机器），点右上角「连一个外部库」。
+  </div>
+</details>
+
+<div class="hint-box" id="db-external" style="display:none;border-color:#f59e0b55;background:#f59e0b14;font-size:13px"></div>
+
+<div class="page-actions" style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
+  <button class="btn" onclick="newExtDb()" title="库在别的服务器或云数据库上，面板只记住它、连得上、能给网站用；建库删库备份都不管">＋ 连一个外部库</button>
+  <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
+</div>
+
+<div class="grid grid-2" style="margin-bottom:16px">
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#3b82f6"></span>数据库总数</div>
+    <div class="value" id="db-count">{{len .Databases}}</div>
+    <div class="extra">面板已经接管的数据库</div>
+  </div>
+  <div class="card stat-card">
+    <div class="label"><span class="dot" style="background:#22c55e"></span>默认字符集</div>
+    <div class="value" style="font-size:22px">utf8mb4</div>
+    <div class="extra">支持 emoji 与中文全字符集</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>库名</th><th>状态</th><th>大小</th><th>给哪个网站</th><th>账号</th><th>能从哪连</th><th>创建时间</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Databases}}
+        <tr>
+          <td class="mono"><b>{{.Name}}</b></td>
+          <td>{{if .External}}<span class="tag tag-blue" title="库在别的机器上，面板只管连得上、能给站用">外部库</span>{{else if index $.RealDbs .Name}}<span class="tag tag-green">正常</span>{{else}}<span class="tag tag-red">库里没找到</span>{{end}}</td>
+          <td class="mono">{{if .External}}—{{else if index $.DbSizes .Name}}{{index $.DbSizes .Name}} MB{{else}}-{{end}}</td>
+          <td>{{if .SiteName}}{{.SiteName}}{{else}}<span style="color:var(--text-2)">未关联</span>{{end}}</td>
+          <td class="mono">{{if .Account}}{{.Account}}{{else}}-{{end}}</td>
+          <td class="mono">{{if .External}}<span class="tag tag-blue">{{.Host}}{{if .Port}}:{{.Port}}{{end}}</span>{{else}}<span class="tag tag-green">仅本机</span>{{end}}</td>
+          <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">换绑网站</button>
+              {{if .External}}
+              <button class="btn btn-sm" onclick="testExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">测一下</button>
+              <button class="btn btn-sm btn-danger" onclick="forgetExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">忘掉</button>
+              {{else}}
+              <button class="btn btn-sm" onclick="exportDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">导出一份</button>
+              <button class="btn btn-sm" onclick="passDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">改密码</button>
+              <button class="btn btn-sm btn-danger" onclick="delDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点右上角「新建数据库」，或去「我的网站」给站点点「装博客」</p></div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" id="db-bak-card" style="margin-top:16px">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div>
+      <h3 style="margin:0 0 4px">数据库自动备份</h3>
+      <div style="font-size:13px;color:var(--text-2);margin-top:6px">
+        到点自己导一份，只留最近几份，老的自动删。备份文件放在 <span class="mono" id="db-bak-dir">数据目录/dbbackups</span>，占的是这台机器的磁盘。
+        网站文件那套备份管不到库里的数据——文章、订单、用户都在库里，库丢了网站就是个空壳。
+      </div>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="addDbBak()">＋ 加一条自动备份</button>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>库名</th><th>多久备一次</th><th>留几份</th><th>状态</th><th>上次结果</th><th>已备份</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody id="db-bak-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" id="db-trash-card" style="display:none;margin-top:16px">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <div>
+      <h3 style="margin:0 0 4px">删掉的库</h3>
+      <div style="font-size:13px;color:var(--text-2)">
+        每次删库，面板会先自动留一份备份，<b id="db-trash-days">30</b> 天之内点「捞回来」就能原样恢复。过了期限自动清掉。
+      </div>
+    </div>
+    <div class="mono" style="font-size:13px;color:var(--text-2)">已占用 <b id="db-trash-used">-</b> / 上限 <span id="db-trash-quota">-</span></div>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>库名</th><th>原来给哪个站</th><th>大小</th><th>什么时候删的</th><th>留到</th><th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody id="db-trash-body"></tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+// 手动导出一份 SQL：挑表、挑存到哪儿。
+// 跟上面那个「数据库自动备份」不是一回事——那个是定时整库、只留几份；
+// 这个是现在就要一份，可以只挑两张表，也可以直接落到自己指定的目录。
+async function exportDb(id, name) {
+  let tables = [];
+  try {
+    const d = await Sanyi.api(`/api/databases/${id}/tables`);
+    tables = (d && d.tables) || [];
+  } catch (e) { return Sanyi.toast(e.message, "error"); }
+  if (!tables.length) return Sanyi.toast(`"${name}"里一张表都没有，没什么可导的`, "error");
+
+  const rows = tables.map((t, i) => `<label class="bk-row" style="display:flex;gap:8px;align-items:center;padding:4px 0;font-family:var(--mono,monospace);font-size:13px">
+      <input type="checkbox" class="db-t" value="${Sanyi.escAttr(t)}" checked data-i="${i}"/>
+      <span>${Sanyi.esc(t)}</span>
+    </label>`).join("");
+
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:560px">
+      <div class="modal-head"><h3>导出一份「${Sanyi.esc(name)}」的 SQL</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body">
+        <div class="form-desc">默认整库都勾上了，去掉不想带的。导出来是标准 SQL 文件，能拿 phpMyAdmin 或者命令行 source 回去。</div>
+        <div class="field">
+          <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" id="db-t-all" checked/><span>全选（共 ${tables.length} 张表）</span>
+          </label>
+        </div>
+        <div class="field" style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px">
+          ${rows}
+        </div>
+        <div class="field">
+          <label>存到哪个目录</label>
+          <input id="db-ex-dir" placeholder="留空就存面板自己的备份目录，导完在「备份」页能下载"/>
+          <span class="hint">填了就得是完整绝对路径，比如 /mnt/nas/导出；目录不存在会自动建。存这儿的文件不进备份列表。</span>
+        </div>
+        <div class="field">
+          <label>文件名</label>
+          <input id="db-ex-name" value="${Sanyi.escAttr(name + "-手动-" + (new Date().toISOString().slice(0, 10))) }.sql"/>
+          <span class="hint">同名文件已经存在会拦住，不会覆盖。</span>
+        </div>
+        <div id="db-ex-result" style="display:none;font-size:13px;line-height:1.9"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>先不</button>
+        <button class="btn btn-primary" id="db-ex-go">开始导出</button>
+      </div>
+    </div>`
+  );
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  const allBox = mask.querySelector("#db-t-all");
+  const boxes = Array.from(mask.querySelectorAll(".db-t"));
+  allBox.onchange = () => boxes.forEach((b) => { b.checked = allBox.checked; });
+  boxes.forEach((b) => { b.onchange = () => { allBox.checked = boxes.every((x) => x.checked); }; });
+
+  const btn = mask.querySelector("#db-ex-go");
+  btn.onclick = async () => {
+    const picked = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (!picked.length) return Sanyi.toast("一张表都没勾，没东西可导", "error");
+    const dir = (mask.querySelector("#db-ex-dir").value || "").trim();
+    const fileName = (mask.querySelector("#db-ex-name").value || "").trim();
+    btn.disabled = true;
+    btn.textContent = "正在导，表大的话要等一会…";
+    try {
+      const d = await Sanyi.api(`/api/databases/${id}/export`, "POST", { tables: picked, dir, name: fileName });
+      const box = mask.querySelector("#db-ex-result");
+      box.style.display = "block";
+      box.innerHTML = `<b>导好了</b><br>存到：<span class="mono">${Sanyi.esc(d.path)}</span><br>大小：${Sanyi.esc(d.size_str || "")}　内容：${Sanyi.esc(d.what || "")}`
+        + (d.download ? `<br><a class="btn btn-sm" href="${Sanyi.escAttr(d.download)}">下载这份 SQL</a>` : "")
+        + (d.download ? "" : `<br><span style="color:var(--text-2)">存在你指定的目录里，面板不登记，自己去那儿取。</span>`);
+      btn.textContent = "再导一份";
+      btn.disabled = false;
+      Sanyi.toast(d.message || "导好了");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+      btn.textContent = "开始导出";
+    }
+  };
+}
+
+async function newDb() {
+  // 先拿站点列表，让用户能顺手把库绑到站上——不绑的话，备份那个站不会带上这个库
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const siteOpts = [{ value: "", label: "不绑网站（独立库）" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain}）` })));
+
+  Sanyi.formDialog({
+    title: "新建数据库",
+    fields: [
+      { name: "name", label: "数据库名", placeholder: "例如 myshop", hint: "3-32 位，小写字母开头，只能含小写字母、数字、下划线" },
+      { name: "site_name", label: "给哪个网站用", type: "select", options: siteOpts, hint: "绑上之后，备份这个网站会把这个库一起带走" },
+      { name: "account", label: "登录账号（留空则跟库名一样）", placeholder: "默认与库名相同", advanced: true },
+      { name: "password", label: "登录密码（留空自动生成 24 位强密码）", type: "password", advanced: true },
+      { name: "remark", label: "备注（给自己看的）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.name) return Sanyi.toast("数据库名得填", "error");
+      try {
+        await Sanyi.api("/api/databases", "POST", data);
+        Sanyi.toast("数据库已建好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+// 连一个外部库：库在别的服务器或云数据库上。
+// 面板只做三件事——记住它、连一下确认通、给网站用。建库删库备份一概不管。
+async function newExtDb() {
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const siteOpts = [{ value: "", label: "先不绑网站" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain || "没绑域名"}）` })));
+  Sanyi.formDialog({
+    title: "连一个外部数据库",
+    desc: "库和账号得先在那台机器上建好，面板这边只负责连上去。建库、删库、备份面板都不做，那些要在那台机器上操作。",
+    fields: [
+      { name: "host", label: "数据库地址", placeholder: "例如 db.example.com 或 10.0.0.8",
+        hint: "只填域名或 IP，不要带 http:// 和端口号" },
+      { name: "port", label: "端口", placeholder: "3306", advanced: true, hint: "MySQL / MariaDB 默认 3306，不填就是它" },
+      { name: "name", label: "库名", placeholder: "那台机器上已经建好的库名" },
+      { name: "account", label: "账号", placeholder: "能连这个库的账号" },
+      { name: "password", label: "密码", type: "password" },
+      { name: "site_name", label: "给哪个网站用（可以先不选）", type: "select", options: siteOpts,
+        hint: "选了以后，给这个站装 WordPress 时会问你要不要用这个库" },
+      { name: "remark", label: "备注（给自己看的）", advanced: true },
+    ],
+    onSubmit: async (data) => {
+      if (!data.host || !data.name || !data.account) return Sanyi.toast("地址、库名、账号都得填", "error");
+      try {
+        await Sanyi.api("/api/databases/external", "POST", data);
+        Sanyi.toast("连上了，已经记下来");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function testExtDb(id, name) {
+  Sanyi.toast("正在连，稍等…");
+  try {
+    const d = await Sanyi.api(`/api/databases/${id}/test`, "POST");
+    Sanyi.toast(`"${name}"还通，用了 ${d && d.ms != null ? d.ms : "几"} 毫秒`);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function forgetExtDb(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "不再记着这个外部库",
+    message: `面板只是把"${Sanyi.esc(name)}"这条记录忘掉。<br><b>那台机器上的库和数据一点都不会动</b>，正在用它的网站也照常能开（地址写在站里的配置文件里）。只是面板以后不再替它记着，也查不了这一项通不通了。`,
+    okText: "忘掉，不动库",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/databases/${id}`, "DELETE");
+    Sanyi.toast("忘掉了，那台机器上的库还在");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function bindDb(id, name, curSite) {
+  let sites = [];
+  try { sites = (await Sanyi.api("/api/sites")) || []; } catch (e) {}
+  const opts = [{ value: "", label: "不绑网站（独立库）" }]
+    .concat(sites.map((s) => ({ value: s.name, label: `${s.name}（${s.domain}）` })));
+  Sanyi.formDialog({
+    title: `"${name}"绑到哪个网站`,
+    fields: [
+      { name: "site_name", label: "给哪个网站用", type: "select", value: curSite || "", options: opts,
+        hint: "绑上之后，备份这个网站会把这个库一起带走；不绑就是独立库，要单独勾" },
+    ],
+    onSubmit: async (data) => {
+      try {
+        await Sanyi.api(`/api/databases/${id}`, "PUT", { site_name: data.site_name });
+        Sanyi.toast("已更新");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+function passDb(id, name) {
+  Sanyi.formDialog({
+    title: `改"${name}"的密码`,
+    fields: [
+      { name: "password", label: "新密码", type: "password", placeholder: "8-64 位", hint: "改完会自动把新密码写进绑定网站的 wp-config.php（原文件留一份备份），不用你手动改" },
+    ],
+    onSubmit: async (data) => {
+      if (!data.password || data.password.length < 8) return Sanyi.toast("新密码至少 8 位", "error");
+      try {
+        await Sanyi.api(`/api/databases/${id}/password`, "POST", { password: data.password });
+        Sanyi.toast("密码已改好");
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+    },
+  });
+}
+
+async function delDb(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删除数据库",
+    message: `确定删掉"${Sanyi.esc(name)}"吗？<br>面板会先自动留一份备份，<b>30 天内还能从下面「删掉的库」里捞回来</b>。过了期限就真没了。`,
+    okText: "删除，留一份备份",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/databases/${id}`, "DELETE");
+    Sanyi.toast("库删了，备份放在下面「删掉的库」里");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// ---------- 数据库自动备份 ----------
+// 周期用下拉选，省得让人背 cron 五段式；真要自己写的塞在「高级」里。
+const DB_BAK_PRESETS = [
+  { value: "0 3 * * *", label: "每天凌晨 3 点" },
+  { value: "0 2 * * *", label: "每天凌晨 2 点" },
+  { value: "0 */6 * * *", label: "每 6 小时（整点）" },
+  { value: "0 * * * *", label: "每小时（整点）" },
+  { value: "0 4 * * 1", label: "每周一凌晨 4 点" },
+  { value: "0 4 1 * *", label: "每月 1 号凌晨 4 点" },
+];
+
+function dbBakPeriodText(t) {
+  const hit = DB_BAK_PRESETS.find((p) => p.value === t);
+  if (hit) return hit.label;
+  return "自己填的：" + t;
+}
+
+async function loadDbBak() {
+  const body = document.getElementById("db-bak-body");
+  if (!body) return;
+  let d = null;
+  try { d = await Sanyi.api("/api/db-backups"); } catch (e) { return; }
+  if (!d) return;
+  const dirBox = document.getElementById("db-bak-dir");
+  if (dirBox && d.dir) dirBox.textContent = d.dir;
+  window.__dbBakCands = d.candidates || [];
+  const plans = d.plans || [];
+  if (!plans.length) {
+    body.innerHTML = `<tr><td colspan="7"><div class="empty"><p>还没配自动备份。库里的数据丢了就真没了，建议给重要的库配一条：一天备一次、留 7 份，占不了多少地方</p></div></td></tr>`;
+    return;
+  }
+  body.innerHTML = plans.map((p) => {
+    let state;
+    if (!p.db_exists) state = '<span class="tag tag-red" title="库已经被删了，这条计划已自动停用">库不在了</span>';
+    else if (p.enabled === 1) state = '<span class="tag tag-green">开着</span>';
+    else state = '<span class="tag" style="background:#6b728022;color:var(--text-2)">已停用</span>';
+
+    let last;
+    if (p.last_err) {
+      last = `<span style="color:#dc2626;word-break:break-all">失败：${Sanyi.esc(p.last_err)}</span>`;
+    } else if (p.last_ok) {
+      last = `<span style="color:#16a34a">成功</span> <span class="mono" style="color:var(--text-2)">${Sanyi.esc(p.last_ok)}</span>`;
+    } else {
+      last = '<span style="color:var(--text-2)">还没跑过</span>';
+    }
+    const files = p.file_cnt
+      ? `${p.file_cnt} 份 · ${Sanyi.fmtSize(p.dir_bytes)}`
+      : '<span style="color:var(--text-2)">0 份</span>';
+    const toggleText = p.enabled === 1 ? "停用" : "启用";
+    return `
+      <tr>
+        <td class="mono"><b>${Sanyi.esc(p.db_name)}</b></td>
+        <td>${Sanyi.esc(dbBakPeriodText(p.timing))}</td>
+        <td class="mono">${p.keep} 份</td>
+        <td>${state}</td>
+        <td style="font-size:13px">${last}</td>
+        <td class="mono" style="font-size:13px">${files}</td>
+        <td><div class="ops" style="justify-content:flex-end">
+          <button class="btn btn-sm" onclick="runDbBak(${p.id}, this.dataset.name)" data-name="${Sanyi.escAttr(p.db_name)}">立即备份</button>
+          <button class="btn btn-sm" onclick="showDbBakFiles(${p.id}, this.dataset.name)" data-name="${Sanyi.escAttr(p.db_name)}">看文件</button>
+          <button class="btn btn-sm" onclick="editDbBak(${p.id}, this.dataset.name, this.dataset.timing, this.dataset.keep, this.dataset.enabled)" data-name="${Sanyi.escAttr(p.db_name)}" data-timing="${Sanyi.escAttr(p.timing)}" data-keep="${p.keep}" data-enabled="${p.enabled}">改设置</button>
+          <button class="btn btn-sm btn-danger" onclick="delDbBak(${p.id}, this.dataset.name)" data-name="${Sanyi.escAttr(p.db_name)}">删除</button>
+        </div></td>
+      </tr>`;
+  }).join("");
+}
+
+function addDbBak() {
+  const cands = window.__dbBakCands || [];
+  if (!cands.length) return Sanyi.toast("这台机器上还没有库，先去建一个", "error");
+  if (document.getElementById("db-bak-body") && (document.getElementById("db-bak-body").innerText || "").indexOf("还没配") >= 0) {
+    // 第一次配，什么都不用提醒
+  }
+  Sanyi.formDialog({
+    title: "加一条数据库自动备份",
+    desc: "到点面板自己导出一份 SQL，只留最近几份，老的自动删。备份文件在本机磁盘上，想更保险可以另外同步到别的机器。",
+    fields: [
+      {
+        name: "db_name", label: "备份哪个库", type: "select",
+        options: cands.map((c) => ({ value: c.name, label: c.name + (c.site_name ? "（给 " + c.site_name + " 用）" : "") })),
+      },
+      {
+        name: "preset", label: "多久备一次", type: "select", value: "0 3 * * *",
+        options: DB_BAK_PRESETS.map((p) => ({ value: p.value, label: p.label })),
+      },
+      { name: "keep", label: "留几份（1-60）", value: "7", hint: "一天备一次、留 7 份就是最近一周的都有。再老的自动删" },
+      { name: "timing", label: "自己填周期（填了就盖过上面的）", advanced: true, placeholder: "0 3 * * *", hint: "分 时 日 月 周。只认 *、数字、1-5 这种区间、*/6 这种间隔，不认 mon、jan" },
+    ],
+    onSubmit: async (data) => {
+      const timing = (data.timing || "").trim() || data.preset;
+      const keep = Number(data.keep || 7);
+      try {
+        await Sanyi.api("/api/db-backups", "POST", { db_name: data.db_name, timing, keep, enabled: true });
+        Sanyi.toast("加好了，到点会自动备份");
+        loadDbBak();
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+    },
+  });
+}
+
+function editDbBak(id, name, timing, keep, enabled) {
+  const on = String(enabled) === "1";
+  Sanyi.formDialog({
+    title: "改「" + name + "」的备份",
+    fields: [
+      {
+        name: "preset", label: "多久备一次", type: "select", value: timing,
+        options: DB_BAK_PRESETS.concat([{ value: timing, label: "保持现在的：" + timing }])
+          .filter((p, i, arr) => arr.findIndex((x) => x.value === p.value) === i)
+          .map((p) => ({ value: p.value, label: p.label })),
+      },
+      { name: "keep", label: "留几份（1-60）", value: String(keep) },
+      {
+        name: "enabled", label: "还继续自动跑吗", type: "select", value: on ? "1" : "0",
+        options: [{ value: "1", label: "继续跑" }, { value: "0", label: "先停用" }],
+      },
+      { name: "timing", label: "自己填周期（填了就盖过上面的）", advanced: true, placeholder: timing, hint: "分 时 日 月 周" },
+    ],
+    onSubmit: async (data) => {
+      const t = (data.timing || "").trim() || data.preset;
+      try {
+        await Sanyi.api(`/api/db-backups/${id}`, "POST", {
+          db_name: name, timing: t, keep: Number(data.keep), enabled: String(data.enabled) === "1",
+        });
+        Sanyi.toast("改好了");
+        loadDbBak();
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+    },
+  });
+}
+
+async function delDbBak(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "删掉这条自动备份",
+    message: `「${Sanyi.esc(name)}」以后不再自动备份了。<br><br>已经备份出来的文件<b>不会删</b>，还在磁盘上，需要的话可以先去「看文件」记下路径。`,
+    okText: "删除计划",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/db-backups/${id}`, "DELETE");
+    Sanyi.toast("计划删了，备份文件都还在");
+    loadDbBak();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function runDbBak(id, name) {
+  try {
+    await Sanyi.api(`/api/db-backups/${id}/run`, "POST");
+    Sanyi.toast("开始备份「" + name + "」了，跑完这里会显示结果，稍等几秒刷新看");
+    setTimeout(loadDbBak, 3000);
+    setTimeout(loadDbBak, 8000);
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function showDbBakFiles(id, name) {
+  let d = null;
+  try { d = await Sanyi.api(`/api/db-backups/${id}/files`); } catch (e) { return Sanyi.toast(e.message, "error"); }
+  const items = (d && d.items) || [];
+  let msg;
+  if (!items.length) {
+    msg = "这个库还没有备份文件。点「立即备份」现在导一份，或者等到点自动跑。";
+  } else {
+    msg = `<div style="max-height:320px;overflow:auto;font-size:13px">
+      ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+        <span class="mono">${Sanyi.esc(f.name)}</span>
+        <span style="color:var(--text-2)"> · ${Sanyi.fmtSize(f.size)} · ${Sanyi.esc(f.mod_time)}</span>
+        <div class="mono" style="color:var(--text-2);word-break:break-all;font-size:12px">${Sanyi.esc(f.path)}</div>
+      </div>`).join("")}
+    </div>`;
+  }
+  Sanyi.confirmDialog({ title: "「" + name + "」已经备份出来的文件", message: msg, okText: "知道了", cancelText: "关闭" });
+}
+
+// ---------- 删掉的库（删库前自动留的备份） ----------
+async function loadDbTrash() {
+  const card = document.getElementById("db-trash-card");
+  const body = document.getElementById("db-trash-body");
+  if (!card || !body) return;
+  let d = null;
+  try { d = await Sanyi.api("/api/db-trash"); } catch (e) { return; }
+  if (!d || !d.items || !d.items.length) { card.style.display = "none"; return; }
+  card.style.display = "";
+  document.getElementById("db-trash-days").textContent = d.keep_days;
+  document.getElementById("db-trash-used").textContent = d.used_text;
+  document.getElementById("db-trash-quota").textContent = d.quota_text;
+  body.innerHTML = d.items.map((t) => `
+    <tr>
+      <td class="mono"><b>${Sanyi.esc(t.name)}</b></td>
+      <td>${t.site_name ? Sanyi.esc(t.site_name) : '<span style="color:var(--text-2)">未关联</span>'}</td>
+      <td class="mono">${Sanyi.esc(t.size_text)}</td>
+      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}${t.deleted_by ? " · " + Sanyi.esc(t.deleted_by) : ""}</td>
+      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.expire_at)}</td>
+      <td><div class="ops" style="justify-content:flex-end">
+        <button class="btn btn-sm" onclick="restoreDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">捞回来</button>
+        <button class="btn btn-sm btn-danger" onclick="purgeDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">彻底删</button>
+      </div></td>
+    </tr>`).join("");
+}
+
+async function restoreDbTrash(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "把库捞回来",
+    message: `要恢复"${Sanyi.esc(name)}"吗？库和数据会一起重建，原来的账号密码照旧能用。`,
+    okText: "恢复",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/db-trash/${id}/restore`, "POST");
+    Sanyi.toast("库已经捞回来了");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+async function purgeDbTrash(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "彻底删掉备份",
+    message: `"${Sanyi.esc(name)}"的这份备份要彻底删掉吗？<b>删了就真没了，以后再也捞不回来</b>。`,
+    okText: "彻底删除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/db-trash/${id}`, "DELETE");
+    Sanyi.toast("备份已彻底删掉");
+    loadDbTrash();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 这台机器上可能有面板接手之前就存在的库。列出来告诉用户"它们在这儿，我不碰"，
+// 免得用户以为自己少看了几个库，或者以为面板把它们弄丢了。
+(async function () {
+  try {
+    const d = await Sanyi.api("/api/guard/status");
+    if (!d || !d.db_count) return;
+    const box = document.getElementById("db-external");
+    if (!box) return;
+    box.style.display = "";
+    box.innerHTML =
+      `这台机器上还有 <b>${d.db_count}</b> 个数据库不归面板管：` +
+      `<span style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</span>。` +
+      `面板不会动它们，也不会出现在上面的表里；要用请自己手工接过来。`;
+  } catch (e) {}
+})();
+
+loadDbTrash();
+loadDbBak();
+</script>
+{{end}}

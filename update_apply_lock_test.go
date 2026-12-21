@@ -1,0 +1,195 @@
+package main
+
+// 「点升级」这条：下载十几兆、验签、写脚本、交 systemd，全程在锁外；
+// 写锁只包最后记日志那一下。
+//
+// 两件事要钉住：
+//   1. 准备阶段（下载/校验）外面绝对不能有全局锁——那时候是几秒到几十秒；
+//   2. 「面板升级」这条日志必须落盘。以前它只 logOp 不 save，而升级本来就要
+//      重启面板，等于这条记录永远不会留在台账里，事后翻操作日志看不到谁升的级。
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// updateApplyPost 走真 storeGuard 点一次升级。
+func updateApplyPost(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	h := storeGuard(http.HandlerFunc(apiUpdateApply))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, testReq("POST", "/api/update/apply", "{}"))
+	return w
+}
+
+// stubUpgrade 把升级里所有"碰机器/碰网络"的地方换成替身，返回过程记录。
+type upgradeStub struct {
+	lockFreeDuringStage bool
+	scriptPath          string
+	scriptBody          string
+}
+
+func stubUpgrade(t *testing.T, s *upgradeStub) {
+	t.Helper()
+
+	oldBase, oldData, oldPort := BaseDir, DataDir, Port
+	BaseDir = t.TempDir()
+	DataDir = t.TempDir()
+	Port = 7475
+	if err := os.MkdirAll(filepath.Join(BaseDir, "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { BaseDir, DataDir, Port = oldBase, oldData, oldPort })
+
+	oldFetch := updateFetchLatest
+	updateFetchLatest = func() (*updateRelease, error) {
+		return &updateRelease{Tag: "v99.0.0", Body: "测试版"}, nil
+	}
+	t.Cleanup(func() { updateFetchLatest = oldFetch })
+
+	oldStage := updateStageRun
+	updateStageRun = func(rel *updateRelease, arch, stage string) (*stagedUpdate, error) {
+		// 这里就是"下载 + 校验"那几秒到几十秒：外面不许有锁
+		if storeMu.TryLock() {
+			storeMu.Unlock()
+			s.lockFreeDuringStage = true
+		}
+		bin := filepath.Join(stage, "sanyi-panel.new")
+		web := filepath.Join(stage, "web.tar.gz")
+		if err := os.MkdirAll(stage, 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(bin, []byte("fake-bin"), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(web, []byte("fake-web"), 0o600); err != nil {
+			return nil, err
+		}
+		if !strings.Contains(rel.Version(), "99.") {
+			t.Errorf("下载时拿到的版本不对：%s", rel.Version())
+		}
+		return &stagedUpdate{Bin: bin, Web: web}, nil
+	}
+	t.Cleanup(func() { updateStageRun = oldStage })
+
+	oldSvc := updateServiceUnit
+	updateServiceUnit = func() string { return "sanyi-panel-test" }
+	t.Cleanup(func() { updateServiceUnit = oldSvc })
+
+	oldStart := updateStartUnit
+	updateStartUnit = func(unit, desc, scriptPath string) error {
+		s.scriptPath = scriptPath
+		if body, err := os.ReadFile(scriptPath); err == nil {
+			s.scriptBody = string(body)
+		}
+		if !strings.HasPrefix(unit, "sanyi-panel-upgrade-") {
+			t.Errorf("独立单元名不对：%s", unit)
+		}
+		return nil
+	}
+	t.Cleanup(func() { updateStartUnit = oldStart })
+
+	oldEuid := updateGeteuid
+	updateGeteuid = func() int { return 0 }
+	t.Cleanup(func() { updateGeteuid = oldEuid })
+}
+
+func TestUpdateApplyRunsOffGlobalLock(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+
+	w := updateApplyPost(t)
+
+	var resp struct {
+		Code int            `json:"code"`
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("返回不是合法 JSON：%s", w.Body.String())
+	}
+	if resp.Code != 0 || resp.Data["to"] != "99.0.0" {
+		t.Fatalf("该开始升级到 99.0.0：%s", w.Body.String())
+	}
+	if !stub.lockFreeDuringStage {
+		t.Fatal("下载校验那段占着全局锁，面板会卡几十秒")
+	}
+	if stub.scriptPath == "" || !strings.Contains(stub.scriptBody, "99.0.0") {
+		t.Fatalf("升级脚本没生成好：%q", stub.scriptBody)
+	}
+	// 结果文件要写成"进行中"，前端才有进度可轮询
+	res := readUpdateResult()
+	if res == nil || res.Phase != "PENDING" || res.Version != "99.0.0" {
+		t.Fatalf("升级结果文件没写成进行中：%+v", res)
+	}
+
+	// 操作日志：记了、写清从哪升到哪、而且落了盘
+	found := false
+	for _, op := range db.Ops {
+		if op.Action == "面板升级" && strings.Contains(op.Detail, "99.0.0") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("点了升级却没记操作日志")
+	}
+	saved, err := os.ReadFile(DBPath)
+	if err != nil || !strings.Contains(string(saved), "面板升级") {
+		t.Fatalf("升级日志没落盘，面板一重启就丢了：err=%v", err)
+	}
+}
+
+// 重复点：上一次还没跑完（结果文件是进行中）时，第二次要当场拦住，
+// 不能起两个升级脚本互相踩。
+func TestUpdateApplyRejectsWhilePreviousRunning(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+
+	if err := writeUpdateResult("PENDING", "99.0.0", "正在换程序"); err != nil {
+		t.Fatal(err)
+	}
+	started := false
+	oldStart := updateStartUnit
+	updateStartUnit = func(unit, desc, scriptPath string) error {
+		started = true
+		return nil
+	}
+	t.Cleanup(func() { updateStartUnit = oldStart })
+
+	w := updateApplyPost(t)
+	if !strings.Contains(w.Body.String(), "上一次升级还没跑完") {
+		t.Fatalf("该拦住重复点击：%s", w.Body.String())
+	}
+	if started {
+		t.Fatal("重复点击居然又起了一个升级单元")
+	}
+}
+
+// 版本比线上还新（自己编译的版本）时不许"升级"，免得把新程序换成旧的。
+func TestUpdateApplyRefusesDowngrade(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+
+	oldFetch := updateFetchLatest
+	updateFetchLatest = func() (*updateRelease, error) {
+		return &updateRelease{Tag: "v0.0.1"}, nil
+	}
+	t.Cleanup(func() { updateFetchLatest = oldFetch })
+
+	w := updateApplyPost(t)
+	if !strings.Contains(w.Body.String(), "不自动降级") {
+		t.Fatalf("该拒绝降级：%s", w.Body.String())
+	}
+	for _, op := range db.Ops {
+		if op.Action == "面板升级" {
+			t.Fatal("没升级却记了升级日志")
+		}
+	}
+}

@@ -1,0 +1,1453 @@
+{{define "page_title"}}我的网站{{end}}
+{{define "crumb"}}这里能看到你所有的网站：建新的、停掉、删掉{{end}}
+
+{{define "tools"}}
+  {{if .IsAdmin}}
+  <button class="btn btn-primary" onclick="openAddSite()">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    我要建一个网站
+  </button>
+  <button class="btn" onclick="openPasteSite()" title="手里已经有网页代码（比如 AI 给你生成的），整段粘进来就能上线，不用打包、不用传文件">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+    粘贴网页建站
+  </button>
+  <button class="btn" onclick="openOnboard()" title="域名已经解析到这台服务器了？从这里一次做完：建站、签证书、把 www 和不带 www 合成一个地址。每一步都能先不做">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+    域名已经解析过来了
+  </button>
+  <button class="btn" onclick="openDiagnose()" title="网站打不开、白屏、报 502 的时候，点这儿让面板把该看的都看一遍，用人话告诉你哪儿不对">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    打不开了？查一下
+  </button>
+  {{end}}
+{{end}}
+
+{{define "content"}}
+{{if .IsAdmin}}
+<!-- 上一条龙：跑着的时候一直挂着，跑完也留个回看入口。
+     用户最怕的是"关掉页面就不知道成没成"，所以做完的也得能点回结果。 -->
+<div id="ob-running-tip" class="hint-box" style="display:none;border-color:#9ec5fe;background:#eef5ff">
+  <b id="ob-running-title">一条龙建站还在跑</b>
+  <div id="ob-running-body" style="margin-top:6px;color:#0b3d91;font-size:13px;line-height:1.7"></div>
+  <div style="margin-top:10px;display:flex;gap:8px">
+    <button class="btn btn-sm" onclick="openOnboardRunning()" id="ob-running-btn">看进度</button>
+    <button class="btn btn-sm" onclick="obHideTip()" id="ob-running-hide" style="display:none">不用看了</button>
+  </div>
+</div>
+{{end}}
+{{if .IsAdmin}}
+<!-- 重装面板之后最容易撞的坑：系统里还躺着上一版的站点配置，
+     它会让 nginx 校验失败、新站一个都建不起来。这里主动挑出来给个一键清理。 -->
+<div id="orphan-tip" class="hint-box" style="display:none;border-color:#f0a8a1;background:#fdecea">
+  <b id="orphan-title">发现旧配置</b>
+  <div id="orphan-body" style="margin-top:6px;color:#8b1f16;font-size:13px;line-height:1.7"></div>
+  <div style="margin-top:10px">
+    <button class="btn btn-sm btn-danger" onclick="cleanOrphans(this)">清理旧配置</button>
+    <button class="btn btn-sm" onclick="document.getElementById('orphan-tip').style.display='none'">先不管</button>
+  </div>
+</div>
+{{end}}
+<details class="fold">
+  <summary><b>这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
+  <div class="fold-body">
+  {{if .IsAdmin}}
+  <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
+  别的都不用管，默认设置是对的。<br>
+  <b>手上已经有一整页网页代码？</b>（比如 AI 给你生成的）点右上角「粘贴网页建站」，整段粘进去，起个名，网站当场就能打开，不用打包也不用传文件。
+  {{else}}
+  <b>这里是你负责的网站。</b> 能看运行状态、能开关。要改域名、改配置、传文件，找管理员。
+  列表里没有的网站，是没分给你的，或者说不用你管。
+  {{end}}
+  </div>
+</details>
+<!-- 按人限量：站点管理员看得到自己还剩多少站、多少空间、多少流量。
+     管理员没上限，这一块不显示。 -->
+<div class="hint-box" id="quota-bar" style="display:none;margin-bottom:12px">
+  <b>你的额度：</b><span id="quota-text">正在读…</span>
+</div>
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归属 · 到期</th>{{end}}<th style="text-align:right">操作</th></tr>
+      </thead>
+      <tbody>
+        {{range .Sites}}
+        <tr>
+          <td>
+            <b title="建于 {{.CreatedAt}}">{{.Name}}</b>
+            <div style="font-size:12px;color:var(--text-2);margin-top:2px">{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}没绑域名，用 IP 打开{{end}}</div>
+          </td>
+          <td>
+            {{if eq .CertState "ok"}}
+              <span class="tag tag-green" title="浏览器地址栏会显示小锁"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "soon"}}
+              <span class="tag tag-yellow" title="快到日子了，面板会自己续；没续上就在这里点续期"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "expired"}}
+              <span class="tag tag-red" title="已经过期了，手机浏览器会提示不安全"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "broken"}}
+              <span class="tag tag-red" title="配置文件里写着 443，但证书文件不在——这样 nginx 重载会失败，网站会整站打不开"><i class="t-dot"></i>{{.CertText}}</span>
+            {{else if eq .CertState "none"}}
+              <span class="tag tag-gray" title="没证书，地址栏显示不安全">没装证书</span>
+              {{if $.IsAdmin}}<a class="btn btn-sm" style="margin-left:6px;vertical-align:middle" href="/ssl?apply={{.ID}}" title="点一下就带着这个网站的域名去申请，不用再手填">去申请</a>{{end}}
+            {{else}}
+              <span style="color:var(--text-2)">没域名</span>
+            {{end}}
+          </td>
+          <td>
+            <div class="mono" style="font-size:12.5px">{{.RootPath}}</div>
+            <div style="font-size:12px;color:var(--text-2);margin-top:2px">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span style="color:#c0392b">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
+            {{if and (not .Domain) (ne .Port 80)}}<div style="font-size:12px;color:#c25e00;margin-top:2px" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
+          </td>
+          <td>
+            {{if eq .SuspendedBy "expired"}}
+              <span class="tag tag-red" title="到期自动停的，文件没删，续费就恢复"><i class="t-dot"></i>已到期</span>
+            {{else if .Status}}
+              <span class="tag tag-green"><i class="t-dot"></i>运行中</span>
+            {{else}}
+              <span class="tag tag-gray"><i class="t-dot"></i>已停用</span>
+            {{end}}
+          </td>
+          {{if $.IsAdmin}}
+          <td style="white-space:nowrap;font-size:12.5px">
+            <div><b>{{customerName .CustomerID}}</b></div>
+            {{if .ExpiresAt}}
+              <div style="margin-top:2px;{{if eq .SuspendedBy "expired"}}color:#c0392b{{else}}color:var(--text-2){{end}}">到期 {{.ExpiresAt}}</div>
+            {{else}}
+              <div class="sub" style="margin-top:2px">没设到期</div>
+            {{end}}
+            <div class="sub" style="margin-top:2px">管理员：{{userName .OwnerID}}</div>
+          </td>
+          {{end}}
+          <td>
+            <div class="ops" style="justify-content:flex-end">
+              {{if .Status}}<a class="btn btn-sm" href="{{.AccessURL}}" target="_blank" rel="noopener">打开</a>{{end}}
+              {{if $.IsAdmin}}
+              {{if hasWP $.Databases .Name}}
+              <button class="btn btn-sm" onclick="showWP({{.ID}})">博客账号</button>
+              <button class="btn btn-sm" title="查这个站现在有没有毛病：文件缺不缺、扩展齐不齐、数据库通不通、首页能不能打开" onclick="openHealth({{.ID}}, this.dataset.name)" data-name="{{.Name}}">体检</button>
+              {{else}}
+              <button class="btn btn-sm{{if .PHPEnabled}} btn-primary{{end}}" onclick="installWP({{.ID}}, this.dataset.name)" data-name="{{.Name}}"{{if not .PHPEnabled}} title="这个站现在是普通网页，没开 PHP。装 WordPress 会顺带把 PHP 打开，并把 WordPress 的文件铺进这个目录"{{end}}>装博客</button>
+              {{end}}
+              <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
+              <button class="btn btn-sm" onclick="editSite({{.ID}})">设置</button>
+              <button class="btn btn-sm" title="把站点挂到客户名下，或解绑" onclick="bindCustomer({{.ID}}, {{.CustomerID}})">客户</button>
+              <button class="btn btn-sm" title="线下收了钱，在这儿登记一笔，到期自动后推" onclick="renewSite({{.ID}})">续费</button>
+              {{end}}
+              <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
+              {{if $.IsAdmin}}
+              <button class="btn btn-sm btn-danger" onclick="delSite({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="{{if $.IsAdmin}}6{{else}}5{{end}}"><div class="empty">
+          {{if $.IsAdmin}}
+          <p>还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个</p>
+          {{else}}
+          <p>还没有网站分给你。你现在登录的是「{{.CurrentUsername}}」这个账号，网站是按账号分的——先确认没登错号。</p>
+          <p style="margin-top:6px">确实该有你的，让管理员去「我的网站 → 改 → 归谁管」里挂到你名下，刷新一下就在这儿了。</p>
+          <p style="margin-top:10px"><a class="btn btn-sm" href="/sites">刷新看看</a></p>
+          {{end}}
+        </div></td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+// 打开页面就问一次有没有上一版留下的配置。有就摆出来，没有就永远不显示。
+// 顺便把文件名记下来：点「清理」时对话框里要点名，用户才知道动的是哪几份。
+let ORPHAN_FILES = [];
+(async function () {
+  const box = document.getElementById("orphan-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/sites/orphans"); } catch (e) { return; }
+  const items = (d && d.items) || [];
+  ORPHAN_FILES = items.map((x) => x.file);
+  if (!items.length && (d && d.nginx_ok !== false)) return;
+  const title = document.getElementById("orphan-title");
+  const body = document.getElementById("orphan-body");
+  const parts = [];
+  if (items.length) {
+    parts.push("系统 nginx 里找到 <b>" + items.length + "</b> 个上一版留下的站点配置（" +
+      items.map((x) => Sanyi.esc(x.file)).join("、") +
+      "），台账里已经没有对应的站了。它们会让新站建不起来。");
+  }
+  if (d && d.nginx_ok === false) {
+    parts.push("<br><b>现在 nginx 配置就是坏的：</b>" + Sanyi.esc(d.nginx_msg || ""));
+  }
+  if (!parts.length) return;
+  title.textContent = "这台机器上有旧配置挡着";
+  body.innerHTML = parts.join("");
+  box.style.display = "";
+})();
+
+async function cleanOrphans(btn) {
+  // 这一步要改系统 nginx 里的文件，所以弹窗里把要停用的文件名直接点名。
+  const names = ORPHAN_FILES.length
+    ? ORPHAN_FILES.slice(0, 5).map((x) => Sanyi.esc(x)).join("、") +
+      (ORPHAN_FILES.length > 5 ? " 等 " + ORPHAN_FILES.length + " 个" : "")
+    : "这些 sanyi-*.conf";
+  if (!(await Sanyi.confirmDialog({
+    title: "清理旧配置",
+    message: "要把 " + names + " 改名成 .off-时间，<b>不删文件</b>，随时能改回来。然后校验并重载 nginx。",
+    okText: "清理", danger: false,
+  }))) return;
+  btn.disabled = true;
+  try {
+    // 带确认头：用户在上面的弹窗里已经看过要点哪几份、点了头。
+    // 后台那道系统操作闸门照旧生效（「只看不动」挡得住），只是不再弹第二遍。
+    const r = await Sanyi.api("/api/sites/orphans/disable", "POST", {}, { "X-Sanyi-Confirm": "1" });
+    Sanyi.toast((r && r.moved ? "已停用 " + r.moved + " 个旧配置" : "没有要清理的了") + "，可以正常建站了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
+// 连好还用着空的外部数据库。装 WordPress 前拿来问一句，省得用户以为只能用本机库。
+window.SanyiExtDbs = [
+  {{range .Databases}}{{if and .External (not .SiteName)}}{"id":{{.ID}},"name":"{{.Name}}","host":"{{.Host}}","port":{{if .Port}}{{.Port}}{{else}}3306{{end}}},{{end}}{{end}}
+];
+// 修改网站：域名/端口/PHP/备注都能改；网站名字和文件目录不动
+// （名字是目录名+配置文件名，改了会让已有文件对不上号，要改就删了重建）
+// 本机 PHP 版本：页面一打开就取一次，建站/改站的版本下拉直接拿它渲染。
+// 不能等弹窗出来再请求——弹窗是同步画出来的。
+let PHP_VERSIONS = [];
+let PHP_LOADED = false;
+async function loadPHPVersions() {
+  if (PHP_LOADED) return;
+  try {
+    const d = await Sanyi.api("/api/php/versions");
+    PHP_VERSIONS = d.versions || [];
+  } catch (e) { PHP_VERSIONS = []; }
+  PHP_LOADED = true;
+}
+function phpRunning() { return PHP_VERSIONS.filter((v) => v.running); }
+function phpOptions() {
+  const rs = phpRunning();
+  if (!rs.length) return [{ value: "", label: "本机没有在跑的 PHP-FPM" }];
+  return rs.map((v) => ({ value: v.version, label: "PHP " + v.version }));
+}
+function phpDefault() {
+  const rs = phpRunning();
+  return rs.length ? rs[0].version : "";
+}
+loadPHPVersions();
+
+// 两颗 https 开关的提示开头：先说清这个站现在的锁是什么状态。
+// 后端会拦（拦是对的），但"点保存才被拦"不如"点之前就看见"。
+// 注意：formDialog 会把 hint 整段转义，所以这里只给纯文字，别塞标签。
+function certNowHint(s) {
+  const st = s.cert_state || "none";
+  const txt = s.cert_text || "";
+  const tail = txt ? "（" + txt + "）" : "";
+  if (st === "ok") return "这个站现在有证书" + tail + "。";
+  if (st === "broken") return "这个站现在的证书有问题" + tail + "，先修好它再说。";
+  return "这个站现在还没证书" + tail + "。";
+}
+
+async function editSite(id) {
+  await loadPHPVersions();
+  const list = await Sanyi.api("/api/sites");
+  const s = (list || []).find((x) => x.id === id);
+  if (!s) return Sanyi.toast("这个网站不在了，刷新页面看看", "error");
+  let ownerField = [];
+  try {
+    const d = await Sanyi.api("/api/users");
+    const us = (d.users || []).filter((u) => u.status === 1);
+    if (us.length > 1) {
+      ownerField = [{ name: "owner_id", label: "归谁管", type: "select", value: String(s.owner_id || 0), advanced: true,
+        options: [{ value: "0", label: "未分配（只有管理员能管）" }].concat(
+          us.map((u) => ({ value: String(u.id), label: u.username + (u.role === "admin" ? "（管理员）" : "（站点管理员）") }))
+        ),
+        hint: "改成某个站点管理员，他登录后就能看见并管理这个站" }];
+    }
+  } catch (e) { /* 非管理员忽略 */ }
+  Sanyi.formDialog({
+    title: "修改网站 · " + Sanyi.esc(s.name),
+    submitText: "保存修改",
+    fields: [
+      { name: "domain", label: "访问用的域名", value: s.domain_cn || s.domain, hint: "只填一个域名，多个域名请分多个网站。中文域名（比如 王强.中国）也能填，面板自己会处理。想取消绑定就把这里清空保存" },
+      { name: "remark", label: "备注（给自己看的）", value: s.remark || "" },
+      { name: "port", label: "访问端口", type: "number", value: String(s.port || 80), advanced: true, hint: "默认 80。原来没域名、被自动分到别的端口的，绑上域名后会自动回到 80，不用管" },
+      { name: "root_path", label: "网站文件在哪个目录", value: s.root_path, advanced: true, readonly: true,
+        hint: "目录跟网站绑死了，改不了也不该改。真要换目录，删了这个站重建，再把文件传上去" },
+      { name: "php_enabled", label: "要不要 PHP", type: "select", value: String(s.php_enabled || 0), advanced: true,
+        options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（WordPress 这类才需要）" }] },
+      { name: "php_version", label: "用哪个 PHP 版本", type: "select", value: s.php_version || phpDefault(), advanced: true,
+        options: phpOptions(), hint: "改版本会重新生成配置并重载 nginx。老程序可能只认 7.4，升之前心里有数" },
+      { name: "prefer_www", label: "两个地址只留一个", type: "select", value: String(s.prefer_www || 0), advanced: true,
+        options: [
+          { value: "0", label: "不用，两个地址都能打开" },
+          { value: "1", label: "留 www 那个（不带 www 的自动跳过来）" },
+          { value: "2", label: "留不带 www 的那个（带 www 的自动跳过来）" },
+        ],
+        hint: certNowHint(s) + "这个开关要一张同时管两个名字的证书（比如 example.com 和 www.example.com）。只锁住一个名字就开，跳过去浏览器会提示不安全，面板会拦下来。申请的时候记得选「一张证书管两个名字」" },
+      { name: "force_https", label: "只让 https 打开", type: "select", value: String(s.force_https || 0), advanced: true,
+        options: [{ value: "0", label: "不用，http 和 https 都能开" }, { value: "1", label: "要（输 http 自动跳到 https）" }],
+        hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「网站加密锁」申请" },
+    ].concat(ownerField),
+    onSubmit: async (d) => {
+      const body = {
+        domain: d.domain,
+        remark: d.remark,
+        port: Number(d.port),
+        root_path: d.root_path,
+        php_enabled: Number(d.php_enabled),
+        php_version: d.php_version || "",
+        force_https: Number(d.force_https || 0),
+        prefer_www: Number(d.prefer_www || 0),
+      };
+      if (d.owner_id !== undefined) body.owner_id = Number(d.owner_id);
+      await Sanyi.api("/api/sites/" + id, "PUT", body);
+      Sanyi.toast("已保存，配置已重新生成");
+      setTimeout(() => location.reload(), 600);
+    },
+  });
+}
+
+async function openAddSite() {
+  await loadPHPVersions();
+  // 没开多人使用时根本不需要这个字段，取不到账号列表就当作单人用
+  let others = [];
+  try {
+    const d = await Sanyi.api("/api/users");
+    others = (d.users || []).filter((u) => u.status === 1);
+  } catch (e) { /* 非管理员：正常，忽略 */ }
+  const ownerField = others.length > 1
+    ? [{ name: "owner_id", label: "这个网站归谁管", type: "select", value: String(others[0].id),
+         options: others.map((u) => ({ value: String(u.id), label: u.username + (u.role === "admin" ? "（管理员）" : "（站点管理员）") })),
+         advanced: true, hint: "归站点管理员的站，只有他和管理员能看见" }]
+    : [];
+
+  Sanyi.formDialog({
+    title: "建一个新网站",
+    submitText: "建好，下一步",
+    fields: [
+      { name: "name", label: "网站名字（英文或数字，别用中文）", placeholder: "比如 myweb", hint: "必填。只是个代号，面板会用它建好文件夹" },
+      { name: "domain", label: "访问用的域名（没有就空着，直接用 IP 打开）", placeholder: "没有域名不用填", hint: "有域名才填：已经在域名商那里指向这台服务器的那个。中文域名（比如 王强.中国）也能填，面板会自己转成浏览器认的样子。没有域名？空着就行，建好后面板直接给你能点开的网址" },
+      { name: "port", label: "访问端口", type: "number", value: "80", advanced: true, hint: "默认 80。80 已经被别的没域名网站占了，会自动换一个，不用你操心" },
+      { name: "root_path", label: "网站文件放哪", advanced: true, placeholder: "默认自动生成", hint: "不懂别填，留空就行" },
+      { name: "php_enabled", label: "要不要 PHP", type: "select", value: "0", advanced: true, options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（装 WordPress 这类程序才需要）" }] },
+      { name: "php_version", label: "用哪个 PHP 版本", type: "select", value: phpDefault(), advanced: true,
+        options: phpOptions(), hint: "上面选了「要」才生效。本机装了几个版本就列几个，没装的不会出现" },
+      { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
+    ].concat(ownerField),
+    onSubmit: async (data) => {
+      if (!data.name) { Sanyi.toast("先给网站起个名字，英文或数字都行", "error"); return false; }
+      try {
+        const d = await Sanyi.api("/api/sites", "POST", data);
+        const url = (d && d.access_url) || "";
+        const portNote = (d && d.port && d.port !== 80)
+          ? `<br><br><b>注意：</b>这台机器 80 端口已经给另一个网站用了，这个站走 <b>${d.port}</b> 端口。<br>如果打不开，去云服务器控制台（腾讯云/阿里云）的<b>安全组</b>里放行 ${d.port} 端口。`
+          : "";
+        await Sanyi.confirmDialog({
+          title: "网站建好了",
+          message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>现在去"网站文件"把网页传上去，刷新这个网址就能看到。${portNote}`,
+          okText: "知道了",
+          hideCancel: true,
+        });
+        location.reload();
+      } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+    },
+  });
+}
+
+// 粘贴网页建站：手上已经有一整页网页代码（比如 AI 生成的），粘进来就能上线。
+// 单独写弹窗而不是用通用表单：要一个够高的代码框，整页网页几百行，普通输入框看不全。
+async function openPasteSite() {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:860px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>把网页代码粘进来，直接建站</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        <div class="form-desc">整段粘进来 → 起个英文名字 → 点下面的按钮，网站当场就能打开。不用打包，也不用传文件。<br>
+        整页（开头带 &lt;!doctype html&gt; 那种）或者只粘中间一段都行，面板会自己补上头尾。</div>
+        <div class="field">
+          <label>网站名字（英文或数字，别用中文）</label>
+          <input id="ps-name" placeholder="比如 mypage" autocomplete="off" />
+          <span class="hint">只是个代号，面板用它建文件夹，建好后不能重名</span>
+        </div>
+        <div class="field">
+          <label>访问用的域名（没有就空着，直接用 IP 打开）</label>
+          <input id="ps-domain" placeholder="没有域名不用填" autocomplete="off" />
+          <span class="hint">已经在域名商那里指向这台服务器的域名才能填。中文域名（比如 王强.中国）也能填</span>
+        </div>
+        <div class="field">
+          <label>网页代码</label>
+          <textarea id="ps-html" spellcheck="false" style="height:300px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre" placeholder="把 HTML 整段粘在这里（Ctrl+V），比如 &lt;!doctype html&gt; …"></textarea>
+          <span class="hint">上限 5 MB。图片别转成代码往里塞——把图片传上去拿到网址（https:// 开头），用网址引用它</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>先不</button>
+        <button class="btn btn-primary" id="ps-go">建好，立刻上线</button>
+      </div>
+    </div>`
+  );
+
+  const go = mask.querySelector("#ps-go");
+  const submit = async () => {
+    const name = (mask.querySelector("#ps-name").value || "").trim();
+    const domain = (mask.querySelector("#ps-domain").value || "").trim();
+    const html = mask.querySelector("#ps-html").value || "";
+    if (!name) { Sanyi.toast("先给网站起个名字，英文或数字都行", "error"); mask.querySelector("#ps-name").focus(); return; }
+    if (!html.trim()) { Sanyi.toast("网页代码还没粘进来", "error"); mask.querySelector("#ps-html").focus(); return; }
+    const old = go.textContent;
+    go.disabled = true;
+    go.textContent = "正在建站…";
+    try {
+      const d = await Sanyi.api("/api/sites/paste", "POST", { name, domain, html });
+      const url = (d && d.access_url) || "";
+      const portNote = (d && d.port && d.port !== 80)
+        ? `<br><br><b>注意：</b>这台机器 80 端口已经给另一个网站用了，这个站走 <b>${d.port}</b> 端口。<br>如果打不开，去云服务器控制台（腾讯云/阿里云）的<b>安全组</b>里放行 ${d.port} 端口。`
+        : "";
+      mask.remove();
+      await Sanyi.confirmDialog({
+        title: "网站建好了，已经上线",
+        message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>点开就能看到你粘的那一页。要改内容，点「修改」或者再粘一次都行。${portNote}`,
+        okText: "知道了",
+        hideCancel: true,
+      });
+      location.reload();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      go.disabled = false;
+      go.textContent = old;
+    }
+  };
+  go.onclick = submit;
+  // 代码框里按 Ctrl+Enter 直接提交，不用来回点
+  mask.querySelector("#ps-html").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submit(); }
+  });
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  mask.querySelector("#ps-html").focus();
+}
+
+// 域名前面还隔着一层（CDN/加速/别的服务器）时，把话说清楚。
+// 没挂 CDN 的站一个字都不提：没接的人看见 CDN 只会更慌。
+function upstreamHtml(up) {
+  if (!up || up.state === "none" || up.state === "unknown") return "";
+  const loop = up.state === "loop";
+  const c = loop ? "#b91c1c" : "#b45309";
+  const bg = loop ? "#fef2f2" : "#fffbeb";
+  return `<div style="margin-top:12px;padding:14px 16px;border-radius:10px;background:${bg};border-left:4px solid ${c};line-height:1.7">
+    <div style="font-weight:700;color:${c};margin-bottom:6px">${Sanyi.esc(up.title)}</div>
+    <div>${Sanyi.esc(up.detail)}</div>
+    ${up.action ? `<div style="margin-top:6px">${Sanyi.esc(up.action)}</div>` : ""}
+    ${up.can_fix ? `<button class="btn btn-primary btn-sm" id="dg-cdnfix" style="margin-top:10px">帮我按 CDN 模式配好</button>` : ""}
+  </div>`;
+}
+
+// 排障问诊：把该看的看一遍，用人话给一句结论。
+// 不接大模型——这台机器本来就看得到自己的 nginx、端口、文件，比猜更准。
+async function openDiagnose() {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:720px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>打不开了？让面板自己查一遍</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        <div class="form-desc">面板会挨个看：网站开关、服务器上的网站程序、配置、端口、文件、PHP、证书、磁盘，最后从服务器里真打开一次。<br>
+        不联网、不花钱，几秒钟出结果，直接告诉你最可能是哪儿不对。</div>
+        <div class="field">
+          <label>查哪个网站</label>
+          <select id="dg-site"></select>
+        </div>
+        <div id="dg-out"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close>关掉</button>
+        <button class="btn btn-primary" id="dg-go">开始查</button>
+      </div>
+    </div>`
+  );
+
+  const sel = mask.querySelector("#dg-site");
+  const out = mask.querySelector("#dg-out");
+  const go = mask.querySelector("#dg-go");
+
+  // 站点列表：直接读页面上的站点表，不再请求一次接口
+  try {
+    const d = await Sanyi.api("/api/sites");
+    const sites = Array.isArray(d) ? d : ((d && d.items) || []);
+    if (!sites.length) {
+      sel.innerHTML = '<option value="">还没有网站</option>';
+    } else {
+      sel.innerHTML = sites.map((s) => `<option value="${s.id}">${Sanyi.esc(s.name)}${s.domain ? "（" + Sanyi.esc(s.domain_cn || s.domain) + "）" : ""}</option>`).join("");
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">站点列表读不出来</option>';
+  }
+
+  const render = (r) => {
+    const tone = { ok: "#0f766e", warn: "#b45309", bad: "#b91c1c" }[r.level] || "#0f766e";
+    const bg = { ok: "#ecfdf5", warn: "#fffbeb", bad: "#fef2f2" }[r.level] || "#ecfdf5";
+    const steps = (r.steps || []).map((t, i) => `<li style="margin:6px 0">${Sanyi.esc(t)}</li>`).join("");
+    const rows = (r.signals || []).map((it) => `
+      <div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--border)">
+        <span style="flex:0 0 18px;color:${it.ok ? "#0f766e" : "#b91c1c"};font-weight:700">${it.ok ? "✓" : "×"}</span>
+        <span style="flex:0 0 150px;color:var(--text-2)">${Sanyi.esc(it.label)}</span>
+        <span style="flex:1">${Sanyi.esc(it.value)}</span>
+      </div>`).join("");
+    out.innerHTML = `
+      <div style="margin-top:14px;padding:14px 16px;border-radius:10px;background:${bg};border-left:4px solid ${tone}">
+        <div style="font-weight:700;color:${tone};margin-bottom:6px">${r.level === "ok" ? "从里面看是好的" : r.level === "warn" ? "有个隐患" : "问题找到了"}</div>
+        <div style="line-height:1.7">${Sanyi.esc(r.verdict)}</div>
+      </div>
+      ${upstreamHtml(r.upstream)}
+      <div style="margin-top:12px">
+        <div style="font-weight:600;margin-bottom:4px">接下来这么做</div>
+        <ol style="margin:0;padding-left:20px">${steps}</ol>
+      </div>      <div style="margin-top:12px">
+        <button class="btn btn-sm" id="dg-ai">让 AI 用大白话再讲一遍</button>
+        <div id="dg-ai-out" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:var(--panel-2);line-height:1.75"></div>
+      </div>
+      <details style="margin-top:12px">
+        <summary style="cursor:pointer;color:var(--text-2)">看看面板具体查到了什么（${(r.signals || []).length} 项，用时 ${r.elapsed_ms} 毫秒）</summary>
+        <div style="margin-top:8px">${rows}</div>
+      </details>`;
+
+    // 域名前面还隔着一层的时候，说的话和能点的按钮都在这儿。
+    // 不给开关，只给一句人话加一个按钮：小白不需要知道什么是回源。
+    const fix = out.querySelector("#dg-cdnfix");
+    if (fix) fix.onclick = async () => {
+      fix.disabled = true;
+      fix.textContent = "正在改…";
+      try {
+        await Sanyi.api(`/api/sites/${r.site_id}/cdn-mode`, "POST", {});
+        Sanyi.toast("配好了：这台服务器上的跳转都关了，交给前面那层管");
+        await run();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        fix.disabled = false;
+        fix.textContent = "帮我按 CDN 模式配好";
+      }
+    };
+
+    const aiBtn = out.querySelector("#dg-ai");
+    if (aiBtn) aiBtn.onclick = async () => {
+      const box = out.querySelector("#dg-ai-out");
+      const label = aiBtn.textContent;
+      aiBtn.disabled = true;
+      aiBtn.textContent = "正在问…";
+      try {
+        const a = await Sanyi.api(`/api/sites/${r.site_id}/diagnose/explain`, "POST", {});
+        box.style.display = "block";
+        box.innerHTML = "<b>AI 这么说：</b><br>" + Sanyi.esc(a.text) +
+          '<div style="margin-top:6px;color:var(--text-2);font-size:12px">它只是把上面查到的东西换个说法，不是又查了一遍；真结论以上面那段为准。</div>';
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+      } finally {
+        aiBtn.disabled = false;
+        aiBtn.textContent = label;
+      }
+    };
+  };
+
+  const run = async () => {
+    const id = sel.value;
+    if (!id) { Sanyi.toast("先挑一个网站", "error"); return; }
+    const old = go.textContent;
+    go.disabled = true;
+    go.textContent = "正在看…";
+    try {
+      const r = await Sanyi.api(`/api/sites/${id}/diagnose`);
+      render(r);
+      go.textContent = "再查一次";
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+    } finally {
+      go.disabled = false;
+      if (go.textContent === "正在看…") go.textContent = old;
+    }
+  };
+
+  go.onclick = run;
+  sel.onchange = () => { out.innerHTML = ""; };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => mask.remove(); });
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  // 只有一个站就直接查，省一次点击
+  if (sel.value) run();
+}
+
+async function toggleSite(id) {
+  try {
+    await Sanyi.api(`/api/sites/${id}/toggle`, "POST");
+    Sanyi.toast("已切换这个网站的开关状态");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 一键装 WordPress：后台慢慢装，页面隔几秒问一次进度。
+// 不能干等着——补包、下载程序、装库加起来常常要三五分钟，浏览器早断了。
+async function installWP(id, name) {
+  // 连好了外部库的，先问一句用哪个：默认本机建新的，也可以直接用云上那个
+  const ext = window.SanyiExtDbs || [];
+  if (ext.length) {
+    const opts = [{ value: "0", label: "用这台机器上的库（自动建一个）" }]
+      .concat(ext.map((d) => ({ value: String(d.id), label: `用外部库 ${d.host} / ${d.name}` })));
+    Sanyi.formDialog({
+      title: `"${name}"用哪个数据库`,
+      fields: [{ name: "db_id", label: "数据库", type: "select", value: "0", options: opts,
+        hint: "外部库的库和账号得在那台机器上先建好；一个库只能装一个网站，装两个会把数据冲掉" }],
+      submitText: "下一步",
+      onSubmit: async (data) => { await installWPConfirm(id, name, Number(data.db_id || 0)); },
+    });
+    return;
+  }
+  await installWPConfirm(id, name, 0);
+}
+
+async function installWPConfirm(id, name, dbId) {
+  const dbLine = dbId > 0
+    ? "<br>数据库用你已经连好的那个<b>外部库</b>，不再在本机建库。"
+    : "";
+  const ok = await Sanyi.confirmDialog({
+    title: "给这个网站装博客",
+    message: `将自动给"${Sanyi.esc(name)}"建好数据库、下载中文版 WordPress 并装好。${dbLine}<br>整个过程机器慢的话要三到五分钟，<b>不用守着页面</b>，装完会自动弹出来给你后台账号密码。`,
+    okText: "开始安装",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/sites/${id}/wordpress`, "POST", dbId > 0 ? { db_id: dbId } : null);
+  } catch (e) { Sanyi.toast(e.message, "error"); return; }
+
+  Sanyi.toast("开始装了，你可以先干别的，装完会弹出来");
+  let waited = 0;
+  const timer = setInterval(async () => {
+    waited += 4;
+    let d;
+    try { d = await Sanyi.api(`/api/sites/${id}/wordpress`); } catch (e) { return; }
+    if (d.error) {
+      clearInterval(timer);
+      Sanyi.toast("没装成：" + d.error, "error");
+      return;
+    }
+    if (d.done && d.installed) {
+      clearInterval(timer);
+      // 装完顺手体检：别让用户过三天才发现图片传上去是白图
+      openHealth(
+        id,
+        name,
+        `WordPress 装好了。后台在 <b>/wp-admin</b>，账号 <b>${Sanyi.esc(d.wp_admin)}</b>，密码 <b>${Sanyi.esc(d.wp_password)}</b>。` +
+        `<br>下面顺手查了一遍这个站现在的状态，有不对的照提示点一下就能处理好。`
+      );
+      return;
+    }
+    if (waited > 900) { clearInterval(timer); Sanyi.toast("装了很久还没完，刷新页面看看站点状态", "error"); }
+  }, 4000);
+}
+
+// 已经装过的站，点一下就能再看后台账号
+async function showWP(id) {
+  try {
+    const d = await Sanyi.api(`/api/sites/${id}/wordpress`);
+    if (!d.installed) { Sanyi.toast("这个站好像没装成，可以重新点「装博客」", "error"); return; }
+    await Sanyi.confirmDialog({
+      title: "这个站的后台账号",
+      danger: false,
+      okText: "知道了",
+      cancelText: "",
+      message: `后台地址：<b>/wp-admin</b><br>账号：<b>${Sanyi.esc(d.wp_admin)}</b><br>密码：<b>${Sanyi.esc(d.wp_password)}</b><br><br>改了密码的话这里不会有变化，以你改的为准。`,
+    });
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+
+// ---------- 站点体检 ----------
+// 装完 WordPress 自动跑一次，平时也能点"体检"随时跑。
+// 目的只有一个：让毛病在建站这一刻暴露，而不是等访客看到白图、502 才发现。
+const HEALTH_COLOR = { ok: "#16a34a", warn: "#b45309", bad: "#b91c1c" };
+const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
+
+function healthRow(h, it) {
+  const color = HEALTH_COLOR[it.status] || "#6b7280";
+  const canFix = it.key === "uploads" && it.status === "bad";
+  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
+    <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
+    <div style="flex:1;min-width:0">
+      <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
+        <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
+      </div>
+      <div style="font-size:13px;color:var(--text-2,#374151);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
+      ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
+      <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
+        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixUploadPerms(${h.site_id}, this)">修一下权限</button>` : ""}
+        ${it.status !== "ok" && !canFix && it.page ? `<a class="btn btn-sm" href="${it.page}">去处理</a>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+async function fixUploadPerms(siteId, btn) {
+  btn.disabled = true;
+  btn.textContent = "正在改…";
+  try {
+    // 接口改完会直接回一份新体检，拿它重画，不用再求一次
+    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: "perms" });
+    const list = document.getElementById("health-list");
+    if (list && h && h.items) { renderHealth(h, list); } else {
+      if (list) await loadHealth(siteId, list);
+    }
+    Sanyi.toast("改完了，看上面结果");
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+  btn.disabled = false;
+  btn.textContent = "修一下权限";
+}
+
+function renderHealth(h, box) {
+  const color = HEALTH_COLOR[h.level] || "#6b7280";
+  const head = `<div style="padding:12px 14px;border-radius:10px;margin-bottom:6px;background:${h.level === "ok" ? "#10b98112" : h.level === "warn" ? "#f59e0b14" : "#ef444414"};border:1px solid ${color}33">
+    <b style="color:${color}">${Sanyi.esc(h.summary)}</b>
+  </div>`;
+  box.innerHTML = head + (h.items || []).map((it) => healthRow(h, it)).join("") +
+    `<div style="font-size:12px;color:#9ca3af;margin-top:8px">查的时间：${Sanyi.esc(h.at || "")}</div>`;
+}
+
+async function loadHealth(siteId, box) {
+  box.innerHTML = `<div style="color:#6b7280">正在查：文件、扩展、数据库、首页能不能打开…（几秒）</div>`;
+  try {
+    const h = await Sanyi.api(`/api/sites/${siteId}/health`);
+    renderHealth(h, box);
+  } catch (e) {
+    box.innerHTML = `<div style="color:#b91c1c">体检没跑起来：${Sanyi.esc(e.message)}</div>`;
+  }
+}
+
+function openHealth(siteId, name, intro) {
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>站点体检 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" style="overflow:auto">
+        ${intro ? `<div class="hint-box" style="margin-bottom:12px;line-height:1.8">${intro}</div>` : ""}
+        <div id="health-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="health-again">再查一次</button>
+        <button class="btn btn-primary" data-close>关闭</button>
+      </div>
+    </div>`
+  );
+  const box = mask.querySelector("#health-list");
+  // 关掉时刷新一下列表：刚装完的站，按钮要从"装 WordPress"变成"博客账号"
+  const close = () => { mask.remove(); location.reload(); };
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = close; });
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+  mask.querySelector("#health-again").onclick = () => loadHealth(siteId, box);
+  loadHealth(siteId, box);
+}
+
+// ---------- AI 发布 ----------
+// 这一块是给 AI 用的：AI 把整站打包传上来，面板先查一遍，再由人点头才换上去。
+// 页面上要能看清三件事：现在开没开、有没有单等着我点、想退回去能退到哪一版。
+const AI_MODE_ZH = {
+  inspect_only: "只检查（默认，最保险）",
+  confirm: "确认后发布（推荐）",
+  auto: "自动发布（得先开 SSL 证书）",
+};
+const AI_ST_ZH = {
+  waiting_confirm: "等你确认",
+  queued: "排队中",
+  backing_up: "准备文件",
+  switching: "正在替换",
+  verifying: "正在打开试试",
+  succeeded: "发布成功",
+  failed: "发布失败",
+  rejected: "被拒绝",
+  expired: "已过期",
+  cancelled: "已取消",
+};
+const AI_ST_COLOR = {
+  waiting_confirm: "#b45309", queued: "#2563eb", backing_up: "#2563eb",
+  switching: "#2563eb", verifying: "#2563eb",
+  succeeded: "#16a34a", failed: "#b91c1c", rejected: "#b91c1c",
+  expired: "#6b7280", cancelled: "#6b7280",
+};
+let AI_TIMER = null;
+
+function aiBadge(st) {
+  const zh = AI_ST_ZH[st] || st;
+  const c = AI_ST_COLOR[st] || "#6b7280";
+  return `<span style="color:${c};font-weight:600">${Sanyi.esc(zh)}</span>`;
+}
+
+async function aiDeployPanel(id, name) {
+  if (AI_TIMER) { clearInterval(AI_TIMER); AI_TIMER = null; }
+  const mask = Sanyi._createModal(
+    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+      <div class="modal-head"><h3>AI 发布 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
+      <div class="modal-body" id="ai-body" style="overflow:auto"><p style="color:var(--text-2)">正在读状态…</p></div>
+      <div class="modal-foot"><button class="btn" data-close>关闭</button></div>
+    </div>`
+  );
+  mask.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => { if (AI_TIMER) clearInterval(AI_TIMER); mask.remove(); }; });
+  mask.onclick = (e) => { if (e.target === mask) { if (AI_TIMER) clearInterval(AI_TIMER); mask.remove(); } };
+
+  const body = mask.querySelector("#ai-body");
+  async function refresh() {
+    let set, deps, backs;
+    try {
+      [set, deps, backs] = await Promise.all([
+        Sanyi.api(`/api/sites/${id}/ai/settings`),
+        Sanyi.api(`/api/sites/${id}/ai/deployments`).then((d) => (d && d.items) || []).catch(() => []),
+        Sanyi.api(`/api/sites/${id}/ai/rollbacks`).catch(() => ({ items: [] })),
+      ]);
+    } catch (e) {
+      body.innerHTML = `<p style="color:#b91c1c">读不到状态：${Sanyi.esc(e.message)}</p>`;
+      return;
+    }
+    render(set, deps, backs || { items: [] });
+  }
+
+  function render(set, deps, backs) {
+    const pending = deps.find((d) => d.status === "waiting_confirm");
+    const running = deps.find((d) => ["queued", "backing_up", "switching", "verifying"].includes(d.status));
+
+    let html = "";
+
+    if (!set.static_eligible) {
+      html += `<div class="hint-box" style="border-color:#f59e0b55;background:#f59e0b14">
+        <b>这个站现在不能接 AI 发布。</b>原因：${Sanyi.esc(set.static_reason || "这个站不是纯网页站")}<br>
+        AI 发布只接纯网页站——就是只有网页、图片、样式文件的那种（HTML/CSS/JS/图片），不跑程序。PHP、WordPress 这种带后台的一概不碰：整站换下去会把连数据库的配置、用户上传的文件全换没了，站就废了。
+      </div>`;
+    }
+
+    // 1) 开关和模式
+    html += `<div class="card" style="padding:14px 16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <b>允许 AI 给这个站发布</b>
+          <div style="font-size:12px;color:var(--text-2);margin-top:2px">关着的时候，AI 只能把文件传上来给它查毛病，换不了线上的东西</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;${set.enabled ? "color:#047857;background:#10b9811a;border:1px solid #10b98144" : "color:var(--text-2);background:var(--panel-2);border:1px solid var(--border)"}">${set.enabled ? "现在是开着的" : "现在是关着的"}</span>
+          <button class="btn btn-sm ${set.enabled ? "" : "btn-primary"}" id="ai-toggle">${set.enabled ? "关掉它" : "打开它"}</button>
+        </div>
+      </div>
+      ${set.enabled ? "" : `<div style="margin-top:12px;font-size:12px;color:#b45309;background:#f59e0b0d;border:1px solid #f59e0b44;border-radius:8px;padding:7px 10px">现在是关着的，下面选什么都没用——AI 只能把文件传上来给它查毛病，申请发布会被直接拒掉。</div>`}
+      <div style="margin-top:12px;font-size:13px;color:var(--text-2)">发布方式</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+        ${["inspect_only", "confirm", "auto"].map((m) => `<button class="btn btn-sm ${set.mode === m ? "btn-primary" : ""}" data-mode="${m}">${AI_MODE_ZH[m]}</button>`).join("")}
+      </div>
+      <div style="font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.7">
+        只检查：AI 传啥都能给它挑毛病，但线上一个文件都动不了，最保险。<br>
+        确认后发布：AI 先把活儿干好、把东西传上来，你在这儿点头才换。<br>
+        自动发布：AI 传上来直接就换，换坏了自动退回上一版。没开「SSL 证书」不给选——文件在道上走是明着的，半道容易叫人换了。
+      </div>
+    </div>`;
+
+    // 2) 等着确认的单
+    if (pending) {
+      const c = pending.changes || {};
+      html += `<div class="card" style="padding:14px 16px;margin-top:12px;border-color:#f59e0b66;background:#f59e0b0d">
+        <b style="color:#b45309">有一份网站文件在等你点头</b>
+        <div style="font-size:13px;color:var(--text-2);margin-top:6px;line-height:1.8">
+          文件 ${pending.files} 个，共 ${Sanyi.fmtSize(pending.bytes || 0)}<br>
+          相对现在线上：新增 ${c.added || 0}、改 ${c.modified || 0}、删 ${c.deleted || 0}<br>
+          提交时间：${Sanyi.esc(pending.created_at)}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn btn-primary" id="ai-confirm">确认发布</button>
+          <button class="btn" id="ai-cancel">不要了</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-2);margin-top:8px">点确认才会动文件。替换前会把上一版整个留一份，出问题能退回去。</div>
+      </div>`;
+    }
+
+    if (running) {
+      html += `<div class="hint-box" style="margin-top:12px">
+        <b>正在发布：</b>${aiBadge(running.status)} ${Sanyi.esc(running.stage || "")}，这个页面会自动刷新。
+      </div>`;
+    }
+
+    // 3) 最近几次
+    html += `<div style="margin-top:16px"><b>最近发布</b>`;
+    if (!deps.length) {
+      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有 AI 发布过。先把钥匙给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
+    } else {
+      html += `<div style="margin-top:8px;font-size:13px">` + deps.slice(0, 8).map((d) => `
+        <div style="padding:8px 0;border-bottom:1px solid var(--border-soft)">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span>${aiBadge(d.status)} ${d.rolled_back ? '<span style="color:var(--text-2)">（已退回）</span>' : ""}</span>
+            <span style="color:var(--text-2)">${Sanyi.esc(d.created_at)}</span>
+          </div>
+          <div style="color:var(--text-2);margin-top:3px;font-size:12px;line-height:1.7">
+            ${d.kind === "rollback" ? "人工换回旧版" : "AI 发布"} · 文件 ${d.files || 0} 个
+            ${d.error ? ` <span style="opacity:.55;font-size:11px">(${Sanyi.esc(d.error)})</span>` : ""}
+            ${d.message ? `<br>${Sanyi.esc(d.message)}` : ""}
+          </div>
+        </div>`).join("") + `</div>`;
+    }
+    html += `</div>`;
+
+    // 4) 回滚版本
+    html += `<div style="margin-top:16px"><b>想退回去</b>`;
+    if (!backs.items || !backs.items.length) {
+      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有可退的版本。每次发布成功都会自动留一份上一版，只留最近 3 份。</div>`;
+    } else {
+      html += `<div style="margin-top:8px;font-size:13px">` + backs.items.map((b, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-soft)">
+          <div>
+            <b>${i === 0 ? "上一版" : "更早一版"}</b>
+            <div style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.created_at)} · 文件 ${b.files || 0} 个</div>
+          </div>
+          <button class="btn btn-sm" data-back="${Sanyi.escAttr(b.backup_id)}">换回这一版</button>
+        </div>`).join("") + `</div>`;
+      html += `<div style="font-size:12px;color:var(--text-2);margin-top:8px">换回去也会把现在的版本留一份，点错了还能再点回来。</div>`;
+    }
+    html += `</div>`;
+
+    html += `<div style="font-size:12px;color:var(--text-2);margin-top:16px;line-height:1.8">
+      <b>怎么让 AI 用上这个：</b>去 <a href="/settings?tab=api" target="_blank" style="color:var(--accent);font-weight:600">系统设置 → 给别的 AI 和程序开的门</a> 领一串钥匙（只开这个站这一把锁），"能干啥"挑"AI 发布"，再选上这个站。<br>
+      这串钥匙只能打听规矩、把文件传上来先查、申请发布；删站、改配置、发备份、动证书，它一样都干不了。
+    </div>`;
+
+    body.innerHTML = html;
+
+    // 4) 绑事件
+    const toggle = body.querySelector("#ai-toggle");
+    if (toggle) toggle.onclick = () => saveAI({ enabled: !set.enabled, mode: set.enabled ? "inspect_only" : (set.mode === "inspect_only" ? "confirm" : set.mode) });
+    body.querySelectorAll("[data-mode]").forEach((b) => {
+      b.onclick = () => saveAI({ enabled: true, mode: b.dataset.mode });
+    });
+    const conf = body.querySelector("#ai-confirm");
+    if (conf) conf.onclick = () => confirmAI(pending);
+    const canc = body.querySelector("#ai-cancel");
+    if (canc) canc.onclick = () => cancelAI(pending);
+    body.querySelectorAll("[data-back]").forEach((b) => {
+      b.onclick = () => rollbackAI(b.dataset.back, backs.current_deployment_id || "");
+    });
+
+    // 有活干就自动刷新，别让人手点
+    if (running || pending) {
+      if (!AI_TIMER) {
+        let ticks = 0;
+        AI_TIMER = setInterval(async () => {
+          ticks++;
+          if (ticks > 150 || !document.body.contains(mask)) { clearInterval(AI_TIMER); AI_TIMER = null; return; }
+          await refresh();
+        }, 2000);
+      }
+    } else if (AI_TIMER) {
+      clearInterval(AI_TIMER); AI_TIMER = null;
+    }
+  }
+
+  async function saveAI(payload) {
+    try {
+      await Sanyi.api(`/api/sites/${id}/ai/settings`, "POST", payload);
+      Sanyi.toast("设置已保存");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function confirmAI(dep) {
+    const c = dep.changes || {};
+    const ok = await Sanyi.confirmDialog({
+      title: "确认把这版换上去？",
+      message: `会把这个站现在的整个目录换成这份包：改 ${c.modified || 0} 个、新增 ${c.added || 0} 个、删掉 ${c.deleted || 0} 个。<br><br>
+        换完面板会自己连本机验一遍，打得开才算成功；打不开会自动退回上一版。<br>
+        上一版会留一份，随时能退回来。`,
+      okText: "换上去",
+    });
+    if (!ok) return;
+    Sanyi.toast("开始发布，最多十几秒");
+    try {
+      const d = await Sanyi.api(`/api/sites/${id}/ai/deployments/${dep.deployment_id}/confirm`, "POST");
+      if (d.status === "succeeded") Sanyi.toast("发布成功，本站已验证能打开");
+      else Sanyi.toast((d.message || "没发成功") + (d.error ? "（" + d.error + "）" : ""), "error");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function cancelAI(dep) {
+    try {
+      await Sanyi.api(`/api/sites/${id}/ai/deployments/${dep.deployment_id}/cancel`, "POST");
+      Sanyi.toast("已取消，这份包还能接着用");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  async function rollbackAI(backupId, current) {
+    const ok = await Sanyi.confirmDialog({
+      title: "换回这一版？",
+      message: `会把网站整个换回这一版的内容。<br><br>现在这一版也会留一份，点错了还能再换回来。`,
+      okText: "换回去",
+    });
+    if (!ok) return;
+    try {
+      const d = await Sanyi.api(`/api/sites/${id}/ai/rollback`, "POST",
+        { backup_id: backupId, expected_current_deployment_id: current });
+      if (d.status === "succeeded") Sanyi.toast("已经换回去了");
+      else Sanyi.toast((d.message || "没换成") + (d.error ? "（" + d.error + "）" : ""), "error");
+    } catch (e) { Sanyi.toast(e.message, "error"); }
+    await refresh();
+  }
+
+  await refresh();
+}
+
+async function delSite(id, name) {
+  const ok = await Sanyi.confirmDialog({
+    title: "确定删掉这个网站？",
+    message: `网站"${Sanyi.esc(name)}"会从面板里移除、不再对外访问。<br><br><b>网站里的文件和数据库不会被删除</b>，只是面板里看不到了。`,
+    okText: "删掉这个网站",
+  });
+  if (!ok) return;
+  try {
+    await Sanyi.api(`/api/sites/${id}`, "DELETE");
+    Sanyi.toast("网站已移除");
+    location.reload();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
+
+// 绑客户：选一个客户挂上去，选 0 就是解绑
+async function bindCustomer(id, currentCustomerID) {
+  let customers = [];
+  try {
+    const d = await Sanyi.api("/api/customers");
+    customers = d.items || [];
+  } catch (e) {
+    Sanyi.toast("客户名单没拉下来，刷新再试", "error");
+    return;
+  }
+  const options = [{ value: "0", label: "不挂客户（解绑）" }].concat(
+    customers.map(function (c) { return { value: String(c.id), label: c.name }; }));
+  Sanyi.formDialog({
+    title: "站点挂到哪个客户名下",
+    fields: [{
+      name: "customer_id", type: "select", label: "客户",
+      value: String(currentCustomerID || "0"), options: options,
+      hint: "客户是买单的人，跟干活的站点管理员不是一回事",
+    }],
+    submitText: "保存",
+    onSubmit: async function (data) {
+      try {
+        await Sanyi.api(`/api/sites/${id}/customer`, "POST", {
+          customer_id: parseInt(data.customer_id, 10) || 0,
+        });
+        Sanyi.toast("归属改好了");
+        location.reload();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+
+// 续费：线下收了钱，登记一笔，到期日自动后推；到期停着的站自动恢复
+async function renewSite(id) {
+  Sanyi.formDialog({
+    title: "登记一笔续费",
+    desc: "钱在线下收，面板只记账。还没到期就从到期日次日接上，不浪费已买的天数。",
+    fields: [
+      { name: "amount", label: "收了多少钱（元）", type: "number", placeholder: "比如 500" },
+      { name: "months", label: "管多长时间（月）", type: "number", value: "12",
+        hint: "默认 12 个月，按月填数字就行" },
+      { name: "pay_method", label: "收款方式", type: "select", value: "offline",
+        options: [{ value: "offline", label: "线下记账（现在只有这个）" }],
+        hint: "在线支付的位置留好了，以后接微信/支付宝不用改这套流程" },
+      { name: "note", label: "备注", type: "textarea", advanced: true },
+    ],
+    submitText: "登记续费",
+    onSubmit: async function (data) {
+      try {
+        const d = await Sanyi.api(`/api/sites/${id}/renew`, "POST", {
+          amount: parseFloat(data.amount) || 0,
+          months: parseInt(data.months, 10) || 12,
+          pay_method: data.pay_method, note: data.note,
+        });
+        Sanyi.toast(d.msg || "续费登记好了");
+        location.reload();
+      } catch (e) {
+        Sanyi.toast(e.message, "error");
+        return false;
+      }
+    },
+  });
+}
+// ===== 一条龙建站向导 =====
+//
+// 用户的原话："域名解析过来后一条龙"。但一条龙不能是"一个大按钮闷头干"：
+// 证书可能签不下来，跳转可能还没准备好。所以做成四步：认域名 → 勾清单 →
+// 逐项打勾 → 结果页。每一项都能"先不做"，失败的只那一项标红，已建好的站不拆。
+//
+// 进度和结果都在后端落盘，关掉页面再回来、面板重启过，都还看得见。
+let obMask = null, obTimer = null, obCheckData = null, obWant = { cert: true, redirect: true };
+
+function openOnboard() {
+  if (obMask) { obMask.remove(); }
+  obWant = { cert: true, redirect: true };
+  obCheckData = null;
+  obMask = Sanyi._createModal(`<div class="modal modal-lg">
+    <div class="modal-head"><h3>一条龙建站</h3><button class="close" data-ob-close>×</button></div>
+    <div class="modal-body" id="ob-body"></div>
+    <div class="modal-foot" id="ob-foot"></div>
+  </div>`);
+  obMask.querySelectorAll("[data-ob-close]").forEach(function (b) {
+    b.onclick = function () { closeOnboard(); };
+  });
+  obMask.onclick = function (e) { if (e.target === obMask) closeOnboard(); };
+  obRenderStep1();
+}
+
+function closeOnboard() {
+  if (obTimer) { clearInterval(obTimer); obTimer = null; }
+  if (obMask) { obMask.remove(); obMask = null; }
+  // 关掉弹窗顺手刷一下顶部那条提示：刚做完的能立刻看到"办好了/哪项没成"
+  if (document.getElementById("ob-running-tip")) obProbeRunning();
+}
+
+function obBody() { return document.getElementById("ob-body"); }
+function obFoot() { return document.getElementById("ob-foot"); }
+
+// ---- 第 1 步：说域名 ----
+function obRenderStep1() {
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:12px">
+      把已经解析到这台服务器的域名填进来。带 http:// 也行，我会自己收拾。<br>
+      查完会分开告诉你两条记录的情况：<b>不带 www 的</b>和<b>带 www 的</b>，各自指没指过来。
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:200px;margin:0">
+        <input id="ob-domain" placeholder="比如 example.com 或 www.example.com" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn" onclick="obCheck()">查一下</button>
+    </div>
+    <div id="ob-out" style="margin-top:14px"></div>`;
+  obFoot().innerHTML = `
+    <button class="btn" data-ob-close>先不弄了</button>
+    <button class="btn btn-primary" id="ob-next" disabled onclick="obRenderStep2()">下一步</button>`;
+  const inp = document.getElementById("ob-domain");
+  inp.focus();
+  inp.addEventListener("keydown", function (e) { if (e.key === "Enter") obCheck(); });
+}
+
+function obRow(t) {
+  let color = "#8a8f98", icon = "?";
+  if (t.state === "point") { color = "#22c55e"; icon = "✓"; }
+  else if (t.state === "none") { color = "#e8a33d"; icon = "!"; }
+  else if (t.state === "other") { color = "#e8a33d"; icon = "!"; }
+  return `<div style="display:flex;gap:8px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border-soft)">
+    <span style="color:${color};flex:none;width:14px;font-weight:700">${icon}</span>
+    <div style="min-width:0">
+      <div class="mono" style="font-size:13px;word-break:break-all">${Sanyi.esc(t.host_cn || t.host)}</div>
+      <div style="font-size:12px;color:var(--text-2);line-height:1.6">${Sanyi.esc(t.line)}</div>
+    </div></div>`;
+}
+
+async function obCheck() {
+  const v = (document.getElementById("ob-domain").value || "").trim();
+  if (!v) { Sanyi.toast("先填个域名", "error"); return; }
+  const out = document.getElementById("ob-out");
+  out.innerHTML = '<span style="color:var(--text-3);font-size:13px">正在查解析，几秒钟……</span>';
+  let d;
+  try {
+    d = await Sanyi.api("/api/onboard/check?domain=" + encodeURIComponent(v));
+  } catch (e) {
+    out.innerHTML = '<div style="color:#e05b4a;font-size:13px">' + Sanyi.esc(e.message) + "</div>";
+    return;
+  }
+  obCheckData = d;
+  const tone = (d.taken_site || !d.can_go) ? "#e05b4a" : (d.both_ok ? "#22c55e" : "#e8a33d");
+  const bg = (d.taken_site || !d.can_go) ? "#fdecea" : (d.both_ok ? "#e9f8ee" : "#fff7e6");
+  out.innerHTML = obRow(d.apex) + obRow(d.www) + `
+    <div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:${bg};color:${tone};font-size:13px;line-height:1.7">
+      ${Sanyi.esc(d.advice)}
+    </div>
+    <div style="margin-top:8px;font-size:12px;color:var(--text-2);line-height:1.7">
+      ${Sanyi.esc(d.port80_line)}<br>
+      外面能不能连进来，得看云厂商的安全组有没有放行 80，面板从服务器里面测不出来。
+    </div>`;
+  const next = document.getElementById("ob-next");
+  if (next) next.disabled = !(d.can_go || d.own_site);
+  if (next && d.own_site) next.textContent = "给这个站补证书和地址";
+}
+
+// ---- 第 2 步：清单确认 ----
+function obItem(key, title, desc, canSkip, on) {
+  const btn = canSkip
+    ? `<button class="btn btn-sm" id="ob-btn-${key}" onclick="obToggle('${key}')">${on ? "先不做" : "要做"}</button>`
+    : '<span style="font-size:12px;color:var(--text-3);flex:none">必须有</span>';
+  return `<div id="ob-row-${key}" style="display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--border-soft)">
+    <div style="flex:1;min-width:0">
+      <div style="font-size:13px"><b>${title}</b></div>
+      <div style="font-size:12px;color:var(--text-2);line-height:1.7">${desc}</div>
+    </div>${btn}</div>`;
+}
+
+function obRenderStep2() {
+  const d = obCheckData;
+  if (!d) { obRenderStep1(); return; }
+  const apexShow = d.apex.host_cn || d.apex.host;
+  const wwwShow = d.www.host_cn || d.www.host;
+  const mainShow = d.main_is_www ? wwwShow : apexShow;
+  const otherShow = d.main_is_www ? apexShow : wwwShow;
+  const dir = "访问 " + otherShow + " 会自动跳到 " + mainShow;
+  // 另一条解析没指过来时，两个名字的证书签不下来（ACME 要每个名字都验一遍）。
+  // 这种情况下这次只签主名、归一先不做——先把话说在前面，别让人做完才发现。
+  const dirNote = d.both_ok
+    ? dir + "，两个地址都还在，只是合到一个上"
+    : dir + "。另一条解析还没指过来，所以这次只会签 " + mainShow + " 一个名字的证书，地址归一先不做（两个名字签不下来会整张证书失败）；等另一条解析加好了，在网站设置里再开";
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:6px">
+      下面几件事，想做的就留着，不想做的点右边「先不做」。跳过的不影响其它项，回过神来了在网站设置里都能补。
+    </div>
+    ${obItem("build", "建这个站", "建目录、写配置、开日志，网站马上就能打开", false, true)}
+    ${obItem("cert", "顺手把证书签了，只走 https", "免费的，到期前自动续。签不下来不影响建站，站照样能打开，只是还是 http", true, obWant.cert)}
+    ${obItem("redirect", "www 和不带 www 只留一个地址", Sanyi.esc(dirNote), true, obWant.redirect)}
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:180px;margin:0">
+        <label style="font-size:12px;color:var(--text-2)">网站名（就是目录名，别用中文）</label>
+        <input id="ob-name" value="${Sanyi.esc(d.site_name)}" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field" style="flex:1;min-width:180px;margin:0">
+        <label style="font-size:12px;color:var(--text-2)">邮箱（可选，证书出问题会通知到这里）</label>
+        <input id="ob-email" placeholder="不填也行" autocomplete="off" spellcheck="false">
+      </div>
+    </div>`;
+  obFoot().innerHTML = `
+    <button class="btn" onclick="obRenderStep1()">上一步</button>
+    <button class="btn btn-primary" onclick="obStart(this)">就这样，开始做</button>`;
+  obTogglePaint();
+}
+
+function obToggle(key) {
+  obWant[key] = !obWant[key];
+  obTogglePaint();
+}
+
+function obTogglePaint() {
+  ["cert", "redirect"].forEach(function (k) {
+    const b = document.getElementById("ob-btn-" + k);
+    const row = document.getElementById("ob-row-" + k);
+    if (b) b.textContent = obWant[k] ? "先不做" : "要做";
+    if (row) row.style.opacity = obWant[k] ? "1" : "0.55";
+  });
+}
+
+async function obStart(btn) {
+  const d = obCheckData;
+  if (!d) return;
+  const name = (document.getElementById("ob-name").value || "").trim();
+  if (!name) { Sanyi.toast("网站名不能空着", "error"); return; }
+  const email = (document.getElementById("ob-email").value || "").trim();
+  // 勾了"只留一个地址"、可另一条解析还没指过来：再问一句，说清这次会怎样。
+  // 不是拦人，是别让人等一分钟证书、最后发现只锁了一个地址还不知道为什么。
+  if (obWant.redirect && !d.both_ok) {
+    const mainShow = d.main_is_www ? (d.www.host_cn || d.www.host) : (d.apex.host_cn || d.apex.host);
+    const ok = await Sanyi.confirmDialog({
+      title: "这次只会锁住一个地址",
+      message: "另一条解析还没指到这台机器，两个名字的证书签不下来（会整张失败）。" +
+        "所以这次只签 " + Sanyi.esc(mainShow) + " 一个名字的证书、只走 https；" +
+        "「两个地址只留一个」先不做。等那条解析加好了，在网站设置里再开。这样干？",
+      okText: "就这么干",
+      cancelText: "先回去改",
+    });
+    if (!ok) return;
+  }
+  const payload = { domain: d.domain, do_cert: !!obWant.cert, do_redirect: !!obWant.redirect, email: email };
+  if (!d.own_site) payload.site_name = name;
+  if (btn) { btn.disabled = true; btn.textContent = "正在开始……"; }
+  try {
+    await Sanyi.api(d.own_site ? "/api/onboard/repair" : "/api/onboard/run", "POST", payload);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = "就这样，开始做"; }
+    return;
+  }
+  obRenderStep3();
+  obPoll();
+}
+
+// ---- 第 3 步：逐项打勾 ----
+function obRenderStep3() {
+  obBody().innerHTML = `
+    <div style="font-size:13px;color:var(--text-2);line-height:1.8;margin-bottom:10px">
+      开始做了。每一步做完会自己打勾；没成的只红那一项，已经建好的站不会拆。
+      <b>这会儿你可以关掉页面</b>，回来看结果还在。
+    </div>
+    <div style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden;margin-bottom:12px">
+      <div id="ob-bar" style="height:100%;width:6%;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
+    </div>
+    <div id="ob-steps" style="font-size:13px;line-height:1.9"></div>`;
+  obFoot().innerHTML = `<button class="btn" data-ob-close>放到后台，关掉</button>`;
+  obMask.querySelectorAll("[data-ob-close]").forEach(function (b) {
+    b.onclick = function () { closeOnboard(); };
+  });
+}
+
+function obStepsPaint(s) {
+  const box = document.getElementById("ob-steps");
+  if (!box) return;
+  const steps = s.steps || [];
+  box.innerHTML = steps.map(function (t) {
+    let icon = "○", color = "var(--text-3)", dim = "var(--text-3)";
+    if (t.state === "ok") { icon = "✓"; color = "#22c55e"; dim = "var(--text)"; }
+    else if (t.state === "run") { icon = "●"; color = "var(--accent)"; dim = "var(--text)"; }
+    else if (t.state === "fail") { icon = "✕"; color = "#e05b4a"; dim = "var(--text)"; }
+    else if (t.state === "skip") { icon = "—"; color = "var(--text-3)"; dim = "var(--text-3)"; }
+    const note = t.note ? '<div style="color:var(--text-3);font-size:12px;padding-left:20px;line-height:1.6">' + Sanyi.esc(t.note) + "</div>" : "";
+    return '<div style="padding:4px 0"><span style="display:inline-block;width:20px;color:' + color + '">' + icon + "</span>" +
+      '<span style="color:' + dim + '">' + Sanyi.esc(t.title) + "</span>" + note + "</div>";
+  }).join("");
+  const bar = document.getElementById("ob-bar");
+  if (bar && steps.length) {
+    let done = 0;
+    steps.forEach(function (t) { if (t.state === "ok" || t.state === "skip") done++; });
+    if (s.running) done += 0.5;
+    const p = Math.min(98, Math.round((done / steps.length) * 100));
+    bar.style.width = (s.running ? Math.max(6, p) : 100) + "%";
+  }
+}
+
+function obPoll() {
+  if (obTimer) return;
+  const tick = async function () {
+    let s;
+    try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { return; }
+    if (document.getElementById("ob-steps")) obStepsPaint(s);
+    if (!s.running && s.finished_at) {
+      clearInterval(obTimer); obTimer = null;
+      obRenderStep4(s);
+    }
+  };
+  tick();
+  obTimer = setInterval(tick, 1500);
+}
+
+// ---- 第 4 步：结果 ----
+function obRenderStep4(s) {
+  const okBuild = (s.steps || []).some(function (t) { return t.key === "build" && t.state === "ok"; });
+  const certStep = (s.steps || []).find(function (t) { return t.key === "cert"; }) || {};
+  const redStep = (s.steps || []).find(function (t) { return t.key === "redirect"; }) || {};
+  const host = s.main_host || s.domain || "";
+  const hostShow = s.main_host_cn || host;
+  const url = s.main_url || (host ? "http://" + host + "/" : "");
+  // 链接得用 xn-- 那个才点得开，给人看的是中文
+  const urlShow = url.replace(host, hostShow);
+  let h = "";
+  if (s.ok === 1) {
+    h += '<div style="font-size:15px;font-weight:700;color:#22c55e;margin-bottom:10px">都办好了</div>';
+  } else if (okBuild) {
+    h += '<div style="font-size:15px;font-weight:700;color:#e8a33d;margin-bottom:10px">网站能用，有的事没成</div>';
+  } else {
+    h += '<div style="font-size:15px;font-weight:700;color:#e05b4a;margin-bottom:10px">没成</div>';
+  }
+  h += '<div style="font-size:13px;line-height:1.9">';
+  if (okBuild) {
+    h += "<div>网站建好了：" + (url ? '<a href="' + Sanyi.esc(url) + '" target="_blank" rel="noopener">' + Sanyi.esc(urlShow) + "</a>" : "") + "</div>";
+  }
+  if (certStep.state === "ok") {
+    h += "<div>证书签好了" + (s.cert_expires ? "，有效期到 <b>" + Sanyi.esc(s.cert_expires) + "</b>" : "") + "</div>";
+  } else if (certStep.state === "fail") {
+    h += '<div style="color:#e05b4a">证书没签成：' + Sanyi.esc(certStep.note || "") + "</div>";
+    h += '<div style="color:var(--text-2);font-size:12px">站现在是 http，能正常打开。回头在「网站加密锁」里再点一次就能补上。</div>';
+  } else if (certStep.state === "skip") {
+    h += '<div style="color:var(--text-2)">证书这次没做，站现在是 http。</div>';
+  }
+  if (redStep.state === "ok") {
+    h += "<div>地址已经合成一个：" + Sanyi.esc(s.redirect_msg || "") + "</div>";
+  } else if (redStep.state === "fail") {
+    h += '<div style="color:#e05b4a">地址没合并成：' + Sanyi.esc(redStep.note || "") + "</div>";
+  } else if (redStep.state === "skip") {
+    h += '<div style="color:var(--text-2)">地址归一这次没做；两个地址现在都能打开，不影响用。</div>';
+  }
+  if (s.fail) {
+    h += '<div style="margin-top:8px;padding:9px 11px;border-radius:8px;background:#fff7e6;color:#8a5b00;font-size:12px;line-height:1.7">' + Sanyi.esc(s.fail) + "</div>";
+  }
+  h += "</div>";
+  obBody().innerHTML = h;
+  obFoot().innerHTML = `
+    <button class="btn" onclick="closeOnboard()">知道了</button>
+    <button class="btn btn-primary" onclick="location.reload()">去看看网站</button>`;
+  Sanyi.toast(s.ok === 1 ? "一条龙都办好了" : "做完了，有几项没成，看结果", s.ok === 1 ? "success" : "error");
+}
+
+// 进页面时如果上一条龙还在跑，顶部挂个条子。
+// 不自动弹窗——用户可能是来干别的事的，让他自己点进来看。
+// 页面上那条"最近一次一条龙"的提示：正在跑就报进度，跑完了留个回看入口。
+// 用户的原话是"关掉面板就不知道成没成"，所以做完的也不能悄悄消失。
+function obHideTip() {
+  const tip = document.getElementById("ob-running-tip");
+  if (tip) tip.style.display = "none";
+}
+
+async function obProbeRunning() {
+  const tip = document.getElementById("ob-running-tip");
+  if (!tip) return;
+  let s;
+  try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { return; }
+  if (!s || (!s.running && !s.finished_at)) { tip.style.display = "none"; return; }
+  const title = document.getElementById("ob-running-title");
+  const bodyEl = document.getElementById("ob-running-body");
+  const btn = document.getElementById("ob-running-btn");
+  const hide = document.getElementById("ob-running-hide");
+  const who = s.domain_cn || s.domain || "这个域名";
+  if (s.running) {
+    const cur = (s.steps || []).find(function (t) { return t.state === "run"; });
+    if (title) title.textContent = "一条龙建站还在跑";
+    bodyEl.textContent = who + "：" + (cur ? cur.title : (s.stage || "正在做"));
+    if (btn) btn.textContent = "看进度";
+    if (hide) hide.style.display = "none";
+    tip.style.borderColor = "#9ec5fe";
+    tip.style.background = "#eef5ff";
+  } else {
+    if (title) title.textContent = s.ok === 1 ? "上次的一条龙办好了" : "上次的一条龙有几项没成";
+    bodyEl.textContent = who + (s.finished_at ? "（" + s.finished_at + " 做完的）" : "") +
+      (s.ok === 1 ? "：网站、证书都就位了" : (s.fail || "点开看是哪一步没成"));
+    if (btn) btn.textContent = "看结果";
+    if (hide) hide.style.display = "";
+    tip.style.borderColor = s.ok === 1 ? "#a7e0b8" : "#f0a8a1";
+    tip.style.background = s.ok === 1 ? "#eefaf1" : "#fdecea";
+  }
+  tip.style.display = "";
+}
+
+async function openOnboardRunning() {
+  openOnboard();
+  obRenderStep3();
+  let s;
+  try { s = await Sanyi.api("/api/onboard/status"); } catch (e) { s = null; }
+  if (s && !s.running && s.finished_at) { obRenderStep4(s); return; }
+  if (s) obStepsPaint(s);
+  obPoll();
+}
+
+if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
+
+// 额度条：只在有上限时出现。三样都"不限"就整块藏起来，别给人添噪音。
+(async function loadQuotaBar(){
+  var box = document.getElementById("quota-bar");
+  if (!box) return;
+  var d;
+  try { d = await Sanyi.api("/api/quota"); } catch (e) { return; }
+  if (!d || d.unlimited) { box.style.display = "none"; return; }
+  var bits = [];
+  if (d.quota_sites > 0) {
+    bits.push("网站 " + d.sites_used + " / " + d.quota_sites + " 个" + (d.sites_over ? "（已满，建不了新站）" : ""));
+  }
+  if (d.quota_disk_mb > 0) {
+    bits.push("空间 " + d.disk_used_str + " / " + d.disk_limit_str + (d.disk_over ? "（已超，先清点东西）" : "，还能放 " + d.disk_left_str));
+  }
+  if (d.quota_traffic_gb > 0) {
+    bits.push("本月流量 " + d.traffic_used_str + " / " + d.traffic_limit_str + (d.traffic_over ? "（已超，看是否需要限速）" : ""));
+  }
+  document.getElementById("quota-text").textContent = bits.join("；");
+  box.style.borderColor = (d.sites_over || d.disk_over || d.traffic_over) ? "#f0a8a1" : "";
+  box.style.background = (d.sites_over || d.disk_over || d.traffic_over) ? "#fdecea" : "";
+  box.style.display = "";
+})();
+
+</script>
+{{end}}
