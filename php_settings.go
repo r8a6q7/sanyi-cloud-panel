@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -359,7 +360,17 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 
 	// 顺手把"这台机器养得起几个进程"算出来给页面：用户填 200 之前就该看见账
 	if iniRaw, ierr := readTextFile(iniPath); ierr == nil {
-		resp["capacity"] = measureCapacity(parseIniSize(iniValue(iniRaw, "memory_limit")))
+		cap := measureCapacity(parseIniSize(iniValue(iniRaw, "memory_limit")))
+		resp["capacity"] = cap
+		// 内存账：按这台机器的真实内存把钱分给 系统/余量/PHP/数据库，再按装着的
+		// 版本分池、算每池能开几个。页面上的"建议值"全部只认这一份，
+		// 不再有第二套按 1 核 1G 写死的口径。
+		if cap.TotalMB > 0 {
+			sites := append([]Site(nil), db.Sites...)
+			plan := buildCapacityPlan(cap.TotalMB, runtime.NumCPU(), cap.PerWorkerMB,
+				!cap.Estimated, poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
+			resp["budget"] = phpBudgetPayload(plan)
+		}
 	}
 
 	resp["extensions"] = phpExtensions(ver)

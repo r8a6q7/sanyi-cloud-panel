@@ -184,6 +184,9 @@ type phpPoolShare struct {
 	Name     string
 	Sites    int64
 	BudgetMB int64
+	// Children 是"这个池照这份预算能开几个进程"，由 buildCapacityPlan 填。
+	// 放在这里而不是另开一张表：预算和进程数分开传，界面上很容易配错行。
+	Children int64
 }
 
 // splitPHPBudget 把 PHP 总预算按池切开。

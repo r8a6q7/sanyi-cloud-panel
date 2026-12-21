@@ -278,6 +278,8 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | `GET /api/php/install` | 能装哪些版本：`candidates`（版本、装没装、跑没跑、源里有没有、装它要哪些包）+ `job`（四步进度）+ `pkg_manager` + `source_hint` |
 | `POST /api/php/install` | 开装。只收 `{"version":"8.2"}`，立刻返回，装包在后台跑，进度用上面那条查 |
 
+| `POST /api/capacity/preview` | 算内存账，只算不写：填 `{"total_gb":64,"cores":32,"sites":10}`（`total_mb` 也行，`cores`/`sites` 可不填），回车会怎么分（系统/余量/PHP/数据库各多少、buffer pool 和连接数建议）以及每个 PHP 池能开几个进程。**不读这台机器的真实内存、不改任何配置**，面板「PHP 设置」页那张账本用的是同一套算法 |
+
 `job.steps` 四步固定是 `check` → `install` → `start` → `verify`，每步带 `state`（`wait`/`run`/`ok`/`fail`/`skip`）、`note`（失败时是系统原话）、`at`（什么时候到的这一步）。`job.ok`：`1` 成、`-1` 没成、`0` 还没结果。面板重启会把没跑完的那次标成 `-1` 并说明中断原因，不会一直转圈。
 
 源里没有这个版本、或者已经装着在跑，都会拒绝并说明原因（错误码 1，`msg` 里是把命令都写好的大白话）；装包只从这台机器**现有**的软件源里取，不会替你加第三方源。
