@@ -46,9 +46,13 @@ echo "版本 v$VER，公开提交 $COMMIT"
 echo "文件数 $(git ls-tree -r --name-only "$COMMIT" | wc -l)"
 
 git push -f origin "$COMMIT:refs/heads/main"
-git push -f origin "$COMMIT:refs/tags/v$VER"
+if [ "$2" != "notag" ]; then
+  git push -f origin "$COMMIT:refs/tags/v$VER"
+fi
 git push -f cnbpub "$COMMIT:refs/heads/main"
-git push -f cnbpub "$COMMIT:refs/tags/v$VER"
+if [ "$2" != "notag" ]; then
+  git push -f cnbpub "$COMMIT:refs/tags/v$VER"
+fi
 git update-ref refs/publics/last "$COMMIT"
 
 echo
