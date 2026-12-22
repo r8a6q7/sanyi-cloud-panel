@@ -51,10 +51,10 @@
       '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1</div></div>' +
       '<div class="field"><label>这个程序谁来起</label>' +
       '<select id="ap-run">' +
-      '<option value="manual">我自己跑（面板只做转发）</option>' +
-      '<option value="service">让面板管着（开机自启、崩了自己拉回来）</option>' +
+      '<option value="manual">我自己跑</option>' +
+      '<option value="service">让面板管着</option>' +
       "</select>" +
-      '<div class="hint">让面板管，它会建一个系统服务，用专用账号跑你的程序——不是 root，出事碰不到系统和别人的站</div></div>' +
+      '<div class="hint">选「我自己跑」，面板只做转发，机器重启了程序要你自己起。<br>选「让面板管着」，面板建一个系统服务，开机自启、崩了 3 秒自己拉回来，用专用账号跑——不是 root，出事碰不到系统和别人的站</div></div>' +
       "</div>" +
       '<div id="ap-svc" hidden>' +
       '<div class="field"><label>启动命令</label>' +
