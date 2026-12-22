@@ -440,5 +440,11 @@ func keepDBBackup(prev string) {
 		return
 	}
 	p := DataDir + "/db-conf-before-capacity.cnf"
+	// 已经有一份就不覆盖。用户要的回退点是"面板第一次动手之前的样子"，
+	// 不是"上一次改完的样子"——每写一次就覆盖一遍，回退等于退回上一版，
+	// 出厂那份就再也找不回来了。
+	if _, err := os.Stat(p); err == nil {
+		return
+	}
 	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304 -- 路径由面板自己的数据目录拼出
 }
