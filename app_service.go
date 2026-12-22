@@ -329,6 +329,10 @@ type appSvcState struct {
 	MemMB     int64  `json:"mem_mb"`   // 当前占用，0 表示没在跑或读不到
 	Restarts  int    `json:"restarts"` // 自动拉起过几次。>0 说明它崩过，这事得让人看见
 	UnitFound bool   `json:"unit_found"`
+	// MemLimitMB 这个进程的内存上限，0 表示没设。
+	// 读的是单元里的 MemoryMax 而不是重新算一遍账：单元才是系统真执行的那份，
+	// 账上的数可能因为后来加/删了别的应用而变过，拿账当答案会答错。
+	MemLimitMB int64 `json:"mem_limit_mb"`
 }
 
 // appSvcReadState 问 systemd 要状态。
@@ -369,7 +373,42 @@ func appSvcReadState(name string) appSvcState {
 	if st.PID > 0 {
 		st.MemMB = appSvcRSSMB(st.PID)
 	}
+	st.MemLimitMB = appSvcUnitMemLimit(name)
 	return st
+}
+
+// appSvcUnitMemLimit 读单元里写着的 MemoryMax，折算成 MB；没写或不认识就返回 0。
+// 为什么必须读文件：机器不到 2G 时账上压根不给应用留预算，单元里也就没有
+// MemoryMax。这种情况下界面上要如实说"没设上限"，不能让人以为有人管着。
+func appSvcUnitMemLimit(name string) int64 {
+	// #nosec G304 -- 路径由单元名拼出，单元名在 appSvcUnitName 里限过字符集
+	b, err := os.ReadFile(appSvcUnitPathFn(name))
+	if err != nil {
+		return 0
+	}
+	for _, ln := range strings.Split(string(b), "\n") {
+		ln = strings.TrimSpace(ln)
+		v, ok := strings.CutPrefix(ln, "MemoryMax=")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		mult := int64(1)
+		switch {
+		case strings.HasSuffix(v, "G"):
+			mult, v = 1024, strings.TrimSuffix(v, "G")
+		case strings.HasSuffix(v, "M"):
+			v = strings.TrimSuffix(v, "M")
+		case strings.HasSuffix(v, "K"):
+			mult, v = 0, strings.TrimSuffix(v, "K") // K 级只可能是极小的值，按 0 报
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return 0
+		}
+		return n * mult
+	}
+	return 0
 }
 
 // appSvcRSSMB 读进程实际吃了多少内存（MB）。
@@ -438,6 +477,11 @@ func apiAppServiceState(w http.ResponseWriter, r *http.Request) {
 	if a.Run == appSvcRunService {
 		st := appSvcReadState(a.Name)
 		out["state"] = st
+		// 没设上限就把原因一起给出去，界面照着说人话，不需要自己猜
+		if st.MemLimitMB == 0 && st.UnitFound {
+			out["mem_limit_note"] = "这台机器太小（不到 2G），面板没给常驻进程留内存预算，所以没设上限——" +
+				"它能吃到别的程序的内存。要限的话换台大点的机器，或者自己进单元里写一行 MemoryMax"
+		}
 	}
 	okJSON(w, out, "")
 }

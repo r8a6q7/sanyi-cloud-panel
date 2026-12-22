@@ -182,6 +182,7 @@
     else if (st.active === "activating") { word = "正在起"; cls = "tag-yellow"; }
     var bits = ['<span class="tag ' + cls + '">' + word + "</span>"];
     if (st.pid) bits.push('<span class="sub">进程 ' + st.pid + "，占 " + (st.mem_mb || 0) + " MB</span>");
+    if (st.mem_limit_mb > 0) bits.push('<span class="sub">上限 ' + st.mem_limit_mb + " MB</span>");
     if (st.restarts > 0) {
       bits.push('<span class="tag tag-yellow" title="说明它崩过，面板自动把它拉回来了">自己拉起过 ' + st.restarts + " 次</span>");
     }
@@ -189,6 +190,10 @@
     bits.push('<button class="btn btn-sm" data-act="stop" data-id="' + id + '">停止</button>');
     bits.push('<button class="btn btn-sm" data-act="restart" data-id="' + id + '">重启</button>');
     bits.push('<button class="btn btn-sm" data-log="' + id + '">看日志</button>');
+    // 没设内存上限要明说，不能让人以为有东西管着它的内存
+    if (d.mem_limit_note) {
+      bits.push('<div class="svc-note">' + esc(d.mem_limit_note) + "</div>");
+    }
     box.innerHTML = bits.join(" ");
     box.querySelectorAll("[data-act]").forEach(function (b) {
       b.onclick = function () { svcAct(b.getAttribute("data-id"), b.getAttribute("data-act"), b); };

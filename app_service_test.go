@@ -5,6 +5,8 @@ package main
 // 轻则程序起不来，重则往 unit 里注入了别的指令。
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -186,5 +188,48 @@ func TestAppSvcReadFieldState(t *testing.T) {
 	}
 	if !st.UnitFound || st.Active != "active" || !st.Enabled || st.Restarts != 2 {
 		t.Fatalf("解析不对：%+v", st)
+	}
+}
+
+// 内存上限必须读单元里真写的那一个，不能拿账重新算——账会随应用条数变，
+// 单元是系统实际执行的那份。机器小到没预算时单元里就没这行，要如实返回 0。
+func TestAppSvcUnitMemLimit(t *testing.T) {
+	dir := t.TempDir()
+	appSvcUnitPathFn = func(name string) string {
+		return filepath.Join(dir, "sanyi-app-"+name+".service")
+	}
+	defer func() {
+		appSvcUnitPathFn = func(name string) string {
+			return filepath.Join("/etc/systemd/system", "sanyi-app-"+name+".service")
+		}
+	}()
+
+	// 没有这行：返回 0（就是"没设上限"）
+	if err := os.WriteFile(appSvcUnitPathFn("a"), []byte("[Service]\nUser=root\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := appSvcUnitMemLimit("a"); got != 0 {
+		t.Fatalf("没有 MemoryMax 应返回 0，得到 %d", got)
+	}
+
+	// 写 256M
+	if err := os.WriteFile(appSvcUnitPathFn("b"), []byte("[Service]\nMemoryMax=256M\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := appSvcUnitMemLimit("b"); got != 256 {
+		t.Fatalf("MemoryMax=256M 应得 256，得到 %d", got)
+	}
+
+	// 写 1G
+	if err := os.WriteFile(appSvcUnitPathFn("c"), []byte("MemoryMax=1G\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := appSvcUnitMemLimit("c"); got != 1024 {
+		t.Fatalf("MemoryMax=1G 应得 1024，得到 %d", got)
+	}
+
+	// 文件不存在：返回 0，不能崩
+	if got := appSvcUnitMemLimit("nope"); got != 0 {
+		t.Fatalf("单元不存在应返回 0，得到 %d", got)
 	}
 }
