@@ -1,5 +1,5 @@
 {{define "page_title"}}PHP 设置{{end}}
-{{define "crumb"}}网站程序的上传大小、内存、同时能扛几个访客，都在这儿调{{end}}
+{{define "crumb"}}调程序参数：上传、内存{{end}}
 
 {{define "content"}}
 <details class="fold">
@@ -11,10 +11,10 @@
   </div>
 </details>
 
-<div id="php-install" style="margin-bottom:16px"></div>
+<div class="mb-4" id="php-install"></div>
 
 <div id="php-root">
-  <div class="card"><div class="card-body" style="color:var(--text-2)">正在读服务器上的设置…</div></div>
+  <div class="card"><div class="text-muted card-body">正在读服务器上的设置…</div></div>
 </div>
 {{end}}
 
@@ -92,7 +92,7 @@
       return "<li>" + esc(n) + "</li>";
     }).join("");
 
-    return '<div class="card" style="margin-bottom:16px">' +
+    return '<div class="mb-4 card">' +
       '<div class="card-head"><h3>这台机器的内存账</h3>' +
       '<span class="sub">总共 ' + esc(b.total_str) + "，" + b.cores + " 核</span></div>" +
       '<div class="card-body">' +
@@ -102,7 +102,7 @@
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px">' +
       rows.map(function (r) {
         return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:10px 12px">' +
-          '<div style="font-size:12px;color:var(--text-2)">' + esc(r[0]) + "</div>" +
+          '<div class="text-xs text-muted">' + esc(r[0]) + "</div>" +
           '<div style="font-size:19px;font-weight:600;margin:2px 0 4px">' + esc(r[1]) + "</div>" +
           '<div style="font-size:11.5px;color:var(--text-3);line-height:1.6">' + esc(r[2]) + "</div>" +
           "</div>";
@@ -112,7 +112,7 @@
       "</div>" + pools +
       '<div style="margin-top:12px;font-size:12.5px;color:var(--text-2)">' +
       "全机照这么配，PHP 一共能同时开 <b>" + b.children + " 个</b>进程。</div>" +
-      (notes ? '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-2)">这些数是怎么算出来的</summary>' +
+      (notes ? '<details class="mt-3"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-2)">这些数是怎么算出来的</summary>' +
         '<ul style="font-size:12px;color:var(--text-2);line-height:1.85;margin:8px 0 0;padding-left:20px">' + notes + "</ul></details>" : "") +
       '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)">' +
       '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">' +
@@ -133,8 +133,8 @@
 
     var vers = d.versions || [];
     if (vers.length > 1) {
-      html += '<div class="card" style="margin-bottom:16px"><div class="card-body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' +
-        '<span style="font-size:13px">改哪个版本的 PHP？</span>' +
+      html += '<div class="mb-4 card"><div class="card-body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' +
+        '<span class="text-sm">改哪个版本的 PHP？</span>' +
         '<select id="php-ver" style="max-width:220px">' +
         vers.map(function (v) { return '<option' + (v === d.version ? " selected" : "") + ">" + esc(v) + "</option>"; }).join("") +
         "</select>" +
@@ -151,7 +151,7 @@
 
     html += budgetHtml(d.budget);
 
-    html += '<div class="card" style="margin-bottom:16px">' +
+    html += '<div class="mb-4 card">' +
       '<div class="card-head"><h3>常用设置</h3><span class="sub">PHP ' + esc(d.version) + "</span></div>" +
       '<div class="card-body">' +
       gridHtml(d.items || [], "items") +
@@ -164,8 +164,10 @@
       var cap = d.capacity || null;
       var capLine = "";
       if (cap && cap.available_mb > 0) {
+        var budgetMb = cap.budget_mb || Math.floor(cap.available_mb * 0.8);
         capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
           "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
+          "按上面那本账分下来，能归 PHP 用的是 <b>" + budgetMb + "M</b>（系统、应急余量、数据库先各拿走自己那一份）。" +
           (cap.estimated
             ? "现在没有 PHP 进程在跑，按配置估每个吃 <b>约 " + cap.per_worker_mb + "M</b>"
             : (cap.idle_mb && cap.idle_mb < cap.per_worker_mb
@@ -180,7 +182,7 @@
           "填太大页面会拦下来，不让这台机器被自己压死。" +
           "</div>";
       }
-      html += '<div class="card" style="margin-bottom:16px">' +
+      html += '<div class="mb-4 card">' +
         '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
         '<div class="card-body">' +
         '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
@@ -212,14 +214,14 @@
       html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin-bottom:16px">' +
         missing.map(function (i) {
           return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">' +
-            '<div style="display:flex;align-items:center;gap:8px">' +
+            '<div class="row">' +
             '<b style="font-size:13.5px">' + esc(i.name) + "</b>" +
             '<span class="tag tag-gray">没装</span>' +
             "</div>" +
             '<div style="font-size:12px;color:var(--text-2);line-height:1.6;flex:1">' + esc(i.label) + "</div>" +
             '<div style="display:flex;align-items:center;gap:10px">' +
             '<button class="btn btn-sm btn-primary" data-install="' + esc(i.name) + '">装上</button>' +
-            '<span style="font-size:11.5px;color:var(--text-3)">包名 ' + esc(i.package) + "</span>" +
+            '<span class="text-dim text-xs">包名 ' + esc(i.package) + "</span>" +
             "</div></div>";
         }).join("") + "</div>";
     }
@@ -362,8 +364,8 @@
     if (s === "ok") return '<span style="color:#16a34a">✓</span>';
     if (s === "fail") return '<span style="color:#dc2626">✕</span>';
     if (s === "run") return '<span style="color:#2563eb">●</span>';
-    if (s === "skip") return '<span style="color:var(--text-3)">–</span>';
-    return '<span style="color:var(--text-3)">○</span>';
+    if (s === "skip") return '<span class="text-dim">–</span>';
+    return '<span class="text-dim">○</span>';
   }
 
   function renderInstall() {
@@ -387,7 +389,7 @@
           (job.socket ? " 服务已经在 " + esc(job.socket) + " 上等着接活。" : "");
         boxStyle = ";border-color:#16a34a55;background:#16a34a10";
       } else if (job.ok === -1) {
-        line = '<b style="color:#b91c1c">这次没装成。</b>' + esc(job.fail || "") +
+        line = '<b class="text-danger">这次没装成。</b>' + esc(job.fail || "") +
           '<div style="font-size:12px;color:var(--text-2);margin-top:4px">' +
           "系统里已经装好的包不会白下，再点一次会接着装。</div>";
         boxStyle = ";border-color:#dc262655;background:#dc262610";
@@ -421,14 +423,14 @@
 
           var btn;
           if (job.running) {
-            btn = '<span style="font-size:11.5px;color:var(--text-3)">等这轮跑完</span>';
+            btn = '<span class="text-dim text-xs">等这轮跑完</span>';
           } else if (c.installed && c.running) {
-            btn = '<span style="font-size:11.5px;color:var(--text-3)">已经在跑了</span>';
+            btn = '<span class="text-dim text-xs">已经在跑了</span>';
           } else if (c.available) {
             btn = '<button class="btn btn-sm btn-primary" data-installphp="' + esc(c.version) + '">' +
               (c.installed ? "把服务启起来" : "装这个版本") + "</button>";
           } else {
-            btn = '<span style="font-size:11.5px;color:var(--text-3)">软件源里没有</span>';
+            btn = '<span class="text-dim text-xs">软件源里没有</span>';
           }
 
           return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">' +
@@ -436,7 +438,7 @@
             '<b style="font-size:14px">PHP ' + esc(c.version) + "</b>" + tags + "</div>" +
             (c.note
               ? '<div style="font-size:12px;color:var(--text-2);line-height:1.6;flex:1">' + esc(c.note) + "</div>"
-              : '<div style="flex:1"></div>') +
+              : '<div class="flex-1"></div>') +
             '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + btn + "</div>" +
             "</div>";
         }).join("") + "</div>";

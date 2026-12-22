@@ -361,11 +361,13 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 	// 顺手把"这台机器养得起几个进程"算出来给页面：用户填 200 之前就该看见账
 	if iniRaw, ierr := readTextFile(iniPath); ierr == nil {
 		cap := measureCapacity(parseIniSize(iniValue(iniRaw, "memory_limit")))
-		resp["capacity"] = cap
 		// 内存账：按这台机器的真实内存把钱分给 系统/余量/PHP/数据库，再按装着的
 		// 版本分池、算每池能开几个。页面上的"建议值"全部只认这一份，
 		// 不再有第二套按 1 核 1G 写死的口径。
 		if cap.TotalMB > 0 {
+			// 这条请求不是"自己管锁"的（见 pathSelfLocked），storeGuard 已经替它拿着读锁，
+			// 这里直接读就能保证一致。千万别在这儿 storeMu.Lock()：读锁还没放就去要写锁，
+			// 是自锁，整个面板连同 /login 一起卡死——2026-12-22 真踩过一次。
 			sites := append([]Site(nil), db.Sites...)
 			// 每进程内存怎么来的要说实话：空载量出来 11M、真跑起来几十 M 的机器，
 			// measureCapacity 会按 php.ini 内存上限的一半垫一个下限。这种既不是纯
@@ -381,7 +383,17 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 			plan := buildCapacityPlan(cap.TotalMB, runtime.NumCPU(), cap.PerWorkerMB,
 				!cap.Estimated, how, poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
 			resp["budget"] = phpBudgetPayload(plan)
+			// 这个版本自己的池子分到多少，就把额度换成它——页面上的"能给 PHP 多少"
+			// 和保存时的拦截线是同一条，不再出现「这里说 18 个、存的时候只认 7 个」。
+			if sh, ok := poolShareOf(plan.Pools, ver); ok && sh.BudgetMB > 0 {
+				cap.BudgetMB = sh.BudgetMB
+				if plan.PerProcMB > 0 {
+					cap.PerWorkerMB = plan.PerProcMB
+				}
+				cap.fillSuggest()
+			}
 		}
+		resp["capacity"] = cap
 	}
 
 	resp["extensions"] = phpExtensions(ver)
@@ -518,7 +530,27 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		before := fpmNumbers(raw)
-		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, measureCapacity(memLimit)); v.Level == "block" {
+		// 判定口径跟着页面上那本账走：系统、应急余量、应用先扣掉，PHP 只拿自己
+		// 池里分到的那份。早先这里按整机可用内存单算一套，就出现"账本说最多 16，
+		// 手填 20 也照样存下去"——两套数摆在一个页面上，用户只会觉得面板胡说。
+		capNow := measureCapacity(memLimit)
+		if capNow.TotalMB > 0 {
+			storeMu.Lock()
+			sites := append([]Site(nil), db.Sites...)
+			storeMu.Unlock()
+			plan := buildCapacityPlan(capNow.TotalMB, runtime.NumCPU(), capNow.PerWorkerMB,
+				!capNow.Estimated, "", poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
+			if plan.PerProcMB > 0 {
+				capNow.PerWorkerMB = plan.PerProcMB
+			}
+			if sh, ok := poolShareOf(plan.Pools, ver); ok && sh.BudgetMB > 0 {
+				capNow.BudgetMB = sh.BudgetMB
+			}
+			// 建议值要按"覆盖后的额度"重算。不重算就会出现最气人的那种提示：
+			// 明明账本说这个池最多 7 个，拦下来那句却写"建议改成 18 以内"。
+			capNow.fillSuggest()
+		}
+		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, capNow); v.Level == "block" {
 			failJSON(w, v.Message+" 这次没保存，配置文件一个字节都没动。", 1)
 			return
 		} else if v.Level == "warn" {

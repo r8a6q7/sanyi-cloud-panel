@@ -1,5 +1,5 @@
 {{define "page_title"}}备份与诊断{{end}}
-{{define "crumb"}}给网站留个后悔药，出问题也能把情况打包给人看{{end}}
+{{define "crumb"}}留个后悔药：能查、能还原{{end}}
 
 {{define "content"}}
 <!-- ============ 备份占了多大地方 ============ -->
@@ -9,7 +9,7 @@
     <span class="sub" id="st-disk-sum">正在算…</span>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:14px" id="st-summary">
+    <div class="mb-4 hint-box" id="st-summary">
       面板会往盘上存四类东西，这里一次看清楚各占多少。前面两样可以设上限，超了自动删最老的。
     </div>
     <div id="st-areas"><div class="hint">正在统计…</div></div>
@@ -31,7 +31,7 @@
         <button class="btn btn-primary" onclick="saveStorageCap(this)">保存上限</button>
         <button class="btn" onclick="cleanStorage(this,'all')">现在按上限清一次</button>
       </div>
-      <div class="hint" style="margin-top:8px">
+      <div class="mt-2 hint">
         回收站那两样本来就有自己的寿命：删掉的库 30 天过期，删掉的文件按时间清。想立刻腾地方，去
         <a href="/trash">回收站</a> 手工清。
       </div>
@@ -46,7 +46,7 @@
     <span class="sub" id="enc-state">正在看…</span>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:14px">
+    <div class="mb-4 hint-box">
       备份包里有网站源码、证书私钥、数据库密码，是全盘最敏感的东西。开着这层，包落在盘上、进了对象存储、
       被同步到别处，全是密文；面板自己恢复、下载、导出的时候自动解开，你手上的 zip 里还是能直接解开的包。
       钥匙就一个文件，在这台机器上（<span class="mono" id="enc-keyfile">…</span>），<b>不会</b>被打进备份包。
@@ -66,11 +66,11 @@
         <span class="hint" id="enc-health-sum">正在查…</span>
         <button class="btn" onclick="loadHealth(this)">再查一次</button>
       </div>
-      <div id="enc-health-list" style="margin-top:6px"></div>
+      <div class="mt-2" id="enc-health-list"></div>
     </div>
 
     <div style="border-top:1px solid var(--border);padding-top:14px">
-      <div class="hint" style="margin-bottom:8px">
+      <div class="mb-2 hint">
         <b>换机器、重装必看：</b>这把钥匙不跟着备份包走（跟着走就等于没锁）。搬家前先在这儿把「迁移码」抄下来，
         新机器上导进去，老包才能恢复。迁移码就是钥匙本体，抄到纸上或者存密码管理器，别发群、别贴工单。
       </div>
@@ -93,7 +93,7 @@
         <div class="hint" id="enc-code-fp"></div>
       </div>
 
-      <div class="row-2" style="margin-top:14px">
+      <div class="mt-4 row-2">
         <div class="field">
           <label>导入迁移码（在新机器上做）</label>
           <input id="enc-code-in" placeholder="SYBK1-XXXX-XXXX-…">
@@ -125,33 +125,33 @@
     </span>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:14px">
+    <div class="mb-4 hint-box">
       <b>建议隔几天备份一次。</b> 恢复时会先把当前文件挪进回收站，再把备份放回来，恢复错了也能退。
       可以只备份你挑的网站或库，勾了网站会自动把它的库、证书、站点配置一起带上。
       换新服务器时，把备份包下载下来，在另一台面板上点「导入备份包」。
     </div>
-    <div id="backupProgress" class="hint-box" style="display:none;margin-bottom:12px">
+    <div id="backupProgress" class="hidden mb-3 hint-box">
       <b>备份正在后台跑：</b><span id="backupStage">准备中</span>
-      <span class="sub" style="margin-left:8px">可以接着干别的，页面会自己刷新</span>
+      <span class="ml-2 sub">可以接着干别的，页面会自己刷新</span>
     </div>
     <div style="margin-bottom:10px">
       <button class="btn btn-sm" onclick="exportSelectedBk(this)">把勾的几份导出（打包成一个 zip）</button>
-      <span class="hint" style="margin-left:8px">浏览器会问你要存到哪儿；不动服务器上那几份</span>
+      <span class="ml-2 hint">浏览器会问你要存到哪儿；不动服务器上那几份</span>
     </div>
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th style="width:30px"><input type="checkbox" id="bk-all" title="全选" onchange="toggleAllBk(this)"></th><th>备份范围</th><th>内容</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+          <tr><th style="width:30px"><input type="checkbox" id="bk-all" title="全选" onchange="toggleAllBk(this)"></th><th>备份范围</th><th>内容</th><th>大小</th><th>时间</th><th class="text-right">操作</th></tr>
         </thead>
         <tbody id="backup-body"></tbody>
       </table>
     </div>
-    <div id="orphanBox" style="display:none;margin-top:12px"></div>
+    <div class="hidden mt-3" id="orphanBox"></div>
   </div>
 </div>
 
 <!-- ============ 备份存到别处 ============ -->
-<div class="card" style="margin-top:16px">
+<div class="mt-4 card">
   <div class="card-head">
     <h3>备份存到别处</h3>
     <span class="sub">
@@ -160,7 +160,7 @@
     </span>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:14px">
+    <div class="mb-4 hint-box">
       <b>备份现在只在这台机器上。</b> 盘坏了、机器被人重装了、欠费被回收了，备份跟着一起没。
       在这儿指个地方，往后每次备份做完，自动多送一份过去。
     </div>
@@ -174,7 +174,7 @@
       </select>
     </div>
 
-    <div id="mirror-dir-box" style="display:none">
+    <div class="hidden" id="mirror-dir-box">
       <div class="field">
         <label>目录（要完整的绝对路径）</label>
         <input id="mirror-dir" placeholder="/mnt/usb/backup">
@@ -182,7 +182,7 @@
       </div>
     </div>
 
-    <div id="mirror-ssh-box" style="display:none">
+    <div class="hidden" id="mirror-ssh-box">
       <div class="field">
         <label>服务器地址</label>
         <input id="mirror-host" placeholder="203.0.113.10 或 backup.example.com">
@@ -213,7 +213,7 @@
       </div>
     </div>
 
-    <div id="mirror-s3-box" style="display:none">
+    <div class="hidden" id="mirror-s3-box">
       <div class="hint-box" style="margin:6px 0 14px">
         <b>先把这个桶建成「私有」。</b>备份里有整站文件和数据库，别设成公开读。
         面板只开一个前缀（下面那格），桶里别的东西它不碰、也不删。
@@ -265,7 +265,7 @@
       <div style="margin:10px 0 4px">
         <button class="btn btn-sm" onclick="listS3(this)">看看桶里现在有什么</button>
       </div>
-      <div id="s3-list" style="margin-top:8px"></div>
+      <div class="mt-2" id="s3-list"></div>
     </div>
 
     <div class="field">
@@ -274,15 +274,15 @@
       <span class="hint">多留几份保险，但别把对方的盘塞满。默认 7 份。</span>
     </div>
 
-    <div style="margin-top:6px">
+    <div class="mt-2">
       <button class="btn btn-primary" onclick="saveMirror(this)">保存</button>
     </div>
-    <div id="mirror-status" style="margin-top:12px;display:none"></div>
+    <div class="hidden mt-3" id="mirror-status"></div>
   </div>
 </div>
 
 <!-- ============ 诊断包 ============ -->
-<div class="card" style="margin-top:16px">
+<div class="mt-4 card">
   <div class="card-head">
     <h3>一键诊断包</h3>
     <span class="sub">
@@ -290,13 +290,13 @@
     </span>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:14px">
+    <div class="mb-4 hint-box">
       <b>网站出问题又看不懂时用它。</b> 点一下，机器情况、自检结果、日志会打成一个包，下载发给懂技术的人，人家一看就知道哪坏了。
     </div>
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>诊断包</th><th>大小</th><th>时间</th><th style="text-align:right">操作</th></tr>
+          <tr><th>诊断包</th><th>大小</th><th>时间</th><th class="text-right">操作</th></tr>
         </thead>
         <tbody id="diag-body"></tbody>
       </table>
@@ -450,8 +450,8 @@ function renderS3List(d) {
   }
   box.innerHTML = `
     <div class="hint" style="margin:6px 0">桶 ${Sanyi.esc(d.bucket || "")}（${Sanyi.esc(d.endpoint || "")}），前缀 ${Sanyi.esc(d.prefix || "")}</div>
-    ${pk ? `<div style="margin-top:8px"><b style="font-size:13px">整站备份包</b>${pk}</div>` : ""}
-    ${db ? `<div style="margin-top:12px"><b style="font-size:13px">数据库导出</b>${db}</div>` : ""}`;
+    ${pk ? `<div class="mt-2"><b class="text-sm">整站备份包</b>${pk}</div>` : ""}
+    ${db ? `<div class="mt-3"><b class="text-sm">数据库导出</b>${db}</div>` : ""}`;
 }
 
 async function listS3(btn) {
@@ -502,7 +502,7 @@ function renderMirrorStatus(d) {
       ? `整站备份包：上次送成功 ${Sanyi.esc(d.last_at)}，文件 ${Sanyi.esc(d.last_file || "")}`
       : `整站备份包：上次没送成（${Sanyi.esc(d.last_at)}）`;
     const detail = ok ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.last_err || "原因没记下来")}</div>`;
-    html += `<div class="alert ${ok ? "alert-tip" : "alert-warn"}" style="margin-bottom:8px"><b>${head}</b>${detail}</div>`;
+    html += `<div class="mb-2 alert ${ok ?"alert-tip" : "alert-warn"}"><b>${head}</b>${detail}</div>`;
   }
   if (d.dblast_at) {
     const ok2 = d.dblast_ok === "1";
@@ -513,7 +513,7 @@ function renderMirrorStatus(d) {
     html += `<div class="alert ${ok2 ? "alert-tip" : "alert-warn"}"><b>${head2}</b>${detail2}</div>`;
   }
   if (!d.last_at && d.dblast_at) {
-    html = `<div class="hint-box" style="margin-bottom:8px">整站备份包还没送过（它只在你手动做整站备份之后才送，数据库导出是自己定时送的）。</div>` + html;
+    html = `<div class="mb-2 hint-box">整站备份包还没送过（它只在你手动做整站备份之后才送，数据库导出是自己定时送的）。</div>` + html;
   }
   box.innerHTML = html;
 }
@@ -641,7 +641,7 @@ function renderOrphans(list) {
   const names = list.map((o) => Sanyi.esc(o.filename) + "（" + Sanyi.esc(o.size_str) + "）").join("<br>");
   box.style.display = "";
   box.innerHTML = `<div class="alert alert-tip">
-    <div style="margin-bottom:8px"><b>还有 ${list.length} 个备份包没人认领，共占 ${fmtSize(total)}。</b>
+    <div class="mb-2"><b>还有 ${list.length} 个备份包没人认领，共占 ${fmtSize(total)}。</b>
     它们还在备份目录里躺着，只是列表上看不见了——恢复备份之后常见。</div>
     <div class="mono" style="font-size:12px;color:var(--text-2);margin-bottom:10px">${names}</div>
     <button class="btn btn-sm btn-danger" onclick="cleanupOrphans(this)">清理这些包</button>
@@ -803,24 +803,24 @@ async function loadBackups() {
       // 手动导出的那条是 .sql，不是打包好的 tar.gz，点「恢复」只会得到一句
       // "解不开这个包"。干脆不给这个按钮，让人去用 phpMyAdmin / 命令行 source。
       const restoreBtn = b.kind === "dbexport"
-        ? `<span style="color:var(--text-3);font-size:12px" title="这是 SQL 文件，不是整站包；恢复请用 phpMyAdmin 或命令行 source">SQL 文件</span>`
+        ? `<span class="text-dim text-xs" title="这是 SQL 文件，不是整站包；恢复请用 phpMyAdmin 或命令行 source">SQL 文件</span>`
         : `<button class="btn btn-sm" data-act="check" data-id="${id}" title="只读地过一遍包，告诉你恢复出来是什么样，不动任何文件">试恢复</button>
            <button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
       const ops = b.exists
         ? `<a class="btn btn-sm" href="/api/backups/download/${id}">下载</a>
            ${restoreBtn}
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
-        : `<span style="color:var(--text-3)">文件已不在</span>
+        : `<span class="text-dim">文件已不在</span>
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
       const scope = b.scope || (b.kind === "full" ? "全量" : b.note);
       const canPick = b.exists ? `<input type="checkbox" class="bk-pick" data-id="${id}">` : "";
       tbody.innerHTML += `<tr>
         <td>${canPick}</td>
         <td>${Sanyi.esc(scope)}</td>
-        <td style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.note)}</td>
+        <td class="text-xs text-muted">${Sanyi.esc(b.note)}</td>
         <td>${b.size_str}</td>
-        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(b.created_at)}</td>
-        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+        <td class="text-muted mono">${Sanyi.esc(b.created_at)}</td>
+        <td><div class="justify-end ops">${ops}</div></td>
       </tr>`;
     });
   } catch (e) { Sanyi.toast(e.message, "error"); }
@@ -853,13 +853,13 @@ async function loadDiags() {
       const ops = g.exists
         ? `<a class="btn btn-sm btn-primary" href="/api/diagnose/download/${id}">下载</a>
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删除</button>`
-        : `<span style="color:var(--text-3)">文件已不在</span>
+        : `<span class="text-dim">文件已不在</span>
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
       tbody.innerHTML += `<tr>
         <td class="mono">${Sanyi.esc(g.filename)}</td>
         <td>${g.size_str}</td>
-        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(g.created_at)}</td>
-        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+        <td class="text-muted mono">${Sanyi.esc(g.created_at)}</td>
+        <td><div class="justify-end ops">${ops}</div></td>
       </tr>`;
     });
   } catch (e) { Sanyi.toast(e.message, "error"); }
@@ -933,8 +933,8 @@ function showImportPreview(d) {
   const issues = (d.issues || []).map((i) => {
     const cls = i.level === "block" ? "#e74c3c" : "#d97706";
     const tag = i.level === "block" ? "必须解决" : "注意";
-    return `<li style="margin-bottom:6px"><b style="color:${cls}">${tag}</b> ${esc(i.text)}</li>`;
-  }).join("") || `<li style="color:var(--text-3)">检查都过了，没有发现冲突</li>`;
+    return `<li class="mb-2"><b style="color:${cls}">${tag}</b> ${esc(i.text)}</li>`;
+  }).join("") || `<li class="text-dim">检查都过了，没有发现冲突</li>`;
 
   const siteList = (man.sites || []).map((s) => `<li>${esc(s.name)} · ${esc(s.domain)}</li>`).join("") || "<li>没有网站</li>";
   const dbList = (man.databases || []).map((x) => `<li>${esc(x.name)}${x.site_name ? " · 绑 " + esc(x.site_name) : ""}</li>`).join("") || "<li>没有数据库</li>";
@@ -943,12 +943,12 @@ function showImportPreview(d) {
   const mask = Sanyi._createModal(`<div class="modal" style="max-width:620px">
     <div class="modal-head"><h3>导入备份包</h3><button class="close" data-close>×</button></div>
     <div class="modal-body">
-      <div class="hint-box" style="margin-bottom:12px">
+      <div class="mb-3 hint-box">
         包来自 <b>${esc(man.panel_version || "未知版本")}</b>，类型 <b>${man.kind === "full" ? "全量" : "自选"}</b>，
         打包于 ${esc(man.created_at || "未知时间")}。
       </div>
       <div class="bkp-grp"><div class="bkp-grp-head"><b>包里有什么</b></div>
-        <div style="font-size:13px;line-height:1.9">
+        <div class="text-sm lh-loose">
           <div><b>网站</b>（${(man.sites || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${siteList}</ul></div>
           <div><b>数据库</b>（${(man.databases || []).length}）<ul style="margin:2px 0 8px 18px;padding:0">${dbList}</ul></div>
           <div><b>计划任务</b>（${(man.crons || []).length}）<ul style="margin:2px 0 0 18px;padding:0">${cronList}</ul></div>
@@ -976,7 +976,7 @@ function showImportPreview(d) {
           `<tr><td>${s.kind === "site" ? "网站" : s.kind === "db" ? "数据库" : "任务"}</td>
             <td>${Sanyi.esc(s.name)}</td>
             <td>${s.ok ? '<span class="tag tag-green">成功</span>' : '<span class="tag tag-red">失败</span>'}</td>
-            <td style="font-size:12px;color:var(--text-2)">${Sanyi.esc(s.msg)}</td></tr>`).join("");
+            <td class="text-xs text-muted">${Sanyi.esc(s.msg)}</td></tr>`).join("");
         Sanyi._createModal(`<div class="modal" style="max-width:640px">
           <div class="modal-head"><h3>导入结果</h3><button class="close" data-close>×</button></div>
           <div class="modal-body"><div class="table-wrap"><table class="table">
@@ -1026,7 +1026,7 @@ async function openBackupDialog() {
   const mask = Sanyi._createModal(`<div class="modal" style="max-width:600px">
     <div class="modal-head"><h3>新建备份</h3><button class="close" data-close>×</button></div>
     <div class="modal-body">
-      <div class="hint-box" style="margin-bottom:12px"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
+      <div class="mb-3 hint-box"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
       <label class="bkp-row" style="background:var(--bg-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
         <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
       </label>

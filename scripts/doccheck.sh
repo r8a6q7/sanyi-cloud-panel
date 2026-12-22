@@ -20,6 +20,7 @@ CHANGELOG_DOC="CHANGELOG.md"
 SPEC="openapi.go"
 ROUTES_BASE="scripts/routes_baseline.txt"
 PAGES_BASE="scripts/pages_baseline.txt"
+STYLE_BASE="scripts/style_baseline.txt"
 
 fail=0
 
@@ -55,12 +56,53 @@ if [ -n "$INTERNAL" ]; then
 	fail=1
 fi
 
+# ---------- 7. 模板里的行内 style 只许少、不许多 ----------
+# 界面是怎么一点点乱掉的：每次只多加一句 style="font-size:12px"，没人拦，
+# 攒到 700 处，改一次配色要翻二十多个文件、还不知道哪个文件覆盖了哪个。
+# 这里把每页当前的处数记成基线：降下去可以，涨回来直接失败。
+# 规矩写在 style.css「界面结构规范」段：颜色用变量，字号/间距用 --fs-*/--sp-*，
+# 重复出现的组合收成工具类（.text-muted / .mt-2 / .row / .help-text …）。
+: > /tmp/doccheck_style_now.txt
+for f in web/templates/*.html; do
+	n=$(basename "$f" .html)
+	c=$(grep -o 'style="' "$f" | wc -l | tr -d ' ')
+	echo "$n $c" >> /tmp/doccheck_style_now.txt
+done
+if [ ! -f "$STYLE_BASE" ]; then
+	echo "✗ 缺 $STYLE_BASE（每页行内样式处数基线）。生成：sh scripts/doccheck.sh --baseline"
+	fail=1
+else
+	grew=""
+	while read -r page base; do
+		[ -n "$page" ] || continue
+		case $page in \#*) continue;; esac
+		now=$(awk -v p="$page" '$1==p{print $2}' /tmp/doccheck_style_now.txt)
+		[ -n "$now" ] || now=0
+		[ "$now" -gt "$base" ] && grew="$grew  $page.html：$base → $now\n"
+	done < "$STYLE_BASE"
+	if [ -n "$grew" ]; then
+		echo "✗ 这些页面的行内 style 又变多了（只许少，不许多）："
+		printf "$grew"
+		echo "  补法：颜色/间距/字号别写在页面上，用 style.css 里的工具类和变量；"
+		echo "       真要加新组合，先在「界面结构规范」段加一个类，再在页面里写类名。"
+		fail=1
+	fi
+	# 新页面一处都不许有：老页面是历史欠账，新欠账不收
+	while read -r page c; do
+		[ "$c" -gt 0 ] || continue
+		grep -q "^$page " "$STYLE_BASE" && continue
+		echo "✗ 新页面 $page.html 里有 $c 处行内 style。新页面一处都不许有。"
+		fail=1
+	done < /tmp/doccheck_style_now.txt
+fi
+
 # ---------- 生成基线 ----------
 if [ "${1:-}" = "--baseline" ]; then
 	mkdir -p scripts
 	cp /tmp/doccheck_routes_now.txt "$ROUTES_BASE"
 	cp /tmp/doccheck_pages_now.txt "$PAGES_BASE"
-	echo "已重写基线：$ROUTES_BASE（$(wc -l < "$ROUTES_BASE") 条路由）、$PAGES_BASE（$(wc -l < "$PAGES_BASE") 个页面）"
+	cp /tmp/doccheck_style_now.txt "$STYLE_BASE"
+	echo "已重写基线：$ROUTES_BASE（$(wc -l < "$ROUTES_BASE") 条路由）、$PAGES_BASE（$(wc -l < "$PAGES_BASE") 个页面）、$STYLE_BASE（$(awk '{s+=$2} END{print s+0}' "$STYLE_BASE") 处行内样式）"
 	exit 0
 fi
 
@@ -229,7 +271,8 @@ fi
 
 # ---------- 3. CHANGELOG（只提醒） ----------
 if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-	changed=$(git diff --name-only HEAD~1 HEAD 2>/dev/null)
+	# 上一次提交 + 还没提交的改动一起看：改到一半跑检查时也要提醒到
+	changed=$(git diff --name-only HEAD~1 HEAD 2>/dev/null; git status --porcelain 2>/dev/null | awk '{print $NF}')
 	code=0
 	changelog=0
 	for f in $changed; do

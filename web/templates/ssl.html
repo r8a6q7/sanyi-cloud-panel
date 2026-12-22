@@ -1,9 +1,9 @@
 {{define "page_title"}}SSL 证书{{end}}
-{{define "crumb"}}给网站装上证书，网址变成 https{{end}}
+{{define "crumb"}}给网站装证书，用 https{{end}}
 
 {{define "tools"}}
   {{if .IsAdmin}}
-  <button class="btn" onclick="openApply()">申请免费证书</button>
+  {{/* 申请免费证书是这一页的中心动作，页面中间已经有一个大按钮，顶栏不再重复 */}}
   <button class="btn btn-primary" onclick="openAddCert()">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     登记证书
@@ -16,7 +16,7 @@
   <summary><b>证书有什么用？申请前要准备什么？</b></summary>
   <div class="fold-body">
     <div>装好之后网址从 http 变成 https，浏览器地址栏显示小锁，访客填东西更放心。</div>
-    <div>点右上角「申请免费证书」，面板自己向 Let's Encrypt 申请并装好，不用敲命令。</div>
+    <div>点下面的「申请免费证书」，面板自己向 Let's Encrypt 申请并装好，不用敲命令。</div>
     <div>申请前先确认两件事：<b>域名已经解析到这台服务器</b>、<b>云服务器安全组放行了 80 端口</b>。</div>
     <div>证书到期前会自动续期；万一没续上，点那一行的「续期」就行。</div>
   </div>
@@ -28,7 +28,7 @@
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
     <b id="ssl-pg-title" style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在申请证书</b>
     <div style="display:flex;align-items:center;gap:10px;flex:none">
-      <span id="ssl-pg-pct" class="mono" style="font-size:13px;color:var(--text-2)">0%</span>
+      <span id="ssl-pg-pct" class="text-sm text-muted mono">0%</span>
       <button id="ssl-pg-fold" class="btn" style="padding:2px 8px;font-size:12px" onclick="sslFoldToggle()">收起</button>
     </div>
   </div>
@@ -41,7 +41,7 @@
 </div>
 
 {{if .Certs}}
-<div class="grid grid-3" style="margin-bottom:16px">
+<div class="mb-4 grid grid-3">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
     <div class="value">{{.ValidCount}}</div>
@@ -64,16 +64,16 @@
   <div class="table-wrap">
     <table class="table">
       <thead{{if not .Certs}} style="display:none"{{end}}>
-        <tr><th>哪个网站（域名）</th><th>谁签的</th><th>到期时间</th><th>状态</th><th>备注</th><th style="text-align:right">操作</th></tr>
+        <tr><th>哪个网站（域名）</th><th>谁签的</th><th>到期时间</th><th>状态</th><th>备注</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Certs}}
         <tr>
           <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b>
-            {{if gt (len .Domains) 1}}<div style="font-size:12px;color:var(--text-2);margin-top:2px">这一张还管：{{range $i, $d := .Domains}}{{if $i}}{{if ne $i 1}}、{{end}}{{$d}}{{end}}{{end}}</div>{{end}}
+            {{if gt (len .Domains) 1}}<div class="text-xs text-muted mt-1">这一张还管：{{range $i, $d := .Domains}}{{if $i}}{{if ne $i 1}}、{{end}}{{$d}}{{end}}{{end}}</div>{{end}}
           </td>
           <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
-          <td class="mono" style="color:var(--text-2)">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
+          <td class="text-muted mono">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
           <td>
             {{if eq .Status "valid"}}
               <span class="tag tag-green"><i class="t-dot"></i>有效</span>
@@ -83,9 +83,9 @@
               <span class="tag tag-yellow"><i class="t-dot"></i>{{.Status}}</span>
             {{end}}
           </td>
-          <td style="color:var(--text-2)">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td class="text-muted">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
           <td>
-            <div class="ops" style="justify-content:flex-end">
+            <div class="justify-end ops">
               <button class="btn btn-sm" onclick="renewCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">续期</button>
               {{if $.IsAdmin}}
               <button class="btn btn-sm btn-danger" onclick="delCert({{.ID}}, this.dataset.domain)" data-domain="{{.Domain}}">删除</button>
@@ -97,7 +97,7 @@
         <tr><td colspan="6">
           <div class="empty" style="padding:40px 16px">
             <p style="font-size:14px;color:var(--text)"><b>{{if $.IsAdmin}}还没有证书{{else}}你名下的网站还没有证书{{end}}</b></p>
-            <p style="margin-top:6px">{{if $.IsAdmin}}网站绑好域名、解析到这台机器以后，点下面的按钮，面板自己去申请、装好、续期，你什么都不用填{{else}}要用 https 找管理员，管理员几分钟就能装好{{end}}</p>
+            <p class="mt-2">{{if $.IsAdmin}}网站绑好域名、解析到这台机器以后，点下面的按钮，面板自己去申请、装好、续期，你什么都不用填{{else}}要用 https 找管理员，管理员几分钟就能装好{{end}}</p>
             {{if $.IsAdmin}}<p style="margin-top:14px"><button class="btn btn-primary" onclick="openApply()">申请免费证书</button></p>{{end}}
           </div>
         </td></tr>
@@ -191,7 +191,7 @@ function sslStepsPaint(s) {
     if (t.state === "ok") { icon = "✓"; color = "#22c55e"; }
     else if (t.state === "run") { icon = "●"; color = "var(--accent)"; }
     else if (t.state === "fail") { icon = "✕"; color = "#e05b4a"; }
-    const note = t.note ? ' <span style="color:var(--text-3);font-size:12px">' + Sanyi.esc(t.note) + "</span>" : "";
+    const note = t.note ? ' <span class="text-dim text-xs">' + Sanyi.esc(t.note) + "</span>" : "";
     const dim = t.state === "wait" ? "var(--text-3)" : "var(--text)";
     return '<li style="color:' + dim + '">' +
       '<span style="display:inline-block;width:18px;color:' + color + '">' + icon + "</span>" +
@@ -219,13 +219,13 @@ function sslResultPaint(s) {
         Sanyi.esc(hostShow) + '</a>　';
     }
     if (s.expires_at) h += "有效期到 <b>" + Sanyi.esc(s.expires_at) + "</b>　";
-    if (s.finished_at) h += '<span style="color:var(--text-3)">' + Sanyi.esc(s.finished_at) + " 完成</span>";
+    if (s.finished_at) h += '<span class="text-dim">' + Sanyi.esc(s.finished_at) + " 完成</span>";
     h += "</div>";
     box.innerHTML = h;
     return;
   }
   if (s.fail) {
-    let h = '<div style="color:#e05b4a"><b>没签成</b>';
+    let h = '<div class="text-danger"><b>没签成</b>';
     if (s.finished_at) h += '　<span style="color:var(--text-3);font-weight:400">' + Sanyi.esc(s.finished_at) + "</span>";
     h += "</div>";
     // 前半句是"怎么办"，冒号后面是发证机构原话（英文），小字放下面
@@ -233,8 +233,8 @@ function sslResultPaint(s) {
     const head = cut > 0 ? s.fail.slice(0, cut) : s.fail;
     const rest = cut > 0 ? s.fail.slice(cut + 1) : "";
     h += "<div>" + Sanyi.esc(head) + "</div>";
-    if (rest) h += '<div style="color:var(--text-3);font-size:12px">' + Sanyi.esc(rest) + "</div>";
-    if (s.next_hint) h += '<div style="margin-top:6px"><b>接下来：</b>' + Sanyi.esc(s.next_hint) + "</div>";
+    if (rest) h += '<div class="text-dim text-xs">' + Sanyi.esc(rest) + "</div>";
+    if (s.next_hint) h += '<div class="mt-2"><b>接下来：</b>' + Sanyi.esc(s.next_hint) + "</div>";
     h += '<div style="margin-top:6px;color:var(--text-3)">改好之后再点一次「申请免费证书」就行。</div>';
     // 80 端口从外面进不来是常见死路（云厂商安全组没放行、家里宽带被运营商封），
     // 这条路走着走着就永远失败。给一条不靠 80 端口的备用路，别让用户干瞪眼。
@@ -242,14 +242,14 @@ function sslResultPaint(s) {
     h += '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">' +
       '<div style="color:var(--text-3);font-size:12px;line-height:1.8">80 端口实在放不开？点这个按钮，换成 TXT 记录验证，' +
       "整条路不碰 80 端口。代价是要你自己去域名后台加一条记录——面板不替你加，也不存你家域名服务商的密码。</div>" +
-      (d ? '<button class="btn btn-sm" style="margin-top:6px" onclick="sslDNSStart(\'' +
+      (d ? '<button class="mt-2 btn btn-sm" onclick="sslDNSStart(\'' +
         Sanyi.esc(d).replace(/'/g, "\\'") + "')\">换个方式签（加 TXT 记录）</button>" : "") +
       "</div>";
     box.innerHTML = h;
     return;
   }
   if (s.finished_at) {
-    box.innerHTML = '<span style="color:var(--text-3)">上次任务没留下明确结果（' +
+    box.innerHTML = '<span class="text-dim">上次任务没留下明确结果（' +
       Sanyi.esc(s.finished_at) + "）</span>";
   }
 }
@@ -268,7 +268,7 @@ function sslDnsPaint(s, phase) {
   if (phase === "dns-failed") {
     const fail = String(s.fail || "");
     const cut = fail.indexOf("：");
-    h += '<div style="color:#e05b4a"><b>记录验不过去</b></div>';
+    h += '<div class="text-danger"><b>记录验不过去</b></div>';
     h += "<div>" + Sanyi.esc(cut > 0 ? fail.slice(0, cut) : fail) + "</div>";
     if (cut > 0) {
       h += '<div style="color:var(--text-3);font-size:12px;word-break:break-all">' +
@@ -280,7 +280,7 @@ function sslDnsPaint(s, phase) {
       "这次没留下要加的记录，回到上面重新点一次「申请免费证书」。</div>";
     return;
   }
-  h += '<div style="margin-top:6px"><b>最后一步：去域名后台加 ' + _sslDnsRecs.length + " 条 TXT 记录" +
+  h += '<div class="mt-2"><b>最后一步：去域名后台加 ' + _sslDnsRecs.length + " 条 TXT 记录" +
     (_sslDnsRecs.length > 1 ? "（一条一张，少一条整张证书都签不下来）" : "") + "</b></div>";
   h += '<div style="color:var(--text-3);font-size:12px;line-height:1.8">' +
     "打开买域名那家（阿里云、腾讯云、华为云、Cloudflare 之类）的「域名解析」，点添加记录：类型选 <b>TXT</b>；" +
@@ -293,23 +293,23 @@ function sslDnsPaint(s, phase) {
     const full = r.name_cn || r.name || "";
     const host = String(r.name || "").split(".")[0] || "_acme-challenge";
     h += '<div style="margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:10px">' +
-      '<div style="font-size:12px;color:var(--text-3)">主机记录</div>' +
-      '<div style="display:flex;gap:8px;align-items:center"><code style="flex:1">' + Sanyi.esc(host) + "</code>" +
+      '<div class="text-dim text-xs">主机记录</div>' +
+      '<div class="row"><code class="flex-1">' + Sanyi.esc(host) + "</code>" +
       '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'host\')">复制</button></div>' +
-      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">记录值</div>' +
-      '<div style="display:flex;gap:8px;align-items:center">' +
+      '<div class="text-dim text-xs mt-2">记录值</div>' +
+      '<div class="row">' +
       '<code style="flex:1;word-break:break-all">' + Sanyi.esc(r.value) + "</code>" +
       '<button class="btn btn-sm" onclick="sslDnsCopy(' + i + ',\'value\')">复制</button></div>' +
-      '<div style="font-size:12px;color:var(--text-3);margin-top:6px">完整名字（服务商要填全的就用这个）</div>' +
+      '<div class="text-dim text-xs mt-2">完整名字（服务商要填全的就用这个）</div>' +
       '<div style="word-break:break-all;font-size:13px">' + Sanyi.esc(full) + "</div>" +
-      '<div id="ssl-dns-st-' + i + '" style="font-size:12px;margin-top:6px;color:var(--text-3)">还没查过</div>' +
+      '<div class="text-dim text-xs mt-2" id="ssl-dns-st-' + i + '">还没查过</div>' +
       "</div>";
   });
   h += '<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
     '<button class="btn" id="ssl-dns-checkbtn" onclick="sslDnsCheck()">查一下生效了没</button>' +
     '<button class="btn btn-primary" onclick="sslDnsFinish()">加好了，继续</button>' +
-    '<span style="color:var(--text-3);font-size:12px">点了以后十几秒到一分钟，验过了证书就装上了</span></div>' +
-    '<div id="ssl-dns-checksum" style="margin-top:6px;font-size:12px;color:var(--text-3)"></div>';
+    '<span class="text-dim text-xs">点了以后十几秒到一分钟，验过了证书就装上了</span></div>' +
+    '<div class="text-dim text-xs mt-2" id="ssl-dns-checksum"></div>';
   box.innerHTML = h;
   _sslDnsAllOK = null;
   if (phase === "dns-failed") {
@@ -390,7 +390,7 @@ async function sslDnsFinish() {
     Sanyi.toast(e.message, "error");
     return;
   }
-  if (box) box.innerHTML = '<div style="color:var(--text-3)">正在让发证机构去查那条记录……</div>';
+  if (box) box.innerHTML = '<div class="text-dim">正在让发证机构去查那条记录……</div>';
   pollSSL();
 }
 
@@ -685,7 +685,7 @@ async function openApply(preferID) {
     el.innerHTML = names.length
       ? '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
         names.map((n) => '<span class="tag tag-gray">' + Sanyi.esc(showName(n)) + "</span>").join("") + "</div>"
-      : '<span style="color:var(--text-3)">还没选域名</span>';
+      : '<span class="text-dim">还没选域名</span>';
   };
   form.addEventListener("input", refresh);
   form.addEventListener("change", refresh);

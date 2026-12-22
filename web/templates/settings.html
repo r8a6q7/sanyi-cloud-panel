@@ -1,5 +1,5 @@
 {{define "page_title"}}设置{{end}}
-{{define "crumb"}}改密码、改面板名、查更新、加账号、发通知，都在这儿{{end}}
+{{define "crumb"}}改密码、面板名、查更新{{end}}
 
 {{define "content"}}
 {{if .IsAdmin}}
@@ -46,7 +46,7 @@
 
 <div class="tab-pane{{if eq .SettingsTab "sec"}} on{{end}}" id="pane-sec">
   <div class="grid grid-settings">
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       <div class="card">
         <div class="card-head"><h3>修改密码</h3></div>
         <div class="card-body">
@@ -108,9 +108,9 @@
             视频传 B 站，视频页点「分享 → 嵌入代码」，把那一段贴到网页里——站里只留一行代码，一点流量都不占，还有播放数据。
           </div>
           <div id="up-machine" style="font-size:13px;color:var(--text-2);margin-bottom:10px">正在读这台机器的情况…</div>
-          <div id="up-ask" style="display:none;margin-bottom:12px">
+          <div class="hidden mb-3" id="up-ask">
             <div class="field">
-              <label>先问一句：这台机器一个月多少流量？<span style="color:var(--text-2)">（云服务器控制台里有写；不确定就点「不知道」，按紧着用算）</span></label>
+              <label>先问一句：这台机器一个月多少流量？<span class="text-muted">（云服务器控制台里有写；不确定就点「不知道」，按紧着用算）</span></label>
               <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
                 <button class="btn btn-sm" onclick="pickFlow(300)">300G 以内</button>
                 <button class="btn btn-sm" onclick="pickFlow(500)">300 到 500G</button>
@@ -121,7 +121,7 @@
               </div>
             </div>
           </div>
-          <div id="up-recommend" style="display:none;margin-bottom:12px" class="hint-box"></div>
+          <div id="up-recommend" class="hidden mb-3 hint-box"></div>
           <div class="field">
             <label>档位</label>
             <select id="up-tier" onchange="upTierChanged()">
@@ -131,7 +131,7 @@
               <option value="custom">自定义 —— 自己填三个数</option>
             </select>
           </div>
-          <div id="up-custom" style="display:none">
+          <div class="hidden" id="up-custom">
             <div class="field"><label>图片单张上限（MB）</label><input id="up-img" type="number" min="1" max="10240" placeholder="比如 2"></div>
             <div class="field"><label>音频单个上限（MB）</label><input id="up-aud" type="number" min="1" max="10240" placeholder="比如 10"></div>
             <div class="field"><label>一次合计上限（MB）</label><input id="up-tot" type="number" min="1" max="10240" placeholder="比如 200"></div>
@@ -146,7 +146,7 @@
         </div>
       </div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       {{if .IsAdmin}}
       <div class="card">
         <div class="card-head">
@@ -156,7 +156,7 @@
         <div class="card-body">
           <details>
             <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
-            <div style="margin-top:14px">
+            <div class="mt-4">
               <div class="hint-box">
                 默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
                 <br><br>
@@ -201,7 +201,7 @@
           <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
 
           <!-- 已开启 -->
-          <div id="https-on" style="display:none">
+          <div class="hidden" id="https-on">
             <div class="mini-cell"><span>访问地址</span><span id="https-url">--</span></div>
             <div class="mini-cell"><span>证书咋来的</span><span id="https-mode-text">--</span></div>
             <div class="mini-cell"><span>证书到期</span><span id="https-exp">--</span></div>
@@ -237,7 +237,7 @@
     </div>
   </div>
 {{if .IsAdmin}}
-<div class="card" style="margin-top:16px">
+<div class="mt-4 card">
   <div class="card-head">
     <h3>操作日志</h3>
     <span class="sub">最近 50 条</span>
@@ -254,7 +254,7 @@
   </div>
 </div>
 
-<div class="card" style="margin-top:16px">
+<div class="mt-4 card">
   <div class="card-head">
     <h3>遇到问题？</h3>
     <span class="sub" id="fb-count">--</span>
@@ -269,8 +269,8 @@
       <button class="btn btn-primary" onclick="copyFeedback()">复制反馈信息</button>
       <button class="btn btn-sm" onclick="clearFeedback()">清空记录</button>
     </div>
-    <div id="fb-list" style="margin-top:8px"></div>
-    <div class="field" style="margin-top:16px">
+    <div class="mt-2" id="fb-list"></div>
+    <div class="mt-4 field">
       <label>留个联系方式，给用这个面板的人看</label>
       <div style="display:flex;gap:8px">
         <input id="fb-contact" placeholder="微信号 / 邮箱，留空就不显示">
@@ -289,7 +289,7 @@
           <span class="sub" id="alert-badge">--</span>
         </div>
         <div class="card-body">
-          <div id="alert-list" class="hint-box" style="display:none;margin-bottom:12px"></div>
+          <div id="alert-list" class="hidden mb-3 hint-box"></div>
 
           <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
           <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
@@ -308,19 +308,19 @@
             <span class="sub" id="alert-quiet-state"></span>
           </div>
 
-          <div class="settings-group" style="margin-top:14px">
+          <div class="mt-4 settings-group">
             <h3>推到群里（可选）</h3>
             <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
               在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
             </p>
             <div class="field"><label>机器人网址</label><input id="alert-hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."></div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <div class="row row-wrap">
               <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
               <span class="sub" id="alert-hook-state"></span>
             </div>
           </div>
 
-          <div class="settings-group" style="margin-top:14px">
+          <div class="mt-4 settings-group">
             <h3>发到邮箱（可选）</h3>
             <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
               国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
@@ -338,36 +338,36 @@
             </div>
             <div class="field"><label>账号</label><input id="alert-mail-user" placeholder="你@qq.com"></div>
             <div class="field"><label>密码 / 授权码</label><input id="alert-mail-pass" type="password" placeholder="填过就不用再填"></div>
-            <div class="field" style="margin-top:-4px"><label class="check-line" style="font-size:12px"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
+            <div class="field" style="margin-top:-4px"><label class="text-xs check-line"><input type="checkbox" id="alert-mail-pass-clear"> 清掉已经存下的密码</label></div>
             <div class="field"><label>发给谁</label><input id="alert-mail-to" placeholder="你@qq.com"></div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <div class="row row-wrap">
               <button class="btn btn-sm" onclick="testAlert('mail')">发个测试</button>
               <span class="sub" id="alert-mail-state"></span>
             </div>
 
             <div style="border-top:1px dashed var(--border-soft);margin:16px 0 12px"></div>
             <div class="field" style="margin:0">
-              <label class="check-line" style="font-size:13px">
+              <label class="text-sm check-line">
                 <input type="checkbox" id="mail-notify-on" onchange="saveMailNotify()">
                 给客户发信：快到期、已经停站、续费成功，各发一封
               </label>
               <span class="hint">用的是上面这套邮箱，不用再填一遍。「发给谁」那格是给你自己收的：证书快过期、每天的巡检摘要、停站抄送都发那儿。</span>
             </div>
-            <div id="mail-log-box" style="margin-top:10px"></div>
+            <div class="mt-3" id="mail-log-box"></div>
           </div>
 
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
             <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
             <button class="btn" onclick="scanAlerts()" id="alert-scan">现在查一遍</button>
           </div>
-          <div id="alert-msg" class="hint-box" style="display:none;margin-top:12px"></div>
+          <div id="alert-msg" class="hidden mt-3 hint-box"></div>
         </div>
       </div>
 </div>
 
 <div class="tab-pane{{if eq .SettingsTab "update"}} on{{end}}" id="pane-update">
   <div class="grid grid-settings">
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       {{if .IsAdmin}}
       <div class="card">
         <div class="card-head">
@@ -398,7 +398,7 @@
           <div id="upd-msg" class="hint-box" style="display:none;margin-top:10px"></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
             <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
-            <button class="btn btn-primary btn-sm" id="upd-go" style="display:none" onclick="applyUpdate()">升级到最新版</button>
+            <button class="hidden btn btn-primary btn-sm" id="upd-go" onclick="applyUpdate()">升级到最新版</button>
           </div>
           <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
             升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
@@ -446,10 +446,10 @@
             <button class="btn btn-primary btn-sm" id="wl-save-btn" onclick="wlSave()">保存</button>
           </div>
 
-          <div id="wl-on" style="display:none">
+          <div class="hidden" id="wl-on">
             <div class="mini-cell"><span>授权给</span><span id="wl-to">-</span></div>
             <div class="mini-cell"><span>到期</span><span id="wl-exp">-</span></div>
-            <div class="field" style="margin-top:14px">
+            <div class="mt-4 field">
               <label>面板名</label>
               <input id="wl-name" placeholder="例：某某云面板">
               <span class="hint">浏览器标题、登录页、侧栏顶上都是它</span>
@@ -514,7 +514,7 @@
         </div>
       </div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       <div class="card">
         <div class="card-head"><h3>面板叫啥名</h3></div>
         <div class="card-body">
@@ -528,7 +528,7 @@
       <div class="card">
         <div class="card-head"><h3>我这里有多少东西</h3></div>
         <div class="card-body">
-          <div id="saveErrBox" class="alert alert-danger" style="display:none;margin-bottom:12px"></div>
+          <div id="saveErrBox" class="hidden mb-3 alert alert-danger"></div>
           <div class="mini-cell"><span>登录次数</span><span id="stat-login">--</span></div>
           <div class="mini-cell"><span>操作次数</span><span id="stat-op">--</span></div>
           <div class="mini-cell"><span>网站数量</span><span id="stat-site">--</span></div>
@@ -543,7 +543,7 @@
 
 <div class="tab-pane{{if eq .SettingsTab "api"}} on{{end}}" id="pane-api">
   <div class="grid grid-settings">
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       <div class="card">
         <div class="card-head">
           <h3>给别的 AI 和程序开的门（对外 API）</h3>
@@ -559,10 +559,10 @@
           <div class="table-wrap">
             <table class="table">
               <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
-              <tbody id="token-rows"><tr><td colspan="8" style="color:var(--text-2)">正在读…</td></tr></tbody>
+              <tbody id="token-rows"><tr><td class="text-muted" colspan="8">正在读…</td></tr></tbody>
             </table>
           </div>
-          <button class="btn btn-primary" style="margin-top:12px" onclick="newToken()">生成一串钥匙</button>
+          <button class="mt-3 btn btn-primary" onclick="newToken()">生成一串钥匙</button>
         </div>
       </div>
 
@@ -576,23 +576,23 @@
             每一回拿钥匙调面板，都在这儿留一笔：谁、几点、调的哪个口子、成没成。被拒的也记——有人拿废钥匙撞门，最先看见的就是这里。<br>
             <b>只留最近 3000 条</b>，装满就顶掉最老的。上面的「用了几回」是终身累计，这儿看的是最近几天。
           </div>
-          <div class="table-wrap" style="margin-top:10px">
+          <div class="mt-3 table-wrap">
             <table class="table">
               <thead><tr><th>谁的账</th><th>今天</th><th>近 7 天</th></tr></thead>
-              <tbody id="usage-tenant-rows"><tr><td colspan="3" style="color:var(--text-2)">正在读…</td></tr></tbody>
+              <tbody id="usage-tenant-rows"><tr><td class="text-muted" colspan="3">正在读…</td></tr></tbody>
             </table>
           </div>
-          <div class="table-wrap" style="margin-top:12px">
+          <div class="mt-3 table-wrap">
             <table class="table">
               <thead><tr><th>时间</th><th>谁</th><th>站点</th><th>动作</th><th>结果</th><th>慢不慢</th></tr></thead>
-              <tbody id="audit-rows"><tr><td colspan="6" style="color:var(--text-2)">正在读…</td></tr></tbody>
+              <tbody id="audit-rows"><tr><td class="text-muted" colspan="6">正在读…</td></tr></tbody>
             </table>
           </div>
-          <button class="btn btn-sm" style="margin-top:10px" onclick="loadAudit()">刷新一下</button>
+          <button class="mt-3 btn btn-sm" onclick="loadAudit()">刷新一下</button>
         </div>
       </div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="col gap-4">
       <div class="card">
         <div class="card-head">
           <h3>AI 助手（可选，不填也照样用）</h3>
@@ -619,7 +619,7 @@
             <span class="hint" id="ai-key-hint">填过就不用再填，留空表示不改</span>
           </div>
           <div class="field" style="margin-top:-4px">
-            <label class="check-line" style="font-size:12px"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
+            <label class="text-xs check-line"><input type="checkbox" id="ai-key-clear"> 清掉已经存下的钥匙（换成不需要钥匙的本机模型时勾）</label>
           </div>
           <div class="field">
             <label>模型名</label>
@@ -876,11 +876,11 @@ async function loadGuard() {
   if (!d.nginx_ready) {
     parts.push(`没装 nginx，系统里没有别人的站可谈`);
   } else if (d.site_count > 0) {
-    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.site_count} 个网站不归面板管</b>（面板不会去动它们）：</div>
+    parts.push(`<div class="mb-2"><b class="text-strong">${d.site_count} 个网站不归面板管</b>（面板不会去动它们）：</div>
       <div style="word-break:break-all;margin-bottom:12px">${(d.external_sites || []).map(Sanyi.esc).join("、")}</div>`);
   }
   if (d.db_count > 0) {
-    parts.push(`<div style="margin-bottom:6px"><b style="color:var(--text)">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
+    parts.push(`<div class="mb-2"><b class="text-strong">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
       <div style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</div>`);
   }
   document.getElementById("guard-external").innerHTML =
@@ -934,7 +934,7 @@ async function loadTokens() {
   try {
     list = await Sanyi.api("/api/tokens");
   } catch (e) {
-    box.innerHTML = `<tr><td colspan="8" style="color:var(--text-2)">读不到钥匙列表：${Sanyi.esc(e.message)}</td></tr>`;
+    box.innerHTML = `<tr><td class="text-muted" colspan="8">读不到钥匙列表：${Sanyi.esc(e.message)}</td></tr>`;
     return;
   }
   const active = (list || []).filter((t) => t.status === 1 && !t.expired).length;
@@ -943,10 +943,10 @@ async function loadTokens() {
 
   box.innerHTML = (list || []).map((t) => {
     const st = t.status !== 1
-      ? '<span style="color:#b91c1c">已停用</span>'
+      ? '<span class="text-danger">已停用</span>'
       : t.expired
-        ? '<span style="color:#b45309">已过期</span>'
-        : '<span style="color:#16a34a">能用</span>';
+        ? '<span class="text-warn">已过期</span>'
+        : '<span class="text-ok">能用</span>';
     const ops = t.status === 1
       ? `<button class="btn btn-sm" onclick="revokeToken(${t.id}, '${Sanyi.escAttr(t.name)}')">停用</button>`
       : `<button class="btn btn-sm btn-danger" onclick="delToken(${t.id}, '${Sanyi.escAttr(t.name)}')">删除</button>`;
@@ -954,22 +954,22 @@ async function loadTokens() {
       <td><b>${Sanyi.esc(t.name)}</b></td>
       <td style="font-family:monospace;font-size:12px;color:var(--text-2)">${Sanyi.esc(t.prefix)}…</td>
       <td>${TOKEN_LEVEL_ZH[t.level] || Sanyi.esc(t.level)}</td>
-      <td>${t.site_id ? Sanyi.esc(t.site_name || ("#" + t.site_id)) : '<span style="color:var(--text-2)">全局</span>'}</td>
+      <td>${t.site_id ? Sanyi.esc(t.site_name || ("#" + t.site_id)) : '<span class="text-muted">全局</span>'}</td>
       <td>${t.expires_at ? Sanyi.esc(t.expires_at) : "不过期"}</td>
       <td>${t.calls}</td>
       <td>${st}</td>
-      <td style="white-space:nowrap">${ops}</td>
+      <td class="nowrap">${ops}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过钥匙</p><p style="font-size:12px">别人要查你的面板，在这儿生成一串给它</p></div></td></tr>`;
+  }).join("") || `<tr><td colspan="8"><div class="empty"><p>还没发过钥匙</p><p class="text-xs">别人要查你的面板，在这儿生成一串给它</p></div></td></tr>`;
 }
 
 // ---------- 钥匙用在哪了 ----------
 function auditResult(e) {
-  if (e.status >= 200 && e.status < 300) return '<span style="color:#16a34a">成了</span>';
-  if (e.status === 401) return '<span style="color:#b91c1c">钥匙不对</span>';
-  if (e.status === 403) return '<span style="color:#b45309">不让干</span>';
-  if (e.status === 429) return '<span style="color:#b45309">调太快被拦</span>';
-  return '<span style="color:#b91c1c">出错 ' + e.status + "</span>";
+  if (e.status >= 200 && e.status < 300) return '<span class="text-ok">成了</span>';
+  if (e.status === 401) return '<span class="text-danger">钥匙不对</span>';
+  if (e.status === 403) return '<span class="text-warn">不让干</span>';
+  if (e.status === 429) return '<span class="text-warn">调太快被拦</span>';
+  return '<span class="text-danger">出错 ' + e.status + "</span>";
 }
 
 function auditShortTime(t) {
@@ -989,12 +989,12 @@ async function loadAudit() {
     const badge = document.getElementById("audit-badge");
     if (badge) badge.textContent = total ? "近 7 天 " + total + " 次" : "最近没人用";
     tBody.innerHTML = tenants.map((t) => `<tr>
-      <td>${t.tenant === "整机" ? '<span style="color:var(--text-2)">整机（万能钥匙）</span>' : Sanyi.esc(t.tenant)}</td>
+      <td>${t.tenant === "整机" ? '<span class="text-muted">整机（万能钥匙）</span>' : Sanyi.esc(t.tenant)}</td>
       <td>${t.today}</td>
       <td><b>${t.window}</b></td>
-    </tr>`).join("") || `<tr><td colspan="3" style="color:var(--text-2)">近 7 天没人拿钥匙调过</td></tr>`;
+    </tr>`).join("") || `<tr><td class="text-muted" colspan="3">近 7 天没人拿钥匙调过</td></tr>`;
   } catch (e) {
-    tBody.innerHTML = `<tr><td colspan="3" style="color:var(--text-2)">读不到用量：${Sanyi.esc(e.message)}</td></tr>`;
+    tBody.innerHTML = `<tr><td class="text-muted" colspan="3">读不到用量：${Sanyi.esc(e.message)}</td></tr>`;
   }
 
   try {
@@ -1002,17 +1002,17 @@ async function loadAudit() {
     const items = list.items || [];
     aBody.innerHTML = items.map((e) => `<tr>
       <td style="white-space:nowrap;font-size:12px;color:var(--text-2)">${Sanyi.esc(auditShortTime(e.at))}</td>
-      <td style="font-size:12px">${Sanyi.esc(e.actor)}${e.note ? `<div style="color:var(--text-2);font-size:11.5px">${Sanyi.esc(e.note)}</div>` : ""}</td>
-      <td style="font-size:12px">${Sanyi.esc(e.tenant || "-")}</td>
+      <td class="text-xs">${Sanyi.esc(e.actor)}${e.note ? `<div style="color:var(--text-2);font-size:11.5px">${Sanyi.esc(e.note)}</div>` : ""}</td>
+      <td class="text-xs">${Sanyi.esc(e.tenant || "-")}</td>
       <td style="font-family:monospace;font-size:11.5px;word-break:break-all">${Sanyi.esc(e.method)} ${Sanyi.esc(e.path)}</td>
-      <td style="white-space:nowrap">${auditResult(e)}</td>
-      <td style="font-size:12px;color:var(--text-2)">${(function (ms) {
+      <td class="nowrap">${auditResult(e)}</td>
+      <td class="text-xs text-muted">${(function (ms) {
         ms = Number(ms) || 0; // 4 毫秒以下的 0 被 JSON 的 omitempty 省掉了，别把 undefined 印到脸上
         return ms >= 1000 ? (ms / 1000).toFixed(1) + " 秒" : ms + " 毫秒";
       })(e.cost_ms)}</td>
-    </tr>`).join("") || `<tr><td colspan="6" style="color:var(--text-2)">还没有记录。拿钥匙调一次接口，这里就会出东西</td></tr>`;
+    </tr>`).join("") || `<tr><td class="text-muted" colspan="6">还没有记录。拿钥匙调一次接口，这里就会出东西</td></tr>`;
   } catch (e) {
-    aBody.innerHTML = `<tr><td colspan="6" style="color:var(--text-2)">读不到调用记录：${Sanyi.esc(e.message)}</td></tr>`;
+    aBody.innerHTML = `<tr><td class="text-muted" colspan="6">读不到调用记录：${Sanyi.esc(e.message)}</td></tr>`;
   }
 }
 
@@ -1156,7 +1156,7 @@ async function loadUsers() {
   try {
     d = await Sanyi.api("/api/users");
   } catch (e) {
-    box.innerHTML = `<tr><td colspan="5" style="color:var(--text-2)">读取账号失败：${Sanyi.esc(e.message)}</td></tr>`;
+    box.innerHTML = `<tr><td class="text-muted" colspan="5">读取账号失败：${Sanyi.esc(e.message)}</td></tr>`;
     return;
   }
   window.__users = d.users || [];
@@ -1168,15 +1168,15 @@ async function loadUsers() {
   box.innerHTML = d.users.map((u) => {
     const role = u.role === "admin" ? "管理员" : "站点管理员";
     const st = u.status === 1
-      ? '<span style="color:#16a34a">启用中</span>'
-      : '<span style="color:#b91c1c">已停用</span>';
-    const self = u.is_self ? ' <span style="color:var(--text-2);font-size:12px">（你）</span>' : "";
+      ? '<span class="text-ok">启用中</span>'
+      : '<span class="text-danger">已停用</span>';
+    const self = u.is_self ? ' <span class="text-xs text-muted">（你）</span>' : "";
     return `<tr>
       <td><b>${Sanyi.esc(u.username)}</b>${self}</td>
       <td>${role}</td>
       <td>${st}</td>
       <td>${u.site_count}${u.quota_sites > 0 ? " / " + u.quota_sites : ""}</td>
-      <td style="white-space:nowrap">
+      <td class="nowrap">
         <button class="btn btn-sm" onclick="editUser(${u.id})">改</button>
         ${u.is_self ? "" : `<button class="btn btn-sm btn-danger" onclick="delUser(${u.id}, '${Sanyi.escAttr(u.username)}')">删</button>`}
       </td>
@@ -1409,11 +1409,11 @@ async function loadLogs(type) {
   const tbody = document.getElementById("log-body");
   if (type === "operation") {
     tbody.innerHTML = rows.map((r) =>
-      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.action)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.detail)}</td></tr>`
+      `<tr><td class="text-muted mono">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.action)}</td><td class="text-muted">${Sanyi.esc(r.detail)}</td></tr>`
     ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
   } else {
     tbody.innerHTML = rows.map((r) =>
-      `<tr><td class="mono" style="color:var(--text-2)">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.result)}</td><td style="color:var(--text-2)">${Sanyi.esc(r.ip)} · ${Sanyi.esc(r.msg)}</td></tr>`
+      `<tr><td class="text-muted mono">${r.created_at}</td><td>${Sanyi.esc(r.username)}</td><td>${Sanyi.esc(r.result)}</td><td class="text-muted">${Sanyi.esc(r.ip)} · ${Sanyi.esc(r.msg)}</td></tr>`
     ).join("") || `<tr><td colspan="4"><div class="empty"><p>暂无日志</p></div></td></tr>`;
   }
 }
@@ -1486,7 +1486,7 @@ function renderAlertList(items) {
       <b>${Sanyi.esc(a.title)}</b>
       <div style="font-size:12.5px;line-height:1.6;margin-top:2px">${Sanyi.esc(a.detail || "")}</div>
       ${a.action ? `<div style="font-size:12.5px;line-height:1.6;color:var(--text-2)">怎么办：${Sanyi.esc(a.action)}</div>` : ""}
-      ${a.since ? `<div style="font-size:12px;color:var(--text-2);margin-top:2px">从 ${Sanyi.esc(a.since)} 起</div>` : ""}
+      ${a.since ? `<div class="text-xs text-muted mt-1">从 ${Sanyi.esc(a.since)} 起</div>` : ""}
       ${a.page ? `<a href="${a.page}" style="font-size:12.5px">去处理 →</a>` : ""}
     </div>`;
   }).join("");
@@ -1588,7 +1588,7 @@ async function runSecCheck() {
       return '<div style="display:flex;gap:10px;align-items:flex-start;border-left:3px solid ' + c +
         ';padding:8px 10px;background:var(--panel-2);border-radius:6px">' +
         '<span style="flex:0 0 auto;font-size:12px;color:' + c + ';font-weight:600;min-width:38px">' + Sanyi.esc(tag) + '</span>' +
-        '<div style="flex:1;min-width:0">' +
+        '<div class="grow">' +
         '<div style="font-weight:600;font-size:13.5px">' + Sanyi.esc(it.title) + '</div>' +
         '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:2px">' + Sanyi.esc(it.detail) + '</div>' +
         (it.fix ? '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:4px">→ ' + Sanyi.esc(it.fix) + '</div>' : '') +
@@ -1748,7 +1748,7 @@ function openAIChat() {
           <button class="btn btn-sm" data-quick="哪个站的证书快过期了？">证书快过期</button>
           <button class="btn btn-sm" data-quick="最近谁动过东西？">最近谁动过</button>
           <button class="btn btn-sm" id="ai-chat-clear">清空</button>
-          <span class="sub" id="ai-chat-state" style="font-size:12px"></span>
+          <span class="text-xs sub" id="ai-chat-state"></span>
         </div>
       </div>
     </div>`
@@ -2009,7 +2009,7 @@ async function loadMailNotify() {
     const items = (d.logs || []).slice(0, 5);
     let html = "";
     if (!d.ready) {
-      html += '<div class="sub" style="margin-bottom:6px">上面这套邮箱还没填全，填好之前一封信也发不出去。</div>';
+      html += '<div class="mb-2 sub">上面这套邮箱还没填全，填好之前一封信也发不出去。</div>';
     }
     if (!items.length) {
       html += '<span class="sub">还没发过信</span>';
@@ -2017,7 +2017,7 @@ async function loadMailNotify() {
       html += '<div class="sub" style="margin-bottom:4px">最近发出的信</div>';
       html += items.map(function (l) {
         const t = (l.at || "").slice(5, 16);
-        const ok = l.ok ? '<span style="color:#0f8f7a">已发</span>' : '<span style="color:#c0392b">没发成</span>';
+        const ok = l.ok ? '<span style="color:#0f8f7a">已发</span>' : '<span class="text-danger">没发成</span>';
         const why = l.ok ? "" : ' <span class="sub">' + Sanyi.esc(l.err || "") + '</span>';
         return '<div style="font-size:12.5px;line-height:1.8">' + Sanyi.esc(t) + '　' +
           Sanyi.esc(l.to || "") + '　' + ok + why + '</div>';
@@ -2059,13 +2059,13 @@ async function loadFeedbackPanel() {
     }
     list.innerHTML = items.map(function (it) {
       const flag = it.panic
-        ? '<span style="color:#c0392b">崩溃</span>'
+        ? '<span class="text-danger">崩溃</span>'
         : '<span class="sub">出错</span>';
       const times = it.count > 1 ? '　×' + it.count : '';
       return '<div style="font-size:12.5px;line-height:1.85;border-top:1px solid var(--border-soft);padding:8px 0">' +
         '<span style="font-family:ui-monospace,Consolas,monospace;color:var(--accent);letter-spacing:1px">' +
         Sanyi.esc(it.code || "") + '</span>　' + flag + '　' + Sanyi.esc(it.action || "") + times +
-        '<div class="sub" style="margin-top:2px">' + Sanyi.esc((it.last_at || "").slice(5, 16)) +
+        '<div class="mt-1 sub">' + Sanyi.esc((it.last_at || "").slice(5, 16)) +
         '　' + Sanyi.esc(it.detail || "") + '</div></div>';
     }).join("");
   } catch (e) {
@@ -2141,7 +2141,7 @@ async function loadUploadLimits(){
     if(rec && rec.tier && rec.tier !== upState.limits.tier){
       box.style.display = "";
       box.innerHTML = "按这台机器的底子，建议用 <b>" + rec.name + "</b> 档：" + rec.reason +
-        ' <button class="btn btn-sm" style="margin-left:8px" onclick="applyTier(\'' + rec.tier + '\')">就按这个</button>';
+        ' <button class="ml-2 btn btn-sm" onclick="applyTier(\'' + rec.tier + '\')">就按这个</button>';
     }
     document.getElementById("up-big").checked = !!upState.limits.big_ok;
     if(upState.custom){
@@ -2187,12 +2187,12 @@ async function loadTraffic(){
         for(var i=1;i<d.sites.length;i++){ others.push(upEsc(d.sites[i].name) + " " + upHuman(d.sites[i].bytes || 0)); }
         html += "；其它：" + others.join("、");
       }
-      html += '<br><span style="font-size:12px;color:var(--text-2)">上面那个总数是整机对外的量（含系统更新、备份外传、面板自己传文件）；分站只算网站，两个数不相等是正常的。</span>';
+      html += '<br><span class="text-xs text-muted">上面那个总数是整机对外的量（含系统更新、备份外传、面板自己传文件）；分站只算网站，两个数不相等是正常的。</span>';
     }
     if(d.limit_gb > 0 && (d.percent || 0) >= 100){
-      html += '<br><b style="color:#b91c1c">已经超了，超出的按 G 另外收钱，赶紧调到「省流量」档</b>';
+      html += '<br><b class="text-danger">已经超了，超出的按 G 另外收钱，赶紧调到「省流量」档</b>';
     }else if(d.limit_gb > 0 && (d.percent || 0) >= 80){
-      html += '<br><b style="color:#b45309">快到上限了</b>，建议把上面调到「省流量」档';
+      html += '<br><b class="text-warn">快到上限了</b>，建议把上面调到「省流量」档';
     }
     box.innerHTML = html;
     box.style.display = "";
@@ -2215,7 +2215,7 @@ function renderUpNow(){
   document.getElementById("up-now").innerHTML = "现在生效：图片 " + upHuman(l.image_max) +
     " 以内 · 音频 " + upHuman(l.audio_max) + " 以内 · <b>视频不收</b> · 一次合计 " +
     upHuman(l.total_max) + " 以内" +
-    (l.big_ok ? ' <b style="color:#b45309">· 已临时放开，传完记得回来关掉</b>' : "");
+    (l.big_ok ? ' <b class="text-warn">· 已临时放开，传完记得回来关掉</b>' : "");
 }
 
 function upTierChanged(){

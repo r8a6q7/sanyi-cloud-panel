@@ -1,5 +1,5 @@
 {{define "page_title"}}常用软件{{end}}
-{{define "crumb"}}看看这台服务器上装了哪些常用软件{{end}}
+{{define "crumb"}}装了哪些常用软件{{end}}
 
 {{define "content"}}
 <details class="fold">
@@ -15,7 +15,7 @@
 </div>
 
 <!-- ============ 一键安装环境 ============ -->
-<div class="card" style="margin-bottom:16px">
+<div class="mb-4 card">
   <div class="card-head">
     <h3>一键安装运行环境</h3>
     <span class="sub">装上才能跑网站，点一下自动安装，装好就能用</span>
@@ -26,9 +26,9 @@
       <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px;border-color:var(--border-soft)">
         <div style="display:flex;align-items:center;gap:12px">
           <div class="app-icon app-{{index . "icon"}}">{{slice (index . "name") 0 1}}</div>
-          <div style="flex:1">
+          <div class="flex-1">
             <div style="font-weight:600;font-size:15px">{{index . "name"}}</div>
-            <div style="font-size:12px;color:var(--text-3)">{{index . "desc"}}</div>
+            <div class="text-dim text-xs">{{index . "desc"}}</div>
           </div>
           {{if index . "installed"}}
             <span class="tag tag-green"><i class="t-dot"></i>已安装</span>
@@ -58,7 +58,7 @@
     <div class="card-head"><h3>一键部署 WordPress</h3><span class="sub">填个名字就行：自动建库、下载中文版、装好，最后给你后台账号密码</span></div>
     <div class="card-body">
       <div style="font-size:13px;color:var(--text-2);margin-bottom:16px;line-height:1.8">
-        {{.PanelName}}会自动帮你完成：<b style="color:var(--text)">建站点 → 建数据库 → 下载安装 WordPress</b>，
+        {{.PanelName}}会自动帮你完成：<b class="text-strong">建站点 → 建数据库 → 下载安装 WordPress</b>，
         全程不需要懂任何技术，装完用浏览器打开网址就能开始建站。
       </div>
       <div class="field"><label>站点名称</label><input id="wp-name" placeholder="例如 myblog（网站名，可随意填）"></div>
@@ -70,10 +70,10 @@
   <div class="card">
     <div class="card-head"><h3>部署前必读</h3><span class="sub">给不太熟悉技术的你</span></div>
     <div class="card-body" style="font-size:13px;color:var(--text-2);line-height:2">
-      <div>① <b style="color:var(--text)">先装环境</b>：左边把 Nginx、MySQL、PHP 装好。缺什么面板会自己补装，补不上的会直接告诉你缺哪个包，不会装到一半没动静。</div>
-      <div><b style="color:var(--text)">装完你会拿到</b>：后台地址 <code>/wp-admin</code>、账号 <code>sanyi</code>、一次性的随机密码。<b>密码只显示这一次</b>，先复制到记事本再关窗口。</div>
-      <div>② <b style="color:var(--text)">把域名指过来</b>：在买域名那儿把域名指到这台机器，别人才打得开你的站。</div>
-      <div>③ <b style="color:var(--text)">把 80、443 两个门开着</b>：外面的人才进得来（「防火墙」页点一下就开）。</div>
+      <div>① <b class="text-strong">先装环境</b>：左边把 Nginx、MySQL、PHP 装好。缺什么面板会自己补装，补不上的会直接告诉你缺哪个包，不会装到一半没动静。</div>
+      <div><b class="text-strong">装完你会拿到</b>：后台地址 <code>/wp-admin</code>、账号 <code>sanyi</code>、一次性的随机密码。<b>密码只显示这一次</b>，先复制到记事本再关窗口。</div>
+      <div>② <b class="text-strong">把域名指过来</b>：在买域名那儿把域名指到这台机器，别人才打得开你的站。</div>
+      <div>③ <b class="text-strong">把 80、443 两个门开着</b>：外面的人才进得来（「防火墙」页点一下就开）。</div>
       <div>完成后在「网站」里就能看到并管理你的站点。</div>
     </div>
   </div>

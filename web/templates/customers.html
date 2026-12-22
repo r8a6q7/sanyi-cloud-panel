@@ -1,5 +1,5 @@
 {{define "page_title"}}客户{{end}}
-{{define "crumb"}}客户档案、续费登记、到期自动停站{{end}}
+{{define "crumb"}}客户档案、续费、自动停站{{end}}
 
 {{define "tools"}}
   <button class="btn" onclick="addNotice()">发公告</button>
@@ -30,7 +30,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>客户</th><th>电话 / 微信</th><th>公司</th><th>名下网站</th><th>登录账号</th><th style="text-align:right">操作</th></tr>
+        <tr><th>客户</th><th>电话 / 微信</th><th>公司</th><th>名下网站</th><th>登录账号</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody id="customer-body"></tbody>
     </table>
@@ -220,10 +220,10 @@ async function loadNotices() {
     else if (n.ends_at) when = "从现在起，到 " + n.ends_at + " 止";
     return '<div style="padding:10px 0;border-bottom:1px solid var(--line,#eee)">' +
       '<div style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between">' +
-      '<div style="flex:1"><span class="tag ' + st.cls + '">' + Sanyi.esc(st.text) + '</span> ' +
+      '<div class="flex-1"><span class="tag ' + st.cls + '">' + Sanyi.esc(st.text) + '</span> ' +
       '<span class="sub" style="margin-left:6px">' + Sanyi.esc(when) + '</span>' +
       '<div style="margin-top:6px;line-height:1.7;white-space:pre-wrap">' + Sanyi.esc(n.content) + '</div></div>' +
-      '<div style="white-space:nowrap">' +
+      '<div class="nowrap">' +
       '<button class="btn btn-sm" onclick="toggleNotice(' + n.id + ',' + (n.enabled ? "false" : "true") + ')">' +
       (n.enabled ? "关掉" : "打开") + '</button> ' +
       '<button class="btn btn-sm" onclick="delNotice(' + n.id + ')">删除</button>' +

@@ -13,23 +13,10 @@ import (
 
 func capOf(total, avail, per int64) fpmCapacity {
 	c := fpmCapacity{TotalMB: total, AvailableMB: avail, PerWorkerMB: per}
-	if per > 0 && avail > 0 {
-		n := int(avail * 80 / 100 / per)
-		if n < 5 {
-			n = 5
-		}
-		if n > 200 {
-			n = 200
-		}
-		c.SuggestMax = n
-		c.SuggestSpare = n / 4
-		if c.SuggestSpare < 2 {
-			c.SuggestSpare = 2
-		}
-		if c.SuggestSpare > 10 {
-			c.SuggestSpare = 10
-		}
+	if avail > 0 {
+		c.BudgetMB = avail * 80 / 100
 	}
+	c.fillSuggest() // 跟生产同一套算法，不在这里另写一份
 	return c
 }
 
@@ -62,14 +49,31 @@ func TestJudgeFPMDynamicOK(t *testing.T) {
 }
 
 func TestJudgeFPMDynamicResidentTooBig(t *testing.T) {
-	// 常驻 30 个 × 60M = 1800M > 剩 1200M，这是真会 OOM 的
+	// 常驻 30 个 × 60M = 1800M > 能给 PHP 的 960M（可用 1200M 的八成），真会 OOM
 	c := capOf(2000, 1200, 60)
 	v := judgeFPM("dynamic", 60, 30, 30, c)
 	if v.Level != "block" {
 		t.Fatalf("常驻进程就超了必须拦，实际 %s：%s", v.Level, v.Message)
 	}
-	if !strings.Contains(v.Message, "1200") {
-		t.Errorf("要把「还剩多少内存」说清楚，实际：%s", v.Message)
+	if !strings.Contains(v.Message, "960") {
+		t.Errorf("要把「能给 PHP 多少」说清楚（960M），实际：%s", v.Message)
+	}
+}
+
+// 口径一致性：页面账本说"最多 16 个"，手填 20 个就必须拦，
+// 不能再出现"账本说 16、填 20 也照样存下去"两套数。
+func TestJudgeFPMFollowsBudgetNotRawAvailable(t *testing.T) {
+	c := capOf(2000, 1200, 60) // 额度 960M ÷ 60M = 16 个
+	if c.SuggestMax != 16 {
+		t.Fatalf("账本建议值应为 16，实际 %d", c.SuggestMax)
+	}
+	if v := judgeFPM("dynamic", 16, 4, 4, c); v.Level != "ok" {
+		t.Errorf("按账本建议值 16 个应该放行，实际 %s：%s", v.Level, v.Message)
+	}
+	// 20 个常驻（start 也填 20）= 1200M：只比整机可用内存"刚好相等"，
+	// 老口径会放过，新口径必须拦。
+	if v := judgeFPM("dynamic", 20, 20, 20, c); v.Level != "block" {
+		t.Errorf("超出 PHP 额度（960M）必须拦，实际 %s：%s", v.Level, v.Message)
 	}
 }
 

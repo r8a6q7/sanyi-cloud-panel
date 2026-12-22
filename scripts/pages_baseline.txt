@@ -5,6 +5,7 @@ apps
 backup
 base
 client_base
+client_help
 client_renewals
 client_sites
 cron
@@ -14,6 +15,8 @@ databases
 docker
 files
 firewall
+help
+hosting
 login
 logs
 migrate

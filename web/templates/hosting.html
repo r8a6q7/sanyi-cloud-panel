@@ -1,5 +1,5 @@
 {{define "page_title"}}应用托管{{end}}
-{{define "crumb"}}把自己写的程序挂到域名上：转发规则、发布、自检都由面板来{{end}}
+{{define "crumb"}}自写程序挂到域名上{{end}}
 
 {{define "content"}}
 <details class="fold">
@@ -18,7 +18,7 @@
 </details>
 
 <div id="hosting-root">
-  <div class="card"><div class="card-body" style="color:var(--text-2)">正在读台账…</div></div>
+  <div class="card"><div class="text-muted card-body">正在读台账…</div></div>
 </div>
 {{end}}
 
@@ -33,7 +33,7 @@
     var apps = d.apps || [];
     var html = "";
 
-    html += '<div class="card" style="margin-bottom:16px">' +
+    html += '<div class="mb-4 card">' +
       '<div class="card-head"><h3>挂一个新应用</h3><span class="sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
       '<div class="card-body">' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 18px">' +
@@ -75,7 +75,7 @@
           "</div>" +
           '<div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.8">' +
           esc(a.domain) + esc(a.path === "/" ? "" : a.path) + " → " + esc(a.target) +
-          '<br><span style="color:var(--text-3)">访客地址：' + esc(url) + "</span>" +
+          '<br><span class="text-dim">访客地址：' + esc(url) + "</span>" +
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
@@ -107,7 +107,7 @@
     try {
       render(await Sanyi.api("/api/apps"));
     } catch (e) {
-      root.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c">' + esc(e.message) + "</div></div>";
+      root.innerHTML = '<div class="card"><div class="text-danger card-body">' + esc(e.message) + "</div></div>";
     }
   }
 

@@ -1,5 +1,5 @@
 {{define "page_title"}}容器（Docker）{{end}}
-{{define "crumb"}}进阶功能：跑一些小工具小服务，不影响建站{{end}}
+{{define "crumb"}}跑些小工具小服务{{end}}
 
 {{define "content"}}
 <div class="hint-box">
@@ -8,7 +8,7 @@
 </div>
 
 {{if not .DockerInstalled}}
-<div class="card" style="margin-bottom:16px">
+<div class="mb-4 card">
   <div class="card-head"><h3>这台机器还没装 Docker</h3></div>
   <div class="card-body">
     <p style="color:var(--text-2);margin:0 0 14px">
@@ -16,7 +16,7 @@
     </p>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
       <button class="btn btn-primary" onclick="installDocker(this)">帮我装 Docker</button>
-      <span style="color:var(--text-2);font-size:13px">会占用约 400MB 磁盘；<b>1 核 1G 的机器不建议装</b>，会和网站抢内存</span>
+      <span class="text-sm text-muted">会占用约 400MB 磁盘；<b>1 核 1G 的机器不建议装</b>，会和网站抢内存</span>
     </div>
   </div>
 </div>
@@ -29,7 +29,7 @@
   </div>
 </div>
 {{else if not .DockerOK}}
-<div class="card" style="margin-bottom:16px">
+<div class="mb-4 card">
   <div class="card-head"><h3>Docker 装好了，但服务没在跑</h3></div>
   <div class="card-body">
     <p style="color:var(--text-2);margin:0 0 14px">{{.DockerMsg}}。点一下把它拉起来，容器才能用。</p>
@@ -37,7 +37,7 @@
   </div>
 </div>
 {{else}}
-<div class="grid grid-3" style="margin-bottom:16px">
+<div class="mb-4 grid grid-3">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#22c55e"></span>Docker 状态</div>
     <div class="value" style="font-size:20px"><span class="ok-text">正常运行</span></div>
@@ -55,18 +55,18 @@
   </div>
 </div>
 
-<div class="card" style="margin-bottom:16px">
+<div class="mb-4 card">
   <div class="card-head"><h3>容器列表</h3></div>
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>容器名字</th><th>用的是哪个镜像</th><th>现在</th><th>端口</th><th>跑了多久</th><th style="text-align:right">操作</th></tr>
+        <tr><th>容器名字</th><th>用的是哪个镜像</th><th>现在</th><th>端口</th><th>跑了多久</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Containers}}
         <tr>
-          <td><b>{{index . "name"}}</b><div class="mono" style="color:var(--text-2);font-size:12px">{{index . "id"}}</div></td>
-          <td class="mono" style="color:var(--text-2)">{{index . "image"}}</td>
+          <td><b>{{index . "name"}}</b><div class="text-xs text-muted mono">{{index . "id"}}</div></td>
+          <td class="text-muted mono">{{index . "image"}}</td>
           <td>
             {{if index . "running"}}
               <span class="tag tag-green"><i class="t-dot"></i>在跑</span>
@@ -75,9 +75,9 @@
             {{end}}
           </td>
           <td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{index . "ports"}}</td>
-          <td style="color:var(--text-2);font-size:13px">{{index . "status"}}</td>
+          <td class="text-sm text-muted">{{index . "status"}}</td>
           <td>
-            <div class="ops" style="justify-content:flex-end">
+            <div class="justify-end ops">
               {{if index . "running"}}
                 <button class="btn btn-sm" data-id="{{index . "full_id"}}" data-action="restart" onclick="ctl(this)">重启</button>
                 <button class="btn btn-sm" data-id="{{index . "full_id"}}" data-action="stop" onclick="ctl(this)">停止</button>
@@ -95,9 +95,9 @@
   </div>
 </div>
 
-<div class="card" style="margin-bottom:16px">
+<div class="mb-4 card">
   <div class="card-head"><h3>怎么弄第一个容器</h3></div>
-  <div class="card-body" style="color:var(--text-2)">
+  <div class="text-muted card-body">
     <p style="margin:0 0 12px">面板能帮你<b>看、启动、停止、重启</b>。新建容器还得敲一条命令（就一条，复制粘贴改个名字），跑完回这页刷新，它就会出现在上面的列表里。</p>
     <p style="margin:0 0 6px"><b style="color:var(--text-1)">① 跑个 Nginx 网站试试</b>（浏览器开 你的IP:8080 能看到 Nginx 欢迎页）</p>
     <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mynginx -p 8080:80 nginx</pre>
@@ -120,7 +120,7 @@
         {{range .Images}}
         <tr>
           <td class="mono"><b>{{index . "repo_tag"}}</b></td>
-          <td class="mono" style="color:var(--text-2)">{{index . "id"}}</td>
+          <td class="text-muted mono">{{index . "id"}}</td>
           <td class="mono">{{index . "size"}}</td>
         </tr>
         {{else}}

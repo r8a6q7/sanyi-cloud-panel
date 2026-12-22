@@ -1,5 +1,5 @@
 {{define "page_title"}}数据库{{end}}
-{{define "crumb"}}网站存数据的地方（可选功能，不懂可以先跳过）{{end}}
+{{define "crumb"}}网站存数据的地方{{end}}
 
 {{define "content"}}
 <details class="fold">
@@ -7,7 +7,7 @@
   <div class="fold-body">
 <b>数据库是啥？</b> 网站的文章、用户、订单都存在里面，普通静态网页用不到。
   <b>两种建法：</b>在「我的网站」给站点点「装博客」，会自动建好独立的库；
-  也可以在这一页点右上角「新建数据库」手动建。自己建的库只允许本机连接，外面摸不到 3306 端口。库要是在别的服务器上（云数据库、另一台机器），点右上角「连一个外部库」。
+  也可以在这一页点「新建数据库」手动建。自己建的库只允许本机连接，外面摸不到 3306 端口。库要是在别的服务器上（云数据库、另一台机器），点「连一个外部库」。
   </div>
 </details>
 
@@ -18,7 +18,7 @@
   <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
 </div>
 
-<div class="grid grid-2" style="margin-bottom:16px">
+<div class="mb-4 grid grid-2">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#3b82f6"></span>数据库总数</div>
     <div class="value" id="db-count">{{len .Databases}}</div>
@@ -35,7 +35,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>库名</th><th>状态</th><th>大小</th><th>给哪个网站</th><th>账号</th><th>能从哪连</th><th>创建时间</th><th style="text-align:right">操作</th></tr>
+        <tr><th>库名</th><th>状态</th><th>大小</th><th>给哪个网站</th><th>账号</th><th>能从哪连</th><th>创建时间</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Databases}}
@@ -43,12 +43,12 @@
           <td class="mono"><b>{{.Name}}</b></td>
           <td>{{if .External}}<span class="tag tag-blue" title="库在别的机器上，面板只管连得上、能给站用">外部库</span>{{else if index $.RealDbs .Name}}<span class="tag tag-green">正常</span>{{else}}<span class="tag tag-red">库里没找到</span>{{end}}</td>
           <td class="mono">{{if .External}}—{{else if index $.DbSizes .Name}}{{index $.DbSizes .Name}} MB{{else}}-{{end}}</td>
-          <td>{{if .SiteName}}{{.SiteName}}{{else}}<span style="color:var(--text-2)">未关联</span>{{end}}</td>
+          <td>{{if .SiteName}}{{.SiteName}}{{else}}<span class="text-muted">未关联</span>{{end}}</td>
           <td class="mono">{{if .Account}}{{.Account}}{{else}}-{{end}}</td>
           <td class="mono">{{if .External}}<span class="tag tag-blue">{{.Host}}{{if .Port}}:{{.Port}}{{end}}</span>{{else}}<span class="tag tag-green">仅本机</span>{{end}}</td>
-          <td class="mono" style="color:var(--text-2)">{{.CreatedAt}}</td>
+          <td class="text-muted mono">{{.CreatedAt}}</td>
           <td>
-            <div class="ops" style="justify-content:flex-end">
+            <div class="justify-end ops">
               <button class="btn btn-sm" onclick="bindDb({{.ID}}, this.dataset.name, this.dataset.site)" data-name="{{.Name}}" data-site="{{.SiteName}}">换绑网站</button>
               {{if .External}}
               <button class="btn btn-sm" onclick="testExtDb({{.ID}}, this.dataset.name)" data-name="{{.Name}}">测一下</button>
@@ -62,18 +62,18 @@
           </td>
         </tr>
         {{else}}
-        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点右上角「新建数据库」，或去「我的网站」给站点点「装博客」</p></div></td></tr>
+        <tr><td colspan="8"><div class="empty"><p>还没有数据库。点「新建数据库」，或去「我的网站」给站点点「装博客」</p></div></td></tr>
         {{end}}
       </tbody>
     </table>
   </div>
 </div>
 
-<div class="card" id="db-bak-card" style="margin-top:16px">
+<div class="mt-4 card" id="db-bak-card">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px">
     <div>
       <h3 style="margin:0 0 4px">数据库自动备份</h3>
-      <div style="font-size:13px;color:var(--text-2);margin-top:6px">
+      <div class="text-sm text-muted mt-2">
         到点自己导一份，只留最近几份，老的自动删。备份文件放在 <span class="mono" id="db-bak-dir">数据目录/dbbackups</span>，占的是这台机器的磁盘。
         网站文件那套备份管不到库里的数据——文章、订单、用户都在库里，库丢了网站就是个空壳。
       </div>
@@ -83,7 +83,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>库名</th><th>多久备一次</th><th>留几份</th><th>状态</th><th>上次结果</th><th>已备份</th><th style="text-align:right">操作</th></tr>
+        <tr><th>库名</th><th>多久备一次</th><th>留几份</th><th>状态</th><th>上次结果</th><th>已备份</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody id="db-bak-body"></tbody>
     </table>
@@ -94,16 +94,16 @@
   <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px">
     <div>
       <h3 style="margin:0 0 4px">删掉的库</h3>
-      <div style="font-size:13px;color:var(--text-2)">
+      <div class="text-sm text-muted">
         每次删库，面板会先自动留一份备份，<b id="db-trash-days">30</b> 天之内点「捞回来」就能原样恢复。过了期限自动清掉。
       </div>
     </div>
-    <div class="mono" style="font-size:13px;color:var(--text-2)">已占用 <b id="db-trash-used">-</b> / 上限 <span id="db-trash-quota">-</span></div>
+    <div class="text-sm text-muted mono">已占用 <b id="db-trash-used">-</b> / 上限 <span id="db-trash-quota">-</span></div>
   </div>
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>库名</th><th>原来给哪个站</th><th>大小</th><th>什么时候删的</th><th>留到</th><th style="text-align:right">操作</th></tr>
+        <tr><th>库名</th><th>原来给哪个站</th><th>大小</th><th>什么时候删的</th><th>留到</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody id="db-trash-body"></tbody>
     </table>
@@ -135,7 +135,7 @@ async function exportDb(id, name) {
       <div class="modal-body">
         <div class="form-desc">默认整库都勾上了，去掉不想带的。导出来是标准 SQL 文件，能拿 phpMyAdmin 或者命令行 source 回去。</div>
         <div class="field">
-          <label style="display:flex;gap:8px;align-items:center">
+          <label class="row">
             <input type="checkbox" id="db-t-all" checked/><span>全选（共 ${tables.length} 张表）</span>
           </label>
         </div>
@@ -181,7 +181,7 @@ async function exportDb(id, name) {
       box.style.display = "block";
       box.innerHTML = `<b>导好了</b><br>存到：<span class="mono">${Sanyi.esc(d.path)}</span><br>大小：${Sanyi.esc(d.size_str || "")}　内容：${Sanyi.esc(d.what || "")}`
         + (d.download ? `<br><a class="btn btn-sm" href="${Sanyi.escAttr(d.download)}">下载这份 SQL</a>` : "")
-        + (d.download ? "" : `<br><span style="color:var(--text-2)">存在你指定的目录里，面板不登记，自己去那儿取。</span>`);
+        + (d.download ? "" : `<br><span class="text-muted">存在你指定的目录里，面板不登记，自己去那儿取。</span>`);
       btn.textContent = "再导一份";
       btn.disabled = false;
       Sanyi.toast(d.message || "导好了");
@@ -369,13 +369,13 @@ async function loadDbBak() {
     if (p.last_err) {
       last = `<span style="color:#dc2626;word-break:break-all">失败：${Sanyi.esc(p.last_err)}</span>`;
     } else if (p.last_ok) {
-      last = `<span style="color:#16a34a">成功</span> <span class="mono" style="color:var(--text-2)">${Sanyi.esc(p.last_ok)}</span>`;
+      last = `<span style="color:#16a34a">成功</span> <span class="text-muted mono">${Sanyi.esc(p.last_ok)}</span>`;
     } else {
-      last = '<span style="color:var(--text-2)">还没跑过</span>';
+      last = '<span class="text-muted">还没跑过</span>';
     }
     const files = p.file_cnt
       ? `${p.file_cnt} 份 · ${Sanyi.fmtSize(p.dir_bytes)}`
-      : '<span style="color:var(--text-2)">0 份</span>';
+      : '<span class="text-muted">0 份</span>';
     const toggleText = p.enabled === 1 ? "停用" : "启用";
     return `
       <tr>
@@ -383,9 +383,9 @@ async function loadDbBak() {
         <td>${Sanyi.esc(dbBakPeriodText(p.timing))}</td>
         <td class="mono">${p.keep} 份</td>
         <td>${state}</td>
-        <td style="font-size:13px">${last}</td>
-        <td class="mono" style="font-size:13px">${files}</td>
-        <td><div class="ops" style="justify-content:flex-end">
+        <td class="text-sm">${last}</td>
+        <td class="text-sm mono">${files}</td>
+        <td><div class="justify-end ops">
           <button class="btn btn-sm" onclick="runDbBak(${p.id}, this.dataset.name)" data-name="${Sanyi.escAttr(p.db_name)}">立即备份</button>
           <button class="btn btn-sm" onclick="showDbBakFiles(${p.id}, this.dataset.name)" data-name="${Sanyi.escAttr(p.db_name)}">看文件</button>
           <button class="btn btn-sm" onclick="editDbBak(${p.id}, this.dataset.name, this.dataset.timing, this.dataset.keep, this.dataset.enabled)" data-name="${Sanyi.escAttr(p.db_name)}" data-timing="${Sanyi.escAttr(p.timing)}" data-keep="${p.keep}" data-enabled="${p.enabled}">改设置</button>
@@ -494,7 +494,7 @@ async function showDbBakFiles(id, name) {
     msg = `<div style="max-height:320px;overflow:auto;font-size:13px">
       ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
         <span class="mono">${Sanyi.esc(f.name)}</span>
-        <span style="color:var(--text-2)"> · ${Sanyi.fmtSize(f.size)} · ${Sanyi.esc(f.mod_time)}</span>
+        <span class="text-muted"> · ${Sanyi.fmtSize(f.size)} · ${Sanyi.esc(f.mod_time)}</span>
         <div class="mono" style="color:var(--text-2);word-break:break-all;font-size:12px">${Sanyi.esc(f.path)}</div>
       </div>`).join("")}
     </div>`;
@@ -517,11 +517,11 @@ async function loadDbTrash() {
   body.innerHTML = d.items.map((t) => `
     <tr>
       <td class="mono"><b>${Sanyi.esc(t.name)}</b></td>
-      <td>${t.site_name ? Sanyi.esc(t.site_name) : '<span style="color:var(--text-2)">未关联</span>'}</td>
+      <td>${t.site_name ? Sanyi.esc(t.site_name) : '<span class="text-muted">未关联</span>'}</td>
       <td class="mono">${Sanyi.esc(t.size_text)}</td>
-      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}${t.deleted_by ? " · " + Sanyi.esc(t.deleted_by) : ""}</td>
-      <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.expire_at)}</td>
-      <td><div class="ops" style="justify-content:flex-end">
+      <td class="text-muted mono">${Sanyi.esc(t.deleted_at)}${t.deleted_by ? " · " + Sanyi.esc(t.deleted_by) : ""}</td>
+      <td class="text-muted mono">${Sanyi.esc(t.expire_at)}</td>
+      <td><div class="justify-end ops">
         <button class="btn btn-sm" onclick="restoreDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">捞回来</button>
         <button class="btn btn-sm btn-danger" onclick="purgeDbTrash(${t.id}, this.dataset.name)" data-name="${Sanyi.esc(t.name)}">彻底删</button>
       </div></td>

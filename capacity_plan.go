@@ -132,6 +132,17 @@ func buildCapacityPlan(totalMB int64, cores int, perProcMB int64, measured bool,
 	return p
 }
 
+// poolShareOf 在计划里找某个 PHP 版本的池子。
+// 找不到就返回 false——调用方要按"没有这份预算"处理，不能瞎套别的池。
+func poolShareOf(pools []phpPoolShare, name string) (phpPoolShare, bool) {
+	for _, p := range pools {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return phpPoolShare{}, false
+}
+
 // phpBudgetPayload 把计划翻成前端用的结构，人话都写在这里。
 func phpBudgetPayload(p capacityPlan) map[string]any {
 	pools := make([]map[string]any, 0, len(p.Pools))

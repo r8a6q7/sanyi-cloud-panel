@@ -13,6 +13,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -120,5 +122,40 @@ func TestNormalWritePathStillLocked(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("普通写接口卡住了")
+	}
+}
+
+// 反面教材钉死：不自管锁的 handler 里，一个 storeMu.Lock() 都不许有。
+//
+// 2026-12-22 实际发生：给 GET /api/php/settings 加了一句 storeMu.Lock() 去复制
+// 站点表。这条 GET 不在 pathSelfLocked 里，storeGuard 早就替它拿着读锁了——
+// 读锁没放就伸手要写锁，是自锁。表现不是报错，是整站 503「面板正忙」，
+// /login 也一起进不来，日志里全是"等全局读锁超时 15 秒"。
+//
+// 所以这里直接看源码：这条 handler 里出现 storeMu.Lock 就算红。
+func TestNonSelfLockedHandlerDoesNotTakeWriteLock(t *testing.T) {
+	raw, err := os.ReadFile("php_settings.go")
+	if err != nil {
+		t.Fatalf("读不到 php_settings.go：%v", err)
+	}
+	src := string(raw)
+	start := strings.Index(src, "func apiPHPSettings(w http.ResponseWriter")
+	if start < 0 {
+		t.Fatal("找不到 apiPHPSettings")
+	}
+	rest := src[start+1:]
+	if end := strings.Index(rest, "\nfunc "); end >= 0 {
+		rest = rest[:end]
+	}
+	// 只认调用形态，注释里提到它不算
+	for i, line := range strings.Split(rest, "\n") {
+		code := line
+		if p := strings.Index(code, "//"); p >= 0 {
+			code = code[:p]
+		}
+		if strings.Contains(code, "storeMu.Lock()") {
+			t.Fatalf("apiPHPSettings 第 %d 行又去拿写锁了：这条 GET 外面已被 storeGuard 用读锁罩住，"+
+				"再要写锁就是自锁，整站会卡成 503", i+1)
+		}
 	}
 }

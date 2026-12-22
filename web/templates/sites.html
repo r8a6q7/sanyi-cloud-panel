@@ -1,23 +1,11 @@
 {{define "page_title"}}我的网站{{end}}
-{{define "crumb"}}这里能看到你所有的网站：建新的、停掉、删掉{{end}}
+{{define "crumb"}}你所有的网站：建、停、删{{end}}
 
 {{define "tools"}}
   {{if .IsAdmin}}
   <button class="btn btn-primary" onclick="openAddSite()">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-    我要建一个网站
-  </button>
-  <button class="btn" onclick="openPasteSite()" title="手里已经有网页代码（比如 AI 给你生成的），整段粘进来就能上线，不用打包、不用传文件">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
-    粘贴网页建站
-  </button>
-  <button class="btn" onclick="openOnboard()" title="域名已经解析到这台服务器了？从这里一次做完：建站、签证书、把 www 和不带 www 合成一个地址。每一步都能先不做">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
-    域名已经解析过来了
-  </button>
-  <button class="btn" onclick="openDiagnose()" title="网站打不开、白屏、报 502 的时候，点这儿让面板把该看的都看一遍，用人话告诉你哪儿不对">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-    打不开了？查一下
+    <span class="only-lg">我要建一个网站</span><span class="only-sm">建站</span>
   </button>
   {{end}}
 {{end}}
@@ -26,10 +14,10 @@
 {{if .IsAdmin}}
 <!-- 上一条龙：跑着的时候一直挂着，跑完也留个回看入口。
      用户最怕的是"关掉页面就不知道成没成"，所以做完的也得能点回结果。 -->
-<div id="ob-running-tip" class="hint-box" style="display:none;border-color:#9ec5fe;background:#eef5ff">
+<div id="ob-running-tip" class="hint-box hint-info" style="display:none">
   <b id="ob-running-title">一条龙建站还在跑</b>
-  <div id="ob-running-body" style="margin-top:6px;color:#0b3d91;font-size:13px;line-height:1.7"></div>
-  <div style="margin-top:10px;display:flex;gap:8px">
+  <div id="ob-running-body" class="help-text"></div>
+  <div class="row mt-3">
     <button class="btn btn-sm" onclick="openOnboardRunning()" id="ob-running-btn">看进度</button>
     <button class="btn btn-sm" onclick="obHideTip()" id="ob-running-hide" style="display:none">不用看了</button>
   </div>
@@ -38,26 +26,45 @@
 {{if .IsAdmin}}
 <!-- 重装面板之后最容易撞的坑：系统里还躺着上一版的站点配置，
      它会让 nginx 校验失败、新站一个都建不起来。这里主动挑出来给个一键清理。 -->
-<div id="orphan-tip" class="hint-box" style="display:none;border-color:#f0a8a1;background:#fdecea">
+<div id="orphan-tip" class="hint-box hint-warn" style="display:none">
   <b id="orphan-title">发现旧配置</b>
-  <div id="orphan-body" style="margin-top:6px;color:#8b1f16;font-size:13px;line-height:1.7"></div>
-  <div style="margin-top:10px">
+  <div id="orphan-body" class="help-text"></div>
+  <div class="mt-3">
     <button class="btn btn-sm btn-danger" onclick="cleanOrphans(this)">清理旧配置</button>
     <button class="btn btn-sm" onclick="document.getElementById('orphan-tip').style.display='none'">先不管</button>
   </div>
 </div>
 {{end}}
 <details class="fold">
-  <summary><b>这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
+  <summary><b class="nowrap">这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
   <div class="fold-body">
   {{if .IsAdmin}}
   <b>建站只要两步：</b> ① 点右上角「我要建一个网站」，填个名字（域名有就填，没有也行）→ ② 建好后去「网站文件」把网页传上去。
   别的都不用管，默认设置是对的。<br>
-  <b>手上已经有一整页网页代码？</b>（比如 AI 给你生成的）点右上角「粘贴网页建站」，整段粘进去，起个名，网站当场就能打开，不用打包也不用传文件。
+  <b>手上已经有一整页网页代码？</b>（比如 AI 给你生成的）点开「还有别的做法」，里面点「粘贴网页建站」，整段粘进去，起个名，网站当场就能打开，不用打包也不用传文件。
   {{else}}
   <b>这里是你负责的网站。</b> 能看运行状态、能开关。要改域名、改配置、传文件，找管理员。
   列表里没有的网站，是没分给你的，或者说不用你管。
   {{end}}
+  </div>
+</details>
+<!-- 别的做法：顶栏只留"建一个网站"这一个主按钮，剩下三种收在这儿。
+     以前四个按钮并排在顶栏，把标题挤成半句，第一次来的人也不知道该点哪个。 -->
+<details class="fold">
+  <summary>还有别的做法：粘代码、域名已解析、打不开了</summary>
+  <div class="fold-body">
+    <div class="row mt-2">
+      <button class="btn btn-sm" onclick="openPasteSite()">粘贴网页建站</button>
+      <span class="help-text flat">手里已经有网页代码（AI 给你生成的也算），整段粘进来就能上线，不用打包、不用传文件</span>
+    </div>
+    <div class="row mt-2">
+      <button class="btn btn-sm" onclick="openOnboard()">域名已经解析过来了</button>
+      <span class="help-text flat">域名已经指向这台机器：建站、签证书、把 www 和不带 www 合成一个地址，一次做完，每一步都能先不做</span>
+    </div>
+    <div class="row mt-2">
+      <button class="btn btn-sm" onclick="openDiagnose()">打不开了？查一下</button>
+      <span class="help-text flat">网站打不开、白屏、报 502 的时候，让面板把该看的都看一遍，用人话告诉你哪儿不对</span>
+    </div>
   </div>
 </details>
 <!-- 按人限量：站点管理员看得到自己还剩多少站、多少空间、多少流量。
@@ -69,14 +76,14 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归属 · 到期</th>{{end}}<th style="text-align:right">操作</th></tr>
+        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归属 · 到期</th>{{end}}<th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Sites}}
         <tr>
           <td>
             <b title="建于 {{.CreatedAt}}">{{.Name}}</b>
-            <div style="font-size:12px;color:var(--text-2);margin-top:2px">{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}没绑域名，用 IP 打开{{end}}</div>
+            <div class="text-xs text-muted mt-1">{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}没绑域名，用 IP 打开{{end}}</div>
           </td>
           <td>
             {{if eq .CertState "ok"}}
@@ -91,13 +98,13 @@
               <span class="tag tag-gray" title="没证书，地址栏显示不安全">没装证书</span>
               {{if $.IsAdmin}}<a class="btn btn-sm" style="margin-left:6px;vertical-align:middle" href="/ssl?apply={{.ID}}" title="点一下就带着这个网站的域名去申请，不用再手填">去申请</a>{{end}}
             {{else}}
-              <span style="color:var(--text-2)">没域名</span>
+              <span class="text-muted">没域名</span>
             {{end}}
           </td>
           <td>
-            <div class="mono" style="font-size:12.5px">{{.RootPath}}</div>
-            <div style="font-size:12px;color:var(--text-2);margin-top:2px">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span style="color:#c0392b">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
-            {{if and (not .Domain) (ne .Port 80)}}<div style="font-size:12px;color:#c25e00;margin-top:2px" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
+            <div class="mono text-xs">{{.RootPath}}</div>
+            <div class="text-xs text-muted mt-1">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span class="text-danger">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
+            {{if and (not .Domain) (ne .Port 80)}}<div class="text-warn text-xs mt-1" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
           </td>
           <td>
             {{if eq .SuspendedBy "expired"}}
@@ -109,18 +116,18 @@
             {{end}}
           </td>
           {{if $.IsAdmin}}
-          <td style="white-space:nowrap;font-size:12.5px">
+          <td class="nowrap text-xs">
             <div><b>{{customerName .CustomerID}}</b></div>
             {{if .ExpiresAt}}
               <div style="margin-top:2px;{{if eq .SuspendedBy "expired"}}color:#c0392b{{else}}color:var(--text-2){{end}}">到期 {{.ExpiresAt}}</div>
             {{else}}
-              <div class="sub" style="margin-top:2px">没设到期</div>
+              <div class="mt-1 sub">没设到期</div>
             {{end}}
-            <div class="sub" style="margin-top:2px">管理员：{{userName .OwnerID}}</div>
+            <div class="mt-1 sub">管理员：{{userName .OwnerID}}</div>
           </td>
           {{end}}
           <td>
-            <div class="ops" style="justify-content:flex-end">
+            <div class="ops justify-end">
               {{if .Status}}<a class="btn btn-sm" href="{{.AccessURL}}" target="_blank" rel="noopener">打开</a>{{end}}
               {{if $.IsAdmin}}
               {{if hasWP $.Databases .Name}}
@@ -147,8 +154,8 @@
           <p>还没有网站。点右上角「我要建一个网站」，一分钟就能建好第一个</p>
           {{else}}
           <p>还没有网站分给你。你现在登录的是「{{.CurrentUsername}}」这个账号，网站是按账号分的——先确认没登错号。</p>
-          <p style="margin-top:6px">确实该有你的，让管理员去「我的网站 → 改 → 归谁管」里挂到你名下，刷新一下就在这儿了。</p>
-          <p style="margin-top:10px"><a class="btn btn-sm" href="/sites">刷新看看</a></p>
+          <p class="mt-2">确实该有你的，让管理员去「我的网站 → 改 → 归谁管」里挂到你名下，刷新一下就在这儿了。</p>
+          <p class="mt-3"><a class="btn btn-sm" href="/sites">刷新看看</a></p>
           {{end}}
         </div></td></tr>
         {{end}}
@@ -350,7 +357,7 @@ async function openAddSite() {
           : "";
         await Sanyi.confirmDialog({
           title: "网站建好了",
-          message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>现在去"网站文件"把网页传上去，刷新这个网址就能看到。${portNote}`,
+          message: `网址：<a class="text-info font-strong" href="${Sanyi.escAttr(url)}" target="_blank">${Sanyi.esc(url)}</a><br><br>现在去"网站文件"把网页传上去，刷新这个网址就能看到。${portNote}`,
           okText: "知道了",
           hideCancel: true,
         });
@@ -364,9 +371,9 @@ async function openAddSite() {
 // 单独写弹窗而不是用通用表单：要一个够高的代码框，整页网页几百行，普通输入框看不全。
 async function openPasteSite() {
   const mask = Sanyi._createModal(
-    `<div class="modal" style="width:860px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+    `<div class="modal modal-wide">
       <div class="modal-head"><h3>把网页代码粘进来，直接建站</h3><button class="close" data-close>×</button></div>
-      <div class="modal-body" style="overflow:auto">
+      <div class="scroll-y modal-body">
         <div class="form-desc">整段粘进来 → 起个英文名字 → 点下面的按钮，网站当场就能打开。不用打包，也不用传文件。<br>
         整页（开头带 &lt;!doctype html&gt; 那种）或者只粘中间一段都行，面板会自己补上头尾。</div>
         <div class="field">
@@ -381,7 +388,7 @@ async function openPasteSite() {
         </div>
         <div class="field">
           <label>网页代码</label>
-          <textarea id="ps-html" spellcheck="false" style="height:300px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre" placeholder="把 HTML 整段粘在这里（Ctrl+V），比如 &lt;!doctype html&gt; …"></textarea>
+          <textarea id="ps-html" spellcheck="false" class="code-area" placeholder="把 HTML 整段粘在这里（Ctrl+V），比如 &lt;!doctype html&gt; …"></textarea>
           <span class="hint">上限 5 MB。图片别转成代码往里塞——把图片传上去拿到网址（https:// 开头），用网址引用它</span>
         </div>
       </div>
@@ -411,7 +418,7 @@ async function openPasteSite() {
       mask.remove();
       await Sanyi.confirmDialog({
         title: "网站建好了，已经上线",
-        message: `网址：<a href="${Sanyi.escAttr(url)}" target="_blank" style="color:#2563eb;font-weight:600">${Sanyi.esc(url)}</a><br><br>点开就能看到你粘的那一页。要改内容，点「修改」或者再粘一次都行。${portNote}`,
+        message: `网址：<a class="text-info font-strong" href="${Sanyi.escAttr(url)}" target="_blank">${Sanyi.esc(url)}</a><br><br>点开就能看到你粘的那一页。要改内容，点「修改」或者再粘一次都行。${portNote}`,
         okText: "知道了",
         hideCancel: true,
       });
@@ -442,8 +449,8 @@ function upstreamHtml(up) {
   return `<div style="margin-top:12px;padding:14px 16px;border-radius:10px;background:${bg};border-left:4px solid ${c};line-height:1.7">
     <div style="font-weight:700;color:${c};margin-bottom:6px">${Sanyi.esc(up.title)}</div>
     <div>${Sanyi.esc(up.detail)}</div>
-    ${up.action ? `<div style="margin-top:6px">${Sanyi.esc(up.action)}</div>` : ""}
-    ${up.can_fix ? `<button class="btn btn-primary btn-sm" id="dg-cdnfix" style="margin-top:10px">帮我按 CDN 模式配好</button>` : ""}
+    ${up.action ? `<div class="mt-2">${Sanyi.esc(up.action)}</div>` : ""}
+    ${up.can_fix ? `<button class="mt-3 btn btn-primary btn-sm" id="dg-cdnfix">帮我按 CDN 模式配好</button>` : ""}
   </div>`;
 }
 
@@ -451,9 +458,9 @@ function upstreamHtml(up) {
 // 不接大模型——这台机器本来就看得到自己的 nginx、端口、文件，比猜更准。
 async function openDiagnose() {
   const mask = Sanyi._createModal(
-    `<div class="modal" style="width:720px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column">
+    `<div class="modal modal-lg">
       <div class="modal-head"><h3>打不开了？让面板自己查一遍</h3><button class="close" data-close>×</button></div>
-      <div class="modal-body" style="overflow:auto">
+      <div class="scroll-y modal-body">
         <div class="form-desc">面板会挨个看：网站开关、服务器上的网站程序、配置、端口、文件、PHP、证书、磁盘，最后从服务器里真打开一次。<br>
         不联网、不花钱，几秒钟出结果，直接告诉你最可能是哪儿不对。</div>
         <div class="field">
@@ -502,16 +509,16 @@ async function openDiagnose() {
         <div style="line-height:1.7">${Sanyi.esc(r.verdict)}</div>
       </div>
       ${upstreamHtml(r.upstream)}
-      <div style="margin-top:12px">
+      <div class="mt-3">
         <div style="font-weight:600;margin-bottom:4px">接下来这么做</div>
         <ol style="margin:0;padding-left:20px">${steps}</ol>
-      </div>      <div style="margin-top:12px">
+      </div>      <div class="mt-3">
         <button class="btn btn-sm" id="dg-ai">让 AI 用大白话再讲一遍</button>
         <div id="dg-ai-out" style="display:none;margin-top:8px;padding:10px 12px;border-radius:8px;background:var(--panel-2);line-height:1.75"></div>
       </div>
-      <details style="margin-top:12px">
+      <details class="mt-3">
         <summary style="cursor:pointer;color:var(--text-2)">看看面板具体查到了什么（${(r.signals || []).length} 项，用时 ${r.elapsed_ms} 毫秒）</summary>
-        <div style="margin-top:8px">${rows}</div>
+        <div class="mt-2">${rows}</div>
       </details>`;
 
     // 域名前面还隔着一层的时候，说的话和能点的按钮都在这儿。
@@ -541,7 +548,7 @@ async function openDiagnose() {
         const a = await Sanyi.api(`/api/sites/${r.site_id}/diagnose/explain`, "POST", {});
         box.style.display = "block";
         box.innerHTML = "<b>AI 这么说：</b><br>" + Sanyi.esc(a.text) +
-          '<div style="margin-top:6px;color:var(--text-2);font-size:12px">它只是把上面查到的东西换个说法，不是又查了一遍；真结论以上面那段为准。</div>';
+          '<div class="text-xs text-muted mt-2">它只是把上面查到的东西换个说法，不是又查了一遍；真结论以上面那段为准。</div>';
       } catch (e) {
         Sanyi.toast(e.message, "error");
       } finally {
@@ -672,7 +679,7 @@ function healthRow(h, it) {
   const canFix = it.key === "uploads" && it.status === "bad";
   return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
-    <div style="flex:1;min-width:0">
+    <div class="grow">
       <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
         <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
       </div>
@@ -719,15 +726,15 @@ async function loadHealth(siteId, box) {
     const h = await Sanyi.api(`/api/sites/${siteId}/health`);
     renderHealth(h, box);
   } catch (e) {
-    box.innerHTML = `<div style="color:#b91c1c">体检没跑起来：${Sanyi.esc(e.message)}</div>`;
+    box.innerHTML = `<div class="text-danger">体检没跑起来：${Sanyi.esc(e.message)}</div>`;
   }
 }
 
 function openHealth(siteId, name, intro) {
   const mask = Sanyi._createModal(
-    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+    `<div class="modal modal-wide">
       <div class="modal-head"><h3>站点体检 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
-      <div class="modal-body" style="overflow:auto">
+      <div class="scroll-y modal-body">
         ${intro ? `<div class="hint-box" style="margin-bottom:12px;line-height:1.8">${intro}</div>` : ""}
         <div id="health-list"></div>
       </div>
@@ -783,9 +790,9 @@ function aiBadge(st) {
 async function aiDeployPanel(id, name) {
   if (AI_TIMER) { clearInterval(AI_TIMER); AI_TIMER = null; }
   const mask = Sanyi._createModal(
-    `<div class="modal" style="width:760px;max-height:88vh;display:flex;flex-direction:column">
+    `<div class="modal modal-wide">
       <div class="modal-head"><h3>AI 发布 · ${Sanyi.esc(name || "")}</h3><button class="close" data-close>×</button></div>
-      <div class="modal-body" id="ai-body" style="overflow:auto"><p style="color:var(--text-2)">正在读状态…</p></div>
+      <div class="scroll-y modal-body" id="ai-body"><p class="text-muted">正在读状态…</p></div>
       <div class="modal-foot"><button class="btn" data-close>关闭</button></div>
     </div>`
   );
@@ -802,7 +809,7 @@ async function aiDeployPanel(id, name) {
         Sanyi.api(`/api/sites/${id}/ai/rollbacks`).catch(() => ({ items: [] })),
       ]);
     } catch (e) {
-      body.innerHTML = `<p style="color:#b91c1c">读不到状态：${Sanyi.esc(e.message)}</p>`;
+      body.innerHTML = `<p class="text-danger">读不到状态：${Sanyi.esc(e.message)}</p>`;
       return;
     }
     render(set, deps, backs || { items: [] });
@@ -826,7 +833,7 @@ async function aiDeployPanel(id, name) {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div>
           <b>允许 AI 给这个站发布</b>
-          <div style="font-size:12px;color:var(--text-2);margin-top:2px">关着的时候，AI 只能把文件传上来给它查毛病，换不了线上的东西</div>
+          <div class="text-xs text-muted mt-1">关着的时候，AI 只能把文件传上来给它查毛病，换不了线上的东西</div>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <span style="font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;${set.enabled ? "color:#047857;background:#10b9811a;border:1px solid #10b98144" : "color:var(--text-2);background:var(--panel-2);border:1px solid var(--border)"}">${set.enabled ? "现在是开着的" : "现在是关着的"}</span>
@@ -838,7 +845,7 @@ async function aiDeployPanel(id, name) {
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
         ${["inspect_only", "confirm", "auto"].map((m) => `<button class="btn btn-sm ${set.mode === m ? "btn-primary" : ""}" data-mode="${m}">${AI_MODE_ZH[m]}</button>`).join("")}
       </div>
-      <div style="font-size:12px;color:var(--text-2);margin-top:8px;line-height:1.7">
+      <div class="help-text">
         只检查：AI 传啥都能给它挑毛病，但线上一个文件都动不了，最保险。<br>
         确认后发布：AI 先把活儿干好、把东西传上来，你在这儿点头才换。<br>
         自动发布：AI 传上来直接就换，换坏了自动退回上一版。没开「SSL 证书」不给选——文件在道上走是明着的，半道容易叫人换了。
@@ -855,30 +862,30 @@ async function aiDeployPanel(id, name) {
           相对现在线上：新增 ${c.added || 0}、改 ${c.modified || 0}、删 ${c.deleted || 0}<br>
           提交时间：${Sanyi.esc(pending.created_at)}
         </div>
-        <div style="display:flex;gap:8px;margin-top:10px">
+        <div class="row mt-3">
           <button class="btn btn-primary" id="ai-confirm">确认发布</button>
           <button class="btn" id="ai-cancel">不要了</button>
         </div>
-        <div style="font-size:12px;color:var(--text-2);margin-top:8px">点确认才会动文件。替换前会把上一版整个留一份，出问题能退回去。</div>
+        <div class="text-xs text-muted mt-2">点确认才会动文件。替换前会把上一版整个留一份，出问题能退回去。</div>
       </div>`;
     }
 
     if (running) {
-      html += `<div class="hint-box" style="margin-top:12px">
+      html += `<div class="mt-3 hint-box">
         <b>正在发布：</b>${aiBadge(running.status)} ${Sanyi.esc(running.stage || "")}，这个页面会自动刷新。
       </div>`;
     }
 
     // 3) 最近几次
-    html += `<div style="margin-top:16px"><b>最近发布</b>`;
+    html += `<div class="mt-4"><b>最近发布</b>`;
     if (!deps.length) {
-      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有 AI 发布过。先把钥匙给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
+      html += `<div class="text-sm text-muted mt-2">还没有 AI 发布过。先把钥匙给 AI，让它传一份做好的网页上来，这里就有记录了。</div>`;
     } else {
-      html += `<div style="margin-top:8px;font-size:13px">` + deps.slice(0, 8).map((d) => `
+      html += `<div class="text-sm mt-2">` + deps.slice(0, 8).map((d) => `
         <div style="padding:8px 0;border-bottom:1px solid var(--border-soft)">
           <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <span>${aiBadge(d.status)} ${d.rolled_back ? '<span style="color:var(--text-2)">（已退回）</span>' : ""}</span>
-            <span style="color:var(--text-2)">${Sanyi.esc(d.created_at)}</span>
+            <span>${aiBadge(d.status)} ${d.rolled_back ? '<span class="text-muted">（已退回）</span>' : ""}</span>
+            <span class="text-muted">${Sanyi.esc(d.created_at)}</span>
           </div>
           <div style="color:var(--text-2);margin-top:3px;font-size:12px;line-height:1.7">
             ${d.kind === "rollback" ? "人工换回旧版" : "AI 发布"} · 文件 ${d.files || 0} 个
@@ -890,19 +897,19 @@ async function aiDeployPanel(id, name) {
     html += `</div>`;
 
     // 4) 回滚版本
-    html += `<div style="margin-top:16px"><b>想退回去</b>`;
+    html += `<div class="mt-4"><b>想退回去</b>`;
     if (!backs.items || !backs.items.length) {
-      html += `<div style="font-size:13px;color:var(--text-2);margin-top:6px">还没有可退的版本。每次发布成功都会自动留一份上一版，只留最近 3 份。</div>`;
+      html += `<div class="text-sm text-muted mt-2">还没有可退的版本。每次发布成功都会自动留一份上一版，只留最近 3 份。</div>`;
     } else {
-      html += `<div style="margin-top:8px;font-size:13px">` + backs.items.map((b, i) => `
+      html += `<div class="text-sm mt-2">` + backs.items.map((b, i) => `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-soft)">
           <div>
             <b>${i === 0 ? "上一版" : "更早一版"}</b>
-            <div style="color:var(--text-2);font-size:12px">${Sanyi.esc(b.created_at)} · 文件 ${b.files || 0} 个</div>
+            <div class="text-xs text-muted">${Sanyi.esc(b.created_at)} · 文件 ${b.files || 0} 个</div>
           </div>
           <button class="btn btn-sm" data-back="${Sanyi.escAttr(b.backup_id)}">换回这一版</button>
         </div>`).join("") + `</div>`;
-      html += `<div style="font-size:12px;color:var(--text-2);margin-top:8px">换回去也会把现在的版本留一份，点错了还能再点回来。</div>`;
+      html += `<div class="text-xs text-muted mt-2">换回去也会把现在的版本留一份，点错了还能再点回来。</div>`;
     }
     html += `</div>`;
 
@@ -1165,7 +1172,7 @@ async function obCheck() {
     <div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:${bg};color:${tone};font-size:13px;line-height:1.7">
       ${Sanyi.esc(d.advice)}
     </div>
-    <div style="margin-top:8px;font-size:12px;color:var(--text-2);line-height:1.7">
+    <div class="help-text">
       ${Sanyi.esc(d.port80_line)}<br>
       外面能不能连进来，得看云厂商的安全组有没有放行 80，面板从服务器里面测不出来。
     </div>`;
@@ -1180,8 +1187,8 @@ function obItem(key, title, desc, canSkip, on) {
     ? `<button class="btn btn-sm" id="ob-btn-${key}" onclick="obToggle('${key}')">${on ? "先不做" : "要做"}</button>`
     : '<span style="font-size:12px;color:var(--text-3);flex:none">必须有</span>';
   return `<div id="ob-row-${key}" style="display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-bottom:1px solid var(--border-soft)">
-    <div style="flex:1;min-width:0">
-      <div style="font-size:13px"><b>${title}</b></div>
+    <div class="grow">
+      <div class="text-sm"><b>${title}</b></div>
       <div style="font-size:12px;color:var(--text-2);line-height:1.7">${desc}</div>
     </div>${btn}</div>`;
 }
@@ -1208,11 +1215,11 @@ function obRenderStep2() {
     ${obItem("redirect", "www 和不带 www 只留一个地址", Sanyi.esc(dirNote), true, obWant.redirect)}
     <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
       <div class="field" style="flex:1;min-width:180px;margin:0">
-        <label style="font-size:12px;color:var(--text-2)">网站名（就是目录名，别用中文）</label>
+        <label class="text-xs text-muted">网站名（就是目录名，别用中文）</label>
         <input id="ob-name" value="${Sanyi.esc(d.site_name)}" autocomplete="off" spellcheck="false">
       </div>
       <div class="field" style="flex:1;min-width:180px;margin:0">
-        <label style="font-size:12px;color:var(--text-2)">邮箱（可选，证书出问题会通知到这里）</label>
+        <label class="text-xs text-muted">邮箱（可选，证书出问题会通知到这里）</label>
         <input id="ob-email" placeholder="不填也行" autocomplete="off" spellcheck="false">
       </div>
     </div>`;
@@ -1280,7 +1287,7 @@ function obRenderStep3() {
     <div style="height:8px;background:rgba(127,127,127,.18);border-radius:99px;overflow:hidden;margin-bottom:12px">
       <div id="ob-bar" style="height:100%;width:6%;background:var(--accent);border-radius:99px;transition:width .45s ease"></div>
     </div>
-    <div id="ob-steps" style="font-size:13px;line-height:1.9"></div>`;
+    <div class="text-sm lh-loose" id="ob-steps"></div>`;
   obFoot().innerHTML = `<button class="btn" data-ob-close>放到后台，关掉</button>`;
   obMask.querySelectorAll("[data-ob-close]").forEach(function (b) {
     b.onclick = function () { closeOnboard(); };
@@ -1344,24 +1351,24 @@ function obRenderStep4(s) {
   } else {
     h += '<div style="font-size:15px;font-weight:700;color:#e05b4a;margin-bottom:10px">没成</div>';
   }
-  h += '<div style="font-size:13px;line-height:1.9">';
+  h += '<div class="text-sm lh-loose">';
   if (okBuild) {
     h += "<div>网站建好了：" + (url ? '<a href="' + Sanyi.esc(url) + '" target="_blank" rel="noopener">' + Sanyi.esc(urlShow) + "</a>" : "") + "</div>";
   }
   if (certStep.state === "ok") {
     h += "<div>证书签好了" + (s.cert_expires ? "，有效期到 <b>" + Sanyi.esc(s.cert_expires) + "</b>" : "") + "</div>";
   } else if (certStep.state === "fail") {
-    h += '<div style="color:#e05b4a">证书没签成：' + Sanyi.esc(certStep.note || "") + "</div>";
-    h += '<div style="color:var(--text-2);font-size:12px">站现在是 http，能正常打开。回头在「网站加密锁」里再点一次就能补上。</div>';
+    h += '<div class="text-danger">证书没签成：' + Sanyi.esc(certStep.note || "") + "</div>";
+    h += '<div class="text-xs text-muted">站现在是 http，能正常打开。回头在「网站加密锁」里再点一次就能补上。</div>';
   } else if (certStep.state === "skip") {
-    h += '<div style="color:var(--text-2)">证书这次没做，站现在是 http。</div>';
+    h += '<div class="text-muted">证书这次没做，站现在是 http。</div>';
   }
   if (redStep.state === "ok") {
     h += "<div>地址已经合成一个：" + Sanyi.esc(s.redirect_msg || "") + "</div>";
   } else if (redStep.state === "fail") {
-    h += '<div style="color:#e05b4a">地址没合并成：' + Sanyi.esc(redStep.note || "") + "</div>";
+    h += '<div class="text-danger">地址没合并成：' + Sanyi.esc(redStep.note || "") + "</div>";
   } else if (redStep.state === "skip") {
-    h += '<div style="color:var(--text-2)">地址归一这次没做；两个地址现在都能打开，不影响用。</div>';
+    h += '<div class="text-muted">地址归一这次没做；两个地址现在都能打开，不影响用。</div>';
   }
   if (s.fail) {
     h += '<div style="margin-top:8px;padding:9px 11px;border-radius:8px;background:#fff7e6;color:#8a5b00;font-size:12px;line-height:1.7">' + Sanyi.esc(s.fail) + "</div>";
@@ -1400,16 +1407,14 @@ async function obProbeRunning() {
     bodyEl.textContent = who + "：" + (cur ? cur.title : (s.stage || "正在做"));
     if (btn) btn.textContent = "看进度";
     if (hide) hide.style.display = "none";
-    tip.style.borderColor = "#9ec5fe";
-    tip.style.background = "#eef5ff";
+    tip.className = "hint-box hint-info";
   } else {
     if (title) title.textContent = s.ok === 1 ? "上次的一条龙办好了" : "上次的一条龙有几项没成";
     bodyEl.textContent = who + (s.finished_at ? "（" + s.finished_at + " 做完的）" : "") +
       (s.ok === 1 ? "：网站、证书都就位了" : (s.fail || "点开看是哪一步没成"));
     if (btn) btn.textContent = "看结果";
     if (hide) hide.style.display = "";
-    tip.style.borderColor = s.ok === 1 ? "#a7e0b8" : "#f0a8a1";
-    tip.style.background = s.ok === 1 ? "#eefaf1" : "#fdecea";
+    tip.className = "hint-box " + (s.ok === 1 ? "hint-ok" : "hint-warn");
   }
   tip.style.display = "";
 }
@@ -1444,8 +1449,7 @@ if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
     bits.push("本月流量 " + d.traffic_used_str + " / " + d.traffic_limit_str + (d.traffic_over ? "（已超，看是否需要限速）" : ""));
   }
   document.getElementById("quota-text").textContent = bits.join("；");
-  box.style.borderColor = (d.sites_over || d.disk_over || d.traffic_over) ? "#f0a8a1" : "";
-  box.style.background = (d.sites_over || d.disk_over || d.traffic_over) ? "#fdecea" : "";
+  box.classList.toggle("hint-warn", !!(d.sites_over || d.disk_over || d.traffic_over));
   box.style.display = "";
 })();
 

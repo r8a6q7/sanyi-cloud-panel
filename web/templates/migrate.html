@@ -1,5 +1,5 @@
 {{define "page_title"}}从其他面板搬过来{{end}}
-{{define "crumb"}}把旧面板上的网站和数据库接过来，原来的东西一个都不删{{end}}
+{{define "crumb"}}从别的面板接网站过来{{end}}
 
 {{define "content"}}
 <details class="fold">
@@ -26,7 +26,7 @@
   </div>
 </div>
 
-<div class="card" style="margin-top:16px">
+<div class="mt-4 card">
   <div class="card-head">
     <div>
       <h3>二、从别的机器整台搬过来</h3>
@@ -38,10 +38,10 @@
     <div class="hint-box" style="margin-bottom:12px">
       <b>第 1 步 · 在旧机器上执行</b>（root 身份，只读，不删不改旧机器上的任何东西）
       <code id="btcmd" style="display:block;margin-top:8px;padding:10px;background:var(--panel-2);border-radius:6px;font-size:12px;line-height:1.6;word-break:break-all;user-select:all">curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/bt-export.sh -o /tmp/bt-export.sh && bash /tmp/bt-export.sh</code>
-      <div style="margin-top:8px"><button class="btn" onclick="copyCmd()">复制命令</button></div>
-      <div class="sub" style="margin-top:8px">
+      <div class="mt-2"><button class="btn" onclick="copyCmd()">复制命令</button></div>
+      <div class="mt-2 sub">
         <b>第 2 步</b>：跑完会得到一个 <span class="mono">sanyi-migrate-日期.tar.gz</span>，下载到电脑（脚本最后会告诉你命令）。<br>
-        <b>第 3 步</b>：点右上角「上传迁移包」把它传进来，勾要搬的站点，一次导完。
+        <b>第 3 步</b>：点「上传迁移包」把它传进来，勾要搬的站点，一次导完。
       </div>
     </div>
     <div id="pkg-wrap"><p class="sub">还没传包。单个站的包也能传（旧面板「备份」里导出的一般在 /www/backup/site 和 /www/backup/database）</p></div>
@@ -126,12 +126,12 @@ function renderItems() {
         <td class="mono"><b>${Sanyi.esc(d.name)}</b></td>
         <td class="mono">${Sanyi.esc(d.size_text || "-")}</td>
         <td class="mono">${Sanyi.esc(d.db_user || "-")}</td>
-        <td style="font-size:12px;color:var(--text-2)">${Sanyi.esc(d.reason || (d.db_pass ? "密码已从站点配置里读到" : "没找到密码"))}</td>
+        <td class="text-xs text-muted">${Sanyi.esc(d.reason || (d.db_pass ? "密码已从站点配置里读到" : "没找到密码"))}</td>
       </tr>`;
     });
     h += `</tbody></table></div>`;
   }
-  h += `<div style="margin-top:16px"><button class="btn btn-primary" onclick="adopt()">接管勾选的站</button></div>`;
+  h += `<div class="mt-4"><button class="btn btn-primary" onclick="adopt()">接管勾选的站</button></div>`;
   wrap.innerHTML = h;
 }
 
@@ -175,8 +175,8 @@ function renderSteps(steps) {
     <td>${s.kind === "site" ? "网站" : "数据库"}</td>
     <td class="mono">${Sanyi.esc(s.name)}</td>
     <td>${s.ok ? '<span style="color:#16a085">成功</span>' : '<span style="color:#e74c3c">失败</span>'}</td>
-    <td style="font-size:12px">${Sanyi.esc(s.msg)}</td></tr>`).join("");
-  wrap.innerHTML = `<div class="hint-box" style="margin-bottom:16px">
+    <td class="text-xs">${Sanyi.esc(s.msg)}</td></tr>`).join("");
+  wrap.innerHTML = `<div class="mb-4 hint-box">
     <div class="sub" style="margin-bottom:8px">刚才这一步的结果</div>
     <table class="table"><tbody>${rows}</tbody></table></div>`;
 }
@@ -214,11 +214,11 @@ function showPkg(p) {
       名字：<b class="mono">${esc(p.name || "（没认出来）")}</b>　大小：${esc(Sanyi.esc(p.files ? p.files + " 个文件" : ""))}<br>
       ${esc(p.note || "")}
     </div>
-    ${canDo ? `<div style="margin-top:12px">
+    ${canDo ? `<div class="mt-3">
       <p class="sub">${p.name ? "确认一下名字对不对，不对就改：" : '<b style="color:#e67e22">名字没认出来，自己填一个：</b>'}</p>
       <input class="input" id="pkg-name" value="${Sanyi.escAttr(p.name || "")}" placeholder="${p.kind === "db" ? "库名，小写字母开头" : "网站名，一般就是域名"}" style="max-width:320px">
-      <div style="margin-top:12px"><button class="btn btn-primary" id="import-btn" onclick="doImport('${Sanyi.escAttr(p.token)}','${Sanyi.escAttr(p.kind)}')">开始导入</button></div>
-    </div>` : `<p class="sub" style="margin-top:12px">${p.kind === "mixed" ? "这个包里网站和数据库都有。数据库请单独导出成 .sql 再传一次" : "这个包没法直接导，看上面的说明"}</p>`}`;
+      <div class="mt-3"><button class="btn btn-primary" id="import-btn" onclick="doImport('${Sanyi.escAttr(p.token)}','${Sanyi.escAttr(p.kind)}')">开始导入</button></div>
+    </div>` : `<p class="mt-3 sub">${p.kind === "mixed" ? "这个包里网站和数据库都有。数据库请单独导出成 .sql 再传一次" : "这个包没法直接导，看上面的说明"}</p>`}`;
 }
 
 async function doImport(token, kind) {
@@ -260,7 +260,7 @@ function showFleet(p) {
   const list = p.fleet || [];
   let h = `<div class="hint-box" style="border-left:4px solid #16a085">
     <b>这是整机迁移包</b><br>${esc(p.note || "")}</div>`;
-  h += `<div class="table-wrap" style="margin-top:12px"><table class="table">
+  h += `<div class="mt-3 table-wrap"><table class="table">
     <thead><tr><th style="width:36px"><input type="checkbox" checked onchange="toggleAll('fleet', this.checked)"></th>
     <th>网站</th><th>域名</th><th>库 / 程序</th><th>证书</th><th>大小</th></tr></thead><tbody>`;
   list.forEach((s) => {
@@ -275,7 +275,7 @@ function showFleet(p) {
       <td class="mono">${s.size ? (s.size / 1048576).toFixed(1) + " MB" : "-"}</td></tr>`;
   });
   h += `</tbody></table></div>`;
-  h += `<div style="margin-top:12px">
+  h += `<div class="mt-3">
     <button class="btn btn-primary" id="fleet-import-btn" onclick="doFleetImport('${ea(p.token)}')">导入勾选的站</button>
     <span class="sub" style="margin-left:8px">勾上的站会建站、灌库、装证书；没勾的包先留着，24 小时内还能再导</span>
   </div>`;
@@ -310,12 +310,12 @@ function renderFleetResult(d) {
   const rows = (d.results || []).map((r) => `<tr>
     <td class="mono">${esc(r.name)}</td>
     <td class="mono">${esc(r.domain || "-")}</td>
-    <td style="white-space:nowrap">${r.ok ? '<span style="color:#16a085">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
-    <td style="font-size:12px">${esc(r.msg)}</td></tr>`).join("");
+    <td class="nowrap">${r.ok ? '<span style="color:#16a085">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
+    <td class="text-xs">${esc(r.msg)}</td></tr>`).join("");
   document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box" style="border-left:4px solid ${d.failed ? "#e67e22" : "#16a085"}">
     <b>${esc(d.summary || "搬完了")}</b>
-    <table class="table" style="margin-top:10px"><tbody>${rows}</tbody></table>
-    <div class="sub" style="margin-top:8px">域名要能访问，还得把域名的 DNS 指到这台机器的 IP。证书装上了就开 https。</div>
+    <table class="mt-3 table"><tbody>${rows}</tbody></table>
+    <div class="mt-2 sub">域名要能访问，还得把域名的 DNS 指到这台机器的 IP。证书装上了就开 https。</div>
   </div>`;
 }
 

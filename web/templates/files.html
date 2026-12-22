@@ -1,12 +1,10 @@
 {{define "page_title"}}网站文件{{end}}
-{{define "crumb"}}像用电脑文件夹一样，上传、修改、删除网站里的文件{{end}}
+{{define "crumb"}}网站的文件夹：改网页、传文件{{end}}
 
 {{define "tools"}}
-  <button class="btn" onclick="openMkdir()">新建目录</button>
-  <button class="btn" onclick="openMkfile()">新建文件</button>
-  <button class="btn" onclick="pickFiles(false)">上传文件</button>
-  <button class="btn" onclick="pickFiles(true)">上传文件夹</button>
-  <button class="btn btn-primary" onclick="openUpload()">上传压缩包</button>
+  <button class="btn btn-primary" onclick="pickFiles(false)">
+    <span class="only-lg">上传文件</span><span class="only-sm">上传</span>
+  </button>
 {{end}}
 
 {{define "content"}}
@@ -14,7 +12,7 @@
 <input type="file" id="pick-dir" webkitdirectory directory multiple hidden onchange="onPicked(this, true)"/>
 
 <!-- 这一档收什么、收多大，直接摆在页面上，不用他点帮助才看见 -->
-<div id="up-rule" class="hint-box" style="margin-bottom:12px;font-size:13px">
+<div id="up-rule" class="hint-box mb-3 text-sm">
   正在读这台机器的限额…
 </div>
 
@@ -27,11 +25,33 @@
   改错了别慌，删掉重传就行。<b>别动不认识的系统文件</b>。
   </div>
 </details>
+
+<details class="fold">
+  <summary><b class="nowrap">还有别的做法</b>新建空目录、新建空文件、传一整个文件夹、传压缩包</summary>
+  <div class="fold-body">
+    <div class="row mt-2">
+      <button class="btn" onclick="openMkdir()">新建目录</button>
+      <span class="help-text flat">先建一个空文件夹，比如给图片单独开一个</span>
+    </div>
+    <div class="row mt-2">
+      <button class="btn" onclick="openMkfile()">新建文件</button>
+      <span class="help-text flat">建一个空文件再点「编辑」写内容，适合只有一小段代码的时候</span>
+    </div>
+    <div class="row mt-2">
+      <button class="btn" onclick="pickFiles(true)">上传文件夹</button>
+      <span class="help-text flat">电脑上整个文件夹一起传，里面的子目录会照着建好</span>
+    </div>
+    <div class="row mt-2">
+      <button class="btn" onclick="openUpload()">上传压缩包</button>
+      <span class="help-text flat">手持 zip 或 tar.gz，传完点一下「解压」，一次铺开整站文件</span>
+    </div>
+  </div>
+</details>
 <!-- 站点管理员只守一个站，名下有多个时这里给他切；管理员看不到这一块 -->
-<div class="hint-box" id="site-pick" style="display:none;margin-bottom:12px">
-  <label for="site-sel" style="font-weight:600">正在管哪个站：</label>
-  <select id="site-sel" class="input" style="width:auto;display:inline-block;margin-left:6px"></select>
-  <span class="fz-note" style="margin-left:8px">只能看到、只能改这个站里的文件</span>
+<div class="hint-box mb-3 hidden" id="site-pick">
+  <label for="site-sel" class="font-strong">正在管哪个站：</label>
+  <select id="site-sel" class="input ml-2 w-auto"></select>
+  <span class="fz-note ml-2">只能看到、只能改这个站里的文件</span>
 </div>
 
 <div class="card fz-card" id="files-card">
@@ -40,11 +60,11 @@
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>名称</th><th>大小</th><th>修改时间</th><th style="text-align:right">操作</th></tr>
+          <tr><th>名称</th><th>大小</th><th>修改时间</th><th class="text-right">操作</th></tr>
         </thead>
         <tbody id="file-body"></tbody>
       </table>
-      <div class="fz-empty-tip" id="empty-tip">这里空着。把文件拖进来，或者点右上角「上传文件」。</div>
+      <div class="fz-empty-tip" id="empty-tip">这里空着。把文件拖进来，或者点「上传文件」（手机上是「上传」）。</div>
     </div>
   </div>
   <div class="fz-mask" id="drop-mask"><div class="fz-mask-in">松手就传<b id="drop-hint">到当前目录</b></div></div>
@@ -76,7 +96,7 @@ function renderQuota(q) {
   if (!box || !q || q.unlimited) return;
   if (q.quota_disk_mb <= 0) return;
   const over = q.disk_over
-    ? `<b style="color:#b91c1c">（空间已经超了：用了 ${Sanyi.esc(q.disk_used_str)}，上限 ${Sanyi.esc(q.disk_limit_str)}）</b>`
+    ? `<b class="text-danger">（空间已经超了：用了 ${Sanyi.esc(q.disk_used_str)}，上限 ${Sanyi.esc(q.disk_limit_str)}）</b>`
     : `还能放 <b>${Sanyi.esc(q.disk_left_str)}</b>（已用 ${Sanyi.esc(q.disk_used_str)} / ${Sanyi.esc(q.disk_limit_str)}）`;
   box.innerHTML = `<b>网站空间：</b>` + over + `<br>` + box.innerHTML;
 }
@@ -86,8 +106,8 @@ function renderSitePick(d) {
   const sel = document.getElementById("site-sel");
   const list = (d && d.choices) || [];
   curLocked = !!(d && d.locked);
-  if (!d || !d.locked || !list.length) { box.style.display = "none"; return; }
-  box.style.display = "block";
+  if (!d || !d.locked || !list.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
   if (!curSite) curSite = String(list[0].id);
   sel.innerHTML = list.map((s) =>
     `<option value="${Sanyi.escAttr(String(s.id))}"${String(s.id) === String(curSite) ? " selected" : ""}>${Sanyi.esc(s.name)}${s.domain ? " · " + Sanyi.esc(s.domain) : ""}</option>`
@@ -182,8 +202,8 @@ async function goPath(p) {
       tbody.innerHTML += `<tr>
         <td><a href="javascript:void(0)" data-act="${f.is_dir ? "open" : "edit"}" data-rel="${rel}">${icons(f.name, f.is_dir)}${Sanyi.esc(f.name)}</a></td>
         <td>${f.is_dir ? '-' : f.size_str}</td>
-        <td class="mono" style="color:var(--text-2)">${f.mtime}</td>
-        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+        <td class="mono text-muted">${f.mtime}</td>
+        <td><div class="ops justify-end">${ops}</div></td>
       </tr>`;
     });
     document.getElementById("empty-tip").style.display = d.entries.length ? "none" : "block";
@@ -436,7 +456,7 @@ function fmtTop(tops) {
 function openUnzip(rel, name) {
   const stem = name.replace(/\.(tar\.gz|tgz|zip)$/i, "");
   const modal = Sanyi._createModal(`
-    <div class="modal" style="width:560px">
+    <div class="modal modal-sm">
       <div class="modal-head"><h3>解压 · ${Sanyi.esc(name)}</h3><button class="close" data-close>×</button></div>
       <div class="modal-body">
         <div class="field"><label>解到哪里</label>
@@ -445,7 +465,7 @@ function openUnzip(rel, name) {
           <div class="fz-note">整站源码一般选第一个；只想先看看包里是什么，选第二个。要覆盖的是文件夹，会整个换成包里的版本。</div>
         </div>
         <div class="fz-note" id="fz-unzip-msg">同名文件会被覆盖，真覆盖之前会再问你一次。</div>
-        <div class="fz-note" style="margin-top:8px">解出来要是文件名是乱码，是压缩包用了老式中文编码。在电脑上重新打一次包（编码选 UTF-8）再传就行。</div>
+        <div class="fz-note mt-2">解出来要是文件名是乱码，是压缩包用了老式中文编码。在电脑上重新打一次包（编码选 UTF-8）再传就行。</div>
       </div>
       <div class="modal-foot">
         <button class="btn" data-close>先不</button>
@@ -552,14 +572,14 @@ goPath("");
   try{
     var r = await fetch("/api/upload/limits", {credentials:"same-origin"});
     var j = await r.json();
-    if(j.code !== 0){ box.textContent = ""; return; }
+    if(j.code !== 0){ box.classList.add("hidden"); return; }
     var l = j.data.limits;
     var h = function(n){ return n >= 1048576 ? Math.round(n/1048576) + "MB" : Math.round(n/1024) + "KB"; };
     box.innerHTML = "<b>这一档收多大：</b>图片单张 " + h(l.image_max) + " 以内、音频单个 " +
       h(l.audio_max) + " 以内、一次合计 " + h(l.total_max) +
       " 以内。<b>视频不收</b>——传 B 站，用「分享 → 嵌入代码」贴到网页里，省流量还有播放数据。" +
-      (l.big_ok ? ' <b style="color:#b45309">（管理员临时放开了大小，传完记得去设置里关掉）</b>' : "");
-  }catch(e){ box.textContent = ""; }
+      (l.big_ok ? ' <b class="text-warn">（管理员临时放开了大小，传完记得去设置里关掉）</b>' : "");
+  }catch(e){ box.classList.add("hidden"); }
 })();
 
 </script>

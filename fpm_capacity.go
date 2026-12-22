@@ -35,6 +35,7 @@ type fpmCapacity struct {
 	SuggestMax   int   `json:"suggest_max"`   // 建议的 max_children
 	SuggestSpare int   `json:"suggest_spare"` // 建议的 start_servers / min_spare
 	Workers      int   `json:"workers"`       // 现在实际有几个
+	BudgetMB     int64 `json:"budget_mb"`     // 能分给 PHP 的额度（可用内存的八成）
 }
 
 // fpmVerdict 一次容量判断的结论。
@@ -136,25 +137,48 @@ func measureCapacity(memoryLimitMB int64) fpmCapacity {
 	if c.AvailableMB <= 0 {
 		c.AvailableMB = total / 2 // 读不到 MemAvailable 时按一半算，别给出个 0 去乘
 	}
-	if c.PerWorkerMB > 0 && c.AvailableMB > 0 {
-		// 只拿八成可用内存给 PHP：留点余量给突发流量和系统缓存
-		n := int(c.AvailableMB * 80 / 100 / c.PerWorkerMB)
-		if n < 5 {
-			n = 5 // 再小的机器也得留几个，不然网站根本没法用
-		}
-		if n > 200 {
-			n = 200
-		}
-		c.SuggestMax = n
-		c.SuggestSpare = n / 4
-		if c.SuggestSpare < 2 {
-			c.SuggestSpare = 2
-		}
-		if c.SuggestSpare > 10 {
-			c.SuggestSpare = 10
-		}
+	// 只拿八成可用内存给 PHP：留点余量给突发流量和系统缓存。
+	// 这个额度是"账本的唯一口径"：页面上的建议值、保存时的拦截，都用它，
+	// 不然账本说最多 7 个、手填 15 个却只提醒不拦，用户就被两套数搞糊涂了。
+	if c.AvailableMB > 0 {
+		c.BudgetMB = c.AvailableMB * 80 / 100
 	}
+	c.fillSuggest()
 	return c
+}
+
+// fillSuggest 按额度算出建议开几个。测量和测试夹具都走这一个函数，
+// 免得哪天改了算法，测试还在按老公式自说自话。
+func (c *fpmCapacity) fillSuggest() {
+	if c.PerWorkerMB <= 0 || c.BudgetMB <= 0 {
+		return
+	}
+	n := int(c.BudgetMB / c.PerWorkerMB)
+	if n < 5 {
+		n = 5 // 再小的机器也得留几个，不然网站根本没法用
+	}
+	if n > 200 {
+		n = 200
+	}
+	c.SuggestMax = n
+	c.SuggestSpare = n / 4
+	if c.SuggestSpare < 2 {
+		c.SuggestSpare = 2
+	}
+	if c.SuggestSpare > 10 {
+		c.SuggestSpare = 10
+	}
+}
+
+// budget 能分给 PHP 的内存额度（MB）。老调用方没填 BudgetMB 时现算，保持同一口径。
+func (c fpmCapacity) budget() int64 {
+	if c.BudgetMB > 0 {
+		return c.BudgetMB
+	}
+	if c.AvailableMB <= 0 {
+		return 0
+	}
+	return c.AvailableMB * 80 / 100
 }
 
 // judgeFPM 拿用户填的进程数跟这台机器的实际内存对一下账。
@@ -164,7 +188,12 @@ func judgeFPM(pm string, children, start, spare int, c fpmCapacity) fpmVerdict {
 	if c.AvailableMB <= 0 || c.PerWorkerMB <= 0 || children <= 0 {
 		return fpmVerdict{Level: "ok"} // 算不出来就不乱下结论
 	}
-	avail := c.AvailableMB
+	// 判定口径跟页面建议值保持一致：都按"能分给 PHP 的额度"，不是整机可用内存。
+	// 留的那两成是给突发流量和系统缓存的，动了它系统自己就先卡死了。
+	avail := c.budget()
+	if avail <= 0 {
+		return fpmVerdict{Level: "ok"}
+	}
 	per := c.PerWorkerMB
 	// 常驻进程数：静态模式是全部，动态/按需模式只算启动时就分配的那些
 	resident := children
@@ -192,22 +221,22 @@ func judgeFPM(pm string, children, start, spare int, c fpmCapacity) fpmVerdict {
 	// 用通用文案会被说成"常驻太多"，用户看不出是"模式"选错了
 	if pm == "static" && needPeak > avail {
 		return fpmVerdict{Level: "block", Kind: "resident", Message: fmt.Sprintf(
-			"「固定」模式是把 %d 个进程一次全开、一直占着，%s，一共要 %dM，这台机器现在只剩 %dM，会直接把内存吃光、系统杀进程。要么改成「按需增减」，要么把数量降到 %d。",
+			"「固定」模式是把 %d 个进程一次全开、一直占着，%s，一共要 %dM。这台机器能分给 PHP 的只有 %dM（已经给系统留了两成），会直接把内存吃光、系统杀进程。要么改成「按需增减」，要么把数量降到 %d。",
 			children, how, needPeak, avail, c.SuggestMax)}
 	}
 	if needResident > avail {
 		return fpmVerdict{Level: "block", Kind: "resident", Message: fmt.Sprintf(
-			"这么设会把内存吃干：这台机器现在只剩 %dM，%s，光常驻的 %d 个就要 %dM。系统会开始杀进程，网站直接 502。建议「最多同时开」改成 %d 以内、「开始先开几个」改成 %d。",
+			"这么设会把内存吃干：这台机器能分给 PHP 的只有 %dM（已经给系统留了两成），%s，光常驻的 %d 个就要 %dM。系统会开始杀进程，网站直接 502。建议「最多同时开」改成 %d 以内、「开始先开几个」改成 %d。",
 			avail, how, resident, needResident, c.SuggestMax, c.SuggestSpare)}
 	}
 	if needResident > avail*85/100 {
 		return fpmVerdict{Level: "warn", Kind: "resident", Message: fmt.Sprintf(
-			"有点紧：这台机器现在剩 %dM，%s，常驻 %d 个就要 %dM，占掉九成。建议「开始先开几个」降到 %d。",
+			"有点紧：能给 PHP 的额度是 %dM，%s，常驻 %d 个就要 %dM，占掉九成。建议「开始先开几个」降到 %d。",
 			avail, how, resident, needResident, c.SuggestSpare)}
 	}
 	if needPeak > avail {
 		return fpmVerdict{Level: "warn", Kind: "peak", Message: fmt.Sprintf(
-			"上限填得比这台机器能撑的大：%d 个全开要 %dM，现在只剩 %dM。平时没事，真忙起来开不到这么多，访客会排队等。建议上限设 %d。",
+			"上限填得比这台机器能撑的大：%d 个全开要 %dM，能给 PHP 的额度只有 %dM。平时没事，真忙起来开不到这么多，访客会排队等。建议上限设 %d。",
 			children, needPeak, avail, c.SuggestMax)}
 	}
 	return fpmVerdict{Level: "ok"}
