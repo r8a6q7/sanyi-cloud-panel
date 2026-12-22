@@ -1,12 +1,12 @@
 {{define "page_title"}}应用托管{{end}}
-{{define "crumb"}}把自己写的程序挂到域名上：面板生成反代、负责发布和自检{{end}}
+{{define "crumb"}}把自己写的程序挂到域名上：转发规则、发布、自检都由面板来{{end}}
 
 {{define "content"}}
 <details class="fold">
   <summary><b>这一页管的是什么</b>自己的程序跑在本机某个端口，想让别人用域名打开</summary>
   <div class="fold-body">
 <b>场景：</b>你用 Node、Go、Python 写了个程序，跑在这台机器的 127.0.0.1:3000 上，
-  想让人用 <code>app.你的域名.com</code> 打开。以前要在服务器上手写一段 nginx 反代，
+  想让人用 <code>app.你的域名.com</code> 打开。以前要在服务器上手写一段 nginx 转发配置，
   那段配置面板看不见：备份不带它、换台机器就丢、出了问题也查不到。
   <br><b>现在：</b>在这儿填一个名字、一个域名、一个后端端口，面板替你生成、发布、纳入自检。
   删应用时一起从 nginx 里摘掉，不留野配置。
@@ -70,7 +70,7 @@
           '<div style="min-width:240px">' +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
           '<b style="font-size:14.5px">' + esc(a.name) + "</b>" +
-          '<span class="tag tag-gray">反代</span>' +
+          '<span class="tag tag-gray">转发</span>' +
           '<span class="tag" style="background:' + dot + '22;color:' + dot + '" title="' + esc(upHint) + '">' + upText + "</span>" +
           "</div>" +
           '<div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.8">' +
@@ -146,7 +146,7 @@
   }
 
   async function del(id, name) {
-    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的反代配置，域名将不再指向你的程序。\n你的程序本身不受影响。")) return;
+    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n你的程序本身不受影响。")) return;
     try {
       await Sanyi.api("/api/apps/" + id + "/delete", "POST", {});
       Sanyi.toast("删了", "success");
