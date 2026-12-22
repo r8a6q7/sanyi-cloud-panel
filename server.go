@@ -98,6 +98,10 @@ type PageData struct {
 	// 首页「新手三步」进度用
 	SiteCount int
 	CertCount int
+	// 首页「今天要做什么」：最多三条，数据来自告警缓存、证书张数、备份台账。
+	Todos []TodoItem
+	// 被用户按下「先不管」、还没到期的条数；页面据此给一个恢复入口。
+	TodoHidden int
 	// 磁盘上的前端资源比程序本体旧（只换了二进制没更新 web 目录）。
 	// 表现是"功能明明做了，页面上就是没有"，所以必须明着提示。
 	WebStale      bool
@@ -981,6 +985,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/agree", apiAuth(anyRole(apiTermsAgree)))
 	mux.HandleFunc("GET /api/mail/notify", apiAuth(adminOnly(apiMailNotifyGet)))
 	mux.HandleFunc("POST /api/mail/notify", apiAuth(adminOnly(apiMailNotifySave)))
+	// 首页提示「先不管」：只给管理员（忽略是整块面板一份，客户不该影响别人的首页）
+	mux.HandleFunc("POST /api/todos/dismiss", apiAuth(adminOnly(apiTodoDismiss)))
+	mux.HandleFunc("POST /api/todos/restore", apiAuth(adminOnly(apiTodoRestore)))
 	mux.HandleFunc("GET /api/mail/logs", apiAuth(adminOnly(apiMailLogs)))
 
 	// 反馈信息：出错时攒的那点东西。生成文本谁都能用（客户踩坑最多），
@@ -1007,6 +1014,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
 	mux.HandleFunc("GET /docker", pageAuthAdmin(handleDocker))
 	mux.HandleFunc("GET /apps", pageAuthAdmin(handleApps))
+	// 应用托管：反代规则由面板生成、发布、启动自检补建
+	mux.HandleFunc("GET /hosting", pageAuthAdmin(handleHosting))
 	mux.HandleFunc("GET /php", pageAuthAdmin(handlePHP))
 	mux.HandleFunc("GET /settings", pageAuthAdmin(handleSettings))
 	// 使用说明：说明书编在二进制里，客户账号看不到（讲的全是管理区怎么用）
@@ -1040,10 +1049,16 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))
 
 	// API - 网站
+	mux.HandleFunc("GET /api/apps", apiAuth(adminOnly(apiAppList)))
+	mux.HandleFunc("POST /api/apps", apiAuth(adminOnly(apiAppCreate)))
+	mux.HandleFunc("POST /api/apps/{id}/delete", apiAuth(adminOnly(apiAppDelete)))
+	mux.HandleFunc("POST /api/apps/{id}/republish", apiAuth(adminOnly(apiAppRepublish)))
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
 	// PHP 设置页：读/改 php.ini 和进程池。改系统文件的活，只给管理员
 	mux.HandleFunc("GET /api/php/settings", apiAuth(adminOnly(apiPHPSettings)))
 	mux.HandleFunc("POST /api/php/settings", apiAuth(adminOnly(apiPHPSettingsSave)))
+	// 模拟一台机器：只算不回写。买机/迁机前先看看"32 核 64G 会配成什么样"
+	mux.HandleFunc("POST /api/capacity/preview", apiAuth(adminOnly(apiCapacityPreview)))
 	mux.HandleFunc("GET /api/php/extensions", apiAuth(adminOnly(apiPHPExtList)))
 	mux.HandleFunc("POST /api/php/extensions", apiAuth(adminOnly(apiPHPExtInstall)))
 	// 装一个新 PHP 版本：装系统包，只给管理员，并且受系统操作闸门管
@@ -1157,6 +1172,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/backups/download/{id}", apiAuth(adminOnly(apiBackupDownload)))
 	mux.HandleFunc("GET /api/backups/export", apiAuth(adminOnly(apiBackupExport)))
 	mux.HandleFunc("POST /api/backups/{id}/restore", apiAuth(adminOnly(apiBackupRestore)))
+	mux.HandleFunc("POST /api/backups/{id}/check", apiAuth(adminOnly(apiBackupCheck)))
 	mux.HandleFunc("POST /api/backups/cleanup", apiAuth(adminOnly(apiBackupCleanup)))
 	// 备份加密：看状态、要迁移码、导迁移码、开关。迁移码=钥匙本体，都要再验一遍密码
 	mux.HandleFunc("GET /api/backups/encryption", apiAuth(adminOnly(apiBackupEncryptionState)))

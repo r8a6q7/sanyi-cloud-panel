@@ -221,7 +221,7 @@
       <div class="field">
         <label>服务地址</label>
         <input id="mirror-s3-endpoint" placeholder="https://oss-cn-qingdao.aliyuncs.com">
-        <span class="hint">阿里云 OSS 填 <span class="mono">https://oss-cn-区域.aliyuncs.com</span>；腾讯 COS 填 <span class="mono">https://cos.区域.myqcloud.com</span>；Cloudflare R2 填 <span class="mono">https://账号ID.r2.cloudflarestorage.com</span>；自己搭的 MinIO 填 <span class="mono">http://内网IP:9000</span>。前面要带 http:// 或 https://。<br>一般填到域名就完事；只有自己前面挂了反向代理、存储挂在某个子路径下（比如 <span class="mono">https://文件.example.com/s3</span>），才把那段路径一起写进来，面板会原样带上。</span>
+        <span class="hint">阿里云 OSS 填 <span class="mono">https://oss-cn-区域.aliyuncs.com</span>；腾讯 COS 填 <span class="mono">https://cos.区域.myqcloud.com</span>；Cloudflare R2 填 <span class="mono">https://账号ID.r2.cloudflarestorage.com</span>；自己搭的 MinIO 填 <span class="mono">http://内网IP:9000</span>。前面要带 http:// 或 https://。<br>一般填到域名就完事；只有自己在前面还挂了一层代理程序、存储挂在某个子路径下（比如 <span class="mono">https://文件.example.com/s3</span>），才把那段路径一起写进来，面板会原样带上。</span>
       </div>
       <div class="field">
         <div class="row-2">
@@ -790,6 +790,9 @@ async function loadBackups() {
     const d = await Sanyi.api("/api/backups");
     const tbody = document.getElementById("backup-body");
     tbody.innerHTML = "";
+    // 恢复确认弹窗要按包的样式给不同后果，先把这一轮的行按 id 存起来
+    window.__bkRows = {};
+    d.items.forEach((b) => { window.__bkRows[String(b.id)] = b; });
     renderOrphans(d.orphans || []);
     if (!d.items.length) {
       tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><p>还没有备份</p></div></td></tr>`;
@@ -801,7 +804,8 @@ async function loadBackups() {
       // "解不开这个包"。干脆不给这个按钮，让人去用 phpMyAdmin / 命令行 source。
       const restoreBtn = b.kind === "dbexport"
         ? `<span style="color:var(--text-3);font-size:12px" title="这是 SQL 文件，不是整站包；恢复请用 phpMyAdmin 或命令行 source">SQL 文件</span>`
-        : `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
+        : `<button class="btn btn-sm" data-act="check" data-id="${id}" title="只读地过一遍包，告诉你恢复出来是什么样，不动任何文件">试恢复</button>
+           <button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">恢复</button>`;
       const ops = b.exists
         ? `<a class="btn btn-sm" href="/api/backups/download/${id}">下载</a>
            ${restoreBtn}
@@ -1124,16 +1128,55 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
       await Sanyi.api(`/api/backups/${id}`, "DELETE");
       Sanyi.toast("已删除"); loadBackups();
     } catch (e) { Sanyi.toast(e.message, "error"); }
+  } else if (el.dataset.act === "check") {
+    // 试恢复：只读地过一遍包。不落盘、不动文件，先把"恢复出来是什么样"摆出来。
+    const old = el.textContent;
+    el.disabled = true;
+    el.textContent = "正在读…";
+    try {
+      const d = await Sanyi.api(`/api/backups/${id}/check`, "POST");
+      const color = d.verdict === "ok" ? "var(--green)" : d.verdict === "warn" ? "var(--yellow)" : "var(--red)";
+      // 连包都没读开（断包、不是压缩包）时，下面这些数字全是 0，摆出来只会让人更糊涂
+      const rows = d.entries ? [
+        ["包的样式", Sanyi.esc(d.kind_text || "")],
+        ["里面有", `${d.files} 个文件、${d.dirs} 个目录${d.links ? `、${d.links} 个软链接` : ""}`],
+        ["解开要占", `${Sanyi.esc(d.bytes_text || "")}（站盘现在剩 ${Sanyi.esc(d.free_text || "")}）`],
+        ["站点", d.sites && d.sites.length ? Sanyi.esc(d.sites.join("、")) : "没有站点目录"],
+        ["数据库", d.databases && d.databases.length ? Sanyi.esc(d.databases.join("、")) : "没有库"],
+        ["nginx 配置", d.confs ? `${d.confs} 个` : "没有"],
+        ["证书私钥", d.cert_keys ? `${d.cert_keys} 个` : "没有"],
+      ].map(([k, v]) => `<div style="display:flex;gap:10px;margin:3px 0"><b style="min-width:84px">${k}</b><span>${v}</span></div>`).join("") : "";
+      const notes = d.notes && d.notes.length
+        ? `<ul style="margin:10px 0 0 18px;line-height:1.7">${d.notes.map((n) => `<li>${Sanyi.esc(n)}</li>`).join("")}</ul>`
+        : "";
+      await Sanyi.confirmDialog({
+        title: "试恢复：这份包恢复出来是什么样",
+        message: `<b style="color:${color}">${Sanyi.esc(d.msg || d.text || "")}</b>
+          <div style="margin-top:10px;font-size:13px">${rows}</div>${notes}`,
+        danger: d.verdict === "bad",
+        hideCancel: true,
+        okText: "知道了",
+      });
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+    } finally {
+      el.disabled = false;
+      el.textContent = old;
+    }
   } else if (el.dataset.act === "restore") {
-    const ok = await Sanyi.confirmDialog({
-      title: "恢复备份",
-      message:
-        "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
+    // 两种包的后果差得远，别用同一段话糊过去：全量包换台账、自选包只动包里那几个站
+    const row = (window.__bkRows || {})[id] || {};
+    const msg = row.kind === "selective"
+      ? "包里那几个站会被<b>就地盖回去</b>，站点目录里被盖掉的旧文件先进回收站（想退能退）。" +
+        "站点记录（域名、端口、PHP、备注）、其它站、面板账号都不动，nginx 配置按现在的记录重新生成。" +
+        "<br><br>包里没有的文件<b>不会被删</b>——恢复是把备份放回去，不是把站清空。" +
+        "<br>包里有同名数据库的，库里现在的数据会被覆盖。确定要恢复吗？"
+      : "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
         "<br><br><b>全量包还会把面板账号一起换回备份那一刻。</b>" +
         "你现在用的这个账号和密码不受影响（恢复完还能接着用），" +
         "但其它账号、以及你后来改过的密码，都会变成备份时的样子。" +
-        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。",
-    });
+        "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。";
+    const ok = await Sanyi.confirmDialog({ title: "恢复备份", message: msg });
     if (!ok) return;
     try {
       const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");

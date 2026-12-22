@@ -234,7 +234,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		}
 	} else {
 		man.Kind = "selective"
-		man.Notes = append(man.Notes, "自选备份：只含你勾选的内容，不含面板台账（导入时按清单补建）")
+		man.Notes = append(man.Notes, "自选备份：只含你勾选的内容，不含面板台账（导入时按清单补建；在本机恢复时站还在就就地盖回去）")
 	}
 
 	seen := map[string]bool{}

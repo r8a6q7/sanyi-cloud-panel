@@ -1,0 +1,262 @@
+// 备份包体检（页面上叫「试恢复」）：只读地过一遍包，先说清楚"这份包恢复出来是什么样"，再让人决定要不要动手。
+//
+// 为什么要有这一步：恢复是整站往回倒，倒错了虽然留了快照也够折腾。用户手上多半不止一份包，
+// 有的来自旧版本、有的当初只勾了一个站、有的传到一半断了，光看文件名和大小分不出来。
+// 点一下体检：不解压、不落盘、不动任何文件，只顺着 tar 头数一遍，把结论说成人话。
+package main
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// backupCheckResult 一次体检的结论。字段直接给前端用。
+type backupCheckResult struct {
+	ID          int      `json:"id"`
+	Filename    string   `json:"filename"`
+	Kind        string   `json:"kind"`      // full / selective / unknown
+	KindText    string   `json:"kind_text"` // 人话：全量包 / 自选包 / 认不出
+	Encrypted   bool     `json:"encrypted"`
+	Entries     int      `json:"entries"`
+	Files       int      `json:"files"`
+	Dirs        int      `json:"dirs"`
+	Links       int      `json:"links"`
+	Bytes       int64    `json:"bytes"`
+	BytesText   string   `json:"bytes_text"`
+	Sites       []string `json:"sites"`
+	Databases   []string `json:"databases"`
+	Confs       int      `json:"confs"`
+	CertKeys    int      `json:"cert_keys"`
+	HasStore    bool     `json:"has_store"`
+	HasManifest bool     `json:"has_manifest"`
+	Free        int64    `json:"free"`
+	FreeText    string   `json:"free_text"`
+	Verdict     string   `json:"verdict"` // ok / warn / bad
+	Text        string   `json:"text"`    // 一句话结论
+	Notes       []string `json:"notes"`   // 恢复会发生什么、要注意什么
+}
+
+// addUnique 往名单里加，重复的不加。
+func addUnique(list []string, v string) []string {
+	for _, x := range list {
+		if x == v {
+			return list
+		}
+	}
+	return append(list, v)
+}
+
+// analyzeBackupPackage 只读过一遍备份包，得出结论。
+// 加密包在这里自动解开（openBackupPlain 负责）；钥匙不对、包坏了都返回人话错误。
+func analyzeBackupPackage(path string) (*backupCheckResult, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("备份文件读不到：%s", filepath.Base(path))
+	}
+	res := &backupCheckResult{
+		Filename:  filepath.Base(path),
+		Encrypted: backupFileEncrypted(path),
+		Sites:     []string{},
+		Databases: []string{},
+	}
+	res.Free = freeBytesAt(NginxWebRoot)
+	res.FreeText = humanSize(res.Free)
+
+	f, err := openBackupPlain(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		res.Verdict = "bad"
+		res.Text = "这份包开头不是正常的压缩格式，多半是传坏了或者根本不是备份包，恢复不了"
+		return res, nil
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	broken := ""
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			broken = "包读到一半断了，这份包不完整（下载或拷贝的时候没传完）"
+			break
+		}
+		name := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		if strings.HasPrefix(name, "/") || strings.Contains(name, "../") {
+			res.Verdict = "bad"
+			res.Text = "包里有越界路径（想写到网站目录外面去），这种包不能恢复"
+			return res, nil
+		}
+		res.Entries++
+		if res.Entries > maxArchiveEntries {
+			res.Verdict = "bad"
+			res.Text = fmt.Sprintf("这个包里有超过 %d 个条目，不像是正常备份，先别恢复", maxArchiveEntries)
+			return res, nil
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			res.Dirs++
+		case tar.TypeSymlink:
+			res.Links++
+		default:
+			res.Files++
+			if hdr.Size > 0 {
+				res.Bytes += hdr.Size
+				if res.Bytes < 0 {
+					res.Bytes = 1 << 62
+				}
+			}
+		}
+
+		// 认结构：files/<站名>/…、sql/<库名>.sql、nginx/<站名>.conf、ssl/<域名>.key、store/store.json
+		switch {
+		case strings.HasPrefix(name, "files/"):
+			rest := strings.TrimPrefix(name, "files/")
+			if i := strings.IndexByte(rest, '/'); i > 0 {
+				res.Sites = addUnique(res.Sites, rest[:i])
+			}
+		case strings.HasPrefix(name, "sql/") && strings.HasSuffix(name, ".sql"):
+			dbName := strings.TrimSuffix(strings.TrimPrefix(name, "sql/"), ".sql")
+			if dbName != "" {
+				res.Databases = addUnique(res.Databases, dbName)
+			}
+		case strings.HasPrefix(name, "nginx/") && strings.HasSuffix(name, ".conf"):
+			res.Confs++
+		case strings.HasPrefix(name, "ssl/") && strings.HasSuffix(name, ".key"):
+			res.CertKeys++
+		case name == "store/store.json":
+			res.HasStore = true
+		case name == "manifest.json":
+			res.HasManifest = true
+		}
+	}
+	sort.Strings(res.Sites)
+	sort.Strings(res.Databases)
+	res.BytesText = humanSize(res.Bytes)
+
+	switch {
+	case res.HasStore:
+		res.Kind, res.KindText = "full", "全量包（含面板台账）"
+	case res.HasManifest:
+		res.Kind, res.KindText = "selective", "自选包（只动包里那几个站和库）"
+	default:
+		res.Kind, res.KindText = "unknown", "认不出结构的老包"
+	}
+
+	// 空包、断包直接判死
+	if broken != "" {
+		res.Verdict = "bad"
+		res.Text = broken
+		return res, nil
+	}
+	if res.Files == 0 && res.Dirs == 0 {
+		res.Verdict = "bad"
+		res.Text = "这份包里一个文件都没有，恢复它等于把现在的文件清空，别恢复"
+		return res, nil
+	}
+
+	// 恢复要占多少地方，先算清楚
+	if res.Bytes > 0 && res.Free > 0 && res.Bytes > res.Free*9/10 {
+		res.Verdict = "bad"
+		res.Text = fmt.Sprintf("解开要占 %s，可网站所在的盘只剩 %s，现在恢复会写到一半没地方（一个文件都还没动）",
+			res.BytesText, res.FreeText)
+		res.Notes = append(res.Notes, "先腾出空间（清回收站、删旧备份），再来恢复")
+		return res, nil
+	}
+
+	warn := false
+	if res.Links > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("包里有 %d 个软链接，恢复时会照原样建回来", res.Links))
+	}
+	if res.Kind == "full" {
+		res.Notes = append(res.Notes, "全量包：恢复会把面板台账（站点列表、账号、设置）一起换回备份时的样子；恢复前会自动留一份「恢复前快照」")
+	} else if res.Kind == "selective" {
+		res.Notes = append(res.Notes, "自选包不含面板台账：站还在这台机上就就地盖回去（旧文件进回收站），站没了才按清单新建；台账一个字段都不动")
+	} else {
+		warn = true
+		res.Notes = append(res.Notes, "认不出清单（没有 manifest.json，多半是旧版本做的包）：恢复后要自己核对站点、证书是不是都回来了")
+	}
+	if len(res.Sites) > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("会动 %d 个站点目录：%s（同名的先挪进回收站）", len(res.Sites), strings.Join(res.Sites, "、")))
+	}
+	if len(res.Databases) > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("带 %d 个库的 SQL：%s", len(res.Databases), strings.Join(res.Databases, "、")))
+	}
+	if res.Confs == 0 && res.Kind != "unknown" {
+		warn = true
+		res.Notes = append(res.Notes, "包里没有 nginx 配置：文件恢复回来了，站点绑定还得手动对一下")
+	}
+	if res.CertKeys > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("包里有 %d 个证书私钥（.key）：这份包别外发，恢复后原证书直接能用", res.CertKeys))
+	}
+	if res.Encrypted {
+		res.Notes = append(res.Notes, "这是加密包，本机钥匙对得上（解开了才数得出上面这些数）")
+	}
+
+	if warn {
+		res.Verdict = "warn"
+		res.Text = fmt.Sprintf("能恢复，但有要注意的地方：%d 个文件、解开占 %s，%d 个站点、%d 个库",
+			res.Files, res.BytesText, len(res.Sites), len(res.Databases))
+		return res, nil
+	}
+	res.Verdict = "ok"
+	res.Text = fmt.Sprintf("这份包能恢复：%d 个文件、解开占 %s，带 %d 个站点、%d 个库%s",
+		res.Files, res.BytesText, len(res.Sites), len(res.Databases), ternaryStr(res.Encrypted, "，加密包且钥匙对得上", ""))
+	return res, nil
+}
+
+func ternaryStr(cond bool, a, b string) string {
+	if cond {
+		return a
+	}
+	return b
+}
+
+// apiBackupCheck 体检一份备份（试恢复）。只读，不动文件、不改台账。
+func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
+	// 体检要把整包顺着读一遍，跟备份/恢复错开，别抢盘
+	if msg := beginHeavy(); msg != "" {
+		failCode(w, codeStateConflict, msg)
+		return
+	}
+	defer releaseHeavy()
+	id := pathID(r, "id")
+	var found *BackupItem
+	for i := range db.Backups {
+		if db.Backups[i].ID == id {
+			found = &db.Backups[i]
+			break
+		}
+	}
+	if found == nil {
+		failJSON(w, "没有这条备份", 1)
+		return
+	}
+	if found.Kind == "dbexport" {
+		failJSON(w, "这是数据库导出的 .sql，不是整站包：恢复请用 phpMyAdmin 导入，或者命令行 source，面板的「试恢复」看不了它", 1)
+		return
+	}
+	archive := filepath.Join(backupsDir(), found.Filename)
+	if _, err := os.Lstat(archive); err != nil {
+		failJSON(w, "备份文件已经不在了（可能被清过），列表上这条点删除就行", 1)
+		return
+	}
+	res, err := analyzeBackupPackage(archive)
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	res.ID = found.ID
+	okJSON(w, res, res.Text)
+}

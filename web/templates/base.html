@@ -34,84 +34,94 @@
       </div>
     </div>
 
-    <nav class="nav">
-      <div class="nav-group">常用</div>
-      <a href="/dashboard" class="nav-item{{if eq .Active "dashboard"}} active{{end}}" title="看服务器累不累、还能放多少东西">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+    <nav class="nav">      <a href="/dashboard" class="nav-item{{if eq .Active "dashboard"}} active{{end}}" data-kw="总览 概览 服务器状态 资源 还剩多少" title="总览 概览 服务器状态 资源 还剩多少">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         首页
       </a>
 
-      <div class="nav-group">建站</div>
-      <a href="/sites" class="nav-item{{if eq .Active "sites"}} active{{end}}" title="在这里建网站、停网站、删网站">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
+      <div class="nav-group">网站</div>
+      <a href="/sites" class="nav-item{{if eq .Active "sites"}} active{{end}}" data-kw="建站 网站 停用 删除 域名" title="建站 网站 停用 删除 域名">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
         我的网站
       </a>
       {{if .IsAdmin}}
-      <a href="/customers" class="nav-item{{if eq .Active "customers"}} active{{end}}" title="客户档案、续费登记、到期自动停站">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <a href="/customers" class="nav-item{{if eq .Active "customers"}} active{{end}}" data-kw="客户 档案 续费 到期" title="客户 档案 续费 到期">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         客户
       </a>
-      <a href="/databases" class="nav-item{{if eq .Active "databases"}} active{{end}}" title="可选功能：登记数据库信息">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+      <a href="/databases" class="nav-item{{if eq .Active "databases"}} active{{end}}" data-kw="数据库 建库 账号" title="数据库 建库 账号">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
         数据库
       </a>
-      <a href="/files" class="nav-item{{if eq .Active "files"}} active{{end}}" title="像用电脑文件夹一样，管理网站里的文件">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/></svg>
-        网站文件
-      </a>
-      <a href="/logs" class="nav-item{{if eq .Active "logs"}} active{{end}}" title="谁来过、哪里出错了，都在这儿看">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
-        网站日志
-      </a>
-      <a href="/trash" class="nav-item{{if eq .Active "trash"}} active{{end}}" title="删掉的东西在这里，30 天内可以还原">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-        回收站
-      </a>
-      <a href="/migrate" class="nav-item{{if eq .Active "migrate"}} active{{end}}" title="从其他面板换过来：把原来的网站和数据库接进来，不删不改">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+      <a href="/migrate" class="nav-item{{if eq .Active "migrate"}} active{{end}}" data-kw="搬迁 迁移 导入 旧面板 换面板 从别家搬" title="搬迁 迁移 导入 旧面板 换面板 从别家搬">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
         从别家搬过来
       </a>
-      <a href="/backup" class="nav-item{{if eq .Active "backup"}} active{{end}}" title="备份网站文件，出问题一键还原；还能生成诊断包">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/><path d="M12 8v4l3 2"/></svg>
+      {{end}}
+
+      <div class="nav-group">文件与备份</div>
+      {{if .IsAdmin}}
+      <a href="/files" class="nav-item{{if eq .Active "files"}} active{{end}}" data-kw="文件 上传 压缩包 解压 目录" title="文件 上传 压缩包 解压 目录">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M13 2v7h7"/></svg>
+        网站文件
+      </a>
+      <a href="/backup" class="nav-item{{if eq .Active "backup"}} active{{end}}" data-kw="备份 还原 恢复 快照 诊断包" title="备份 还原 恢复 快照 诊断包">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/><path d="M12 8v4l3 2"/></svg>
         备份与诊断
       </a>
+      <a href="/trash" class="nav-item{{if eq .Active "trash"}} active{{end}}" data-kw="回收站 删错 还原" title="回收站 删错 还原">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+        回收站
+      </a>
       {{end}}
 
-      <div class="nav-group">安全与自动化</div>
+      <div class="nav-group">安全与域名</div>
       {{if .IsAdmin}}
-      <a href="/cron" class="nav-item{{if eq .Active "cron"}} active{{end}}" title="让服务器每天自动干一件事，比如定时备份">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        定时任务
-      </a>
-      <a href="/firewall" class="nav-item{{if eq .Active "firewall"}} active{{end}}" title="决定哪些程序能从外面连进来">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
-        谁能连进来
-      </a>
-      <a href="/ssl" class="nav-item{{if eq .Active "ssl"}} active{{end}}" title="SSL 证书：网址变成 https，地址栏显示小锁">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.5"/></svg>
+      <a href="/ssl" class="nav-item{{if eq .Active "ssl"}} active{{end}}" data-kw="ssl https 证书 小锁 续期 申请" title="ssl https 证书 小锁 续期 申请">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4"/></svg>
         SSL 证书
       </a>
-
-      <div class="nav-group">进阶功能</div>
-      <a href="/apps" class="nav-item{{if eq .Active "apps"}} active{{end}}" title="查看常用软件装了没有">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><path d="M13 13h8v8h-8z"/></svg>
-        常用软件
+      <a href="/firewall" class="nav-item{{if eq .Active "firewall"}} active{{end}}" data-kw="防火墙 端口 放行 开放" title="防火墙 端口 放行 开放">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
+        谁能连进来
       </a>
-      <a href="/php" class="nav-item{{if eq .Active "php"}} active{{end}}" title="调网站程序的上传大小、内存、同时能扛几个访客">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 5 4 5"/><path d="M16 7l4 5-4 5"/><path d="M13.5 5l-3 14"/></svg>
-        PHP 设置
+      <a href="/cron" class="nav-item{{if eq .Active "cron"}} active{{end}}" data-kw="定时 计划任务 每天 自动" title="定时 计划任务 每天 自动">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        定时任务
       </a>
-      <a href="/docker" class="nav-item{{if eq .Active "docker"}} active{{end}}" title="进阶功能，不懂可以跳过">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h13a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="M4 10h1M7 10h1M10 10h1M13 10h1M4 13v3M8 20v2"/></svg>
-        容器（Docker）
+      <a href="/logs" class="nav-item{{if eq .Active "logs"}} active{{end}}" data-kw="日志 访问记录 报错 错误" title="日志 访问记录 报错 错误">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+        网站日志
       </a>
       {{end}}
-      <a href="/settings" class="nav-item{{if eq .Active "settings"}} active{{end}}" title="改密码、看操作记录">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+
+      <div class="nav-group">更多工具</div>
+      {{if .IsAdmin}}
+      <a href="/apps" class="nav-item{{if eq .Active "apps"}} active{{end}}" data-kw="软件 环境 装了什么" title="软件 环境 装了什么">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+        常用软件
+      </a>
+      <a href="/php" class="nav-item{{if eq .Active "php"}} active{{end}}" data-kw="php 上传大小 内存 进程 并发" title="php 上传大小 内存 进程 并发">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-4 5 4 5"/><path d="M16 7l4 5-4 5"/><path d="M13.5 5l-3 14"/></svg>
+        PHP 设置
+      </a>
+      <a href="/docker" class="nav-item{{if eq .Active "docker"}} active{{end}}" data-kw="docker 容器 镜像" title="docker 容器 镜像">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h13a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="M4 10h1M7 10h1M10 10h1M13 10h1M4 13v3M8 20v2"/></svg>
+        容器
+      </a>
+      <a href="/hosting" class="nav-item{{if eq .Active "hosting"}} active{{end}}" data-kw="应用 反代 自己的程序 node go python" title="应用 反代 自己的程序 node go python">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h7"/><circle cx="18" cy="15" r="3"/><path d="M20.5 17.5L22 19"/></svg>
+        应用托管
+      </a>
+      {{end}}
+
+      <div class="nav-group">面板</div>
+      <a href="/settings" class="nav-item{{if eq .Active "settings"}} active{{end}}" data-kw="设置 密码 账号 操作记录 主题" title="设置 密码 账号 操作记录 主题">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         设置
       </a>
-      <a href="/help" class="nav-item{{if eq .Active "help"}} active{{end}}" title="每一页怎么用，都写在这里面，能搜">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/></svg>
+      <a href="/help" class="nav-item{{if eq .Active "help"}} active{{end}}" data-kw="说明 帮助 教程 怎么用" title="说明 帮助 教程 怎么用">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/></svg>
         使用说明
       </a>
     </nav>
@@ -152,6 +162,11 @@
         {{if .HelpLink}}<a class="btn btn-sm help-here" href="{{.HelpLink}}" title="看说明书里讲这一页的那一节">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/></svg>
           这一页怎么用</a>{{end}}
+        <button class="btn btn-sm search-open" id="search-open" type="button" title="找功能：搜名字就能跳过去（Ctrl+K）" aria-label="找功能">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          <span class="search-open-text">找功能</span>
+          <kbd class="search-open-kbd">Ctrl K</kbd>
+        </button>
         <button class="theme-toggle" id="theme-toggle" type="button" title="切换深色 / 浅色" aria-label="切换深色 / 浅色">
           <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
           <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -170,32 +185,32 @@
     </header>
     <div class="content">
       {{if .ReadOnly}}
-      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#eef2ff;border:1px solid #b9c6f5;color:#2b3f8f;font-size:13px;line-height:1.6">
+      <div class="notice notice-info">
         <b>这台面板现在「只给人看」：</b>查资料、看站点、导出备份都能用，建站、改配置、传文件、删库、跑任务这些改东西的动作全都停着。
-        {{if .IsAdmin}}看完要恢复，去<a href="/settings" style="color:#1d4ed8;text-decoration:underline">设置页</a>把开关关掉。{{else}}要改东西得找管理员。{{end}}
+        {{if .IsAdmin}}看完要恢复，去<a href="/settings">设置页</a>把开关关掉。{{else}}要改东西得找管理员。{{end}}
       </div>
       {{end}}
       {{if .AlertsTop}}
-      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:{{if .AlertsError}}#fdecea{{else}}#fff4e5{{end}};border:1px solid {{if .AlertsError}}#f0a8a1{{else}}#ffcc80{{end}};color:{{if .AlertsError}}#8b1f16{{else}}#8a5300{{end}};font-size:13px;line-height:1.6">
+      <div class="notice {{if .AlertsError}}notice-err{{else}}notice-warn{{end}}">
         <b>{{if .AlertsError}}有事情要马上处理：{{else}}有几件事要提醒你：{{end}}</b>
-        <ul style="margin:8px 0 0;padding-left:18px">
+        <ul class="notice-list">
           {{range .AlertsTop}}
-          <li style="margin-bottom:6px">
-            <b>{{.Title}}</b>{{if .Action}}<br><span style="opacity:.85">怎么办：{{.Action}}</span>{{end}}{{if .Page}} <a href="{{.Page}}" style="color:inherit;text-decoration:underline">去处理</a>{{end}}
+          <li>
+            <b>{{.Title}}</b>{{if .Action}}<br><span class="dim">怎么办：{{.Action}}</span>{{end}}{{if .Page}} <a href="{{.Page}}">去处理</a>{{end}}
           </li>
           {{end}}
         </ul>
-        {{if .AlertsMore}}<div style="margin-top:4px;opacity:.85">还有 {{.AlertsMore}} 条，<a href="/settings" style="color:inherit;text-decoration:underline">到设置页看全部</a></div>{{end}}
+        {{if .AlertsMore}}<div class="dim" style="margin-top:4px">还有 {{.AlertsMore}} 条，<a href="/settings">到设置页看全部</a></div>{{end}}
       </div>
       {{end}}
       {{if .DefaultPassInUse}}
-      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff4e5;border:1px solid #ffcc80;color:#8a5300;font-size:13px;line-height:1.6">
+      <div class="notice notice-warn">
         <b>安全提醒：</b>当前还在用出厂密码，面板放到公网上谁都能试着登。请马上
-        <a href="/settings" style="color:#c25e00;text-decoration:underline">到「设置」页把密码改掉</a>，换成只有你自己知道的。
+        <a href="/settings">到「设置」页把密码改掉</a>，换成只有你自己知道的。
       </div>
       {{end}}
       {{if .WebStale}}
-      <div style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff4e5;border:1px solid #ffcc80;color:#8a5300;font-size:13px;line-height:1.6">
+      <div class="notice notice-warn">
         <b>页面和程序对不上：</b>程序已经是 v{{.WebStaleVer}}，但这台机器上的页面还是
         {{if .WebStaleFound}}v{{.WebStaleFound}}{{else}}没有版本标记的老页面{{end}}。
         这通常是只换了程序、没更新页面文件——新功能会做了但看不见。
@@ -206,6 +221,129 @@
     </div>
   </main>
 </div>
+
+<div class="cmdk" id="cmdk" hidden>
+  <div class="cmdk-mask" data-close="1"></div>
+  <div class="cmdk-box" role="dialog" aria-modal="true" aria-label="找功能">
+    <div class="cmdk-head">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+      <input id="cmdk-input" type="text" autocomplete="off" spellcheck="false" placeholder="想干什么？比如 备份、证书、上传、端口">
+      <button class="cmdk-esc" data-close="1" type="button" title="关掉（Esc）">Esc</button>
+    </div>
+    <div class="cmdk-body">
+      <ul class="cmdk-list" id="cmdk-list"></ul>
+      <div class="cmdk-empty" id="cmdk-empty" hidden>没找到。换个说法试试，或者到「使用说明」里搜。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 找功能：从左侧导航现读一遍，导航改了这里自动跟着变，不用另维护一份清单。
+(function () {
+  var box = document.getElementById("cmdk");
+  if (!box) return;
+  var input = document.getElementById("cmdk-input");
+  var list = document.getElementById("cmdk-list");
+  var empty = document.getElementById("cmdk-empty");
+  var openBtn = document.getElementById("search-open");
+
+  var items = [];
+  var group = "";
+  document.querySelectorAll(".sidebar .nav").forEach(function (nav) {
+    nav.childNodes.forEach(function (node) {
+      if (node.nodeType === 1 && node.classList.contains("nav-group")) {
+        group = node.textContent.trim();
+      }
+      if (node.nodeType === 1 && node.classList.contains("nav-item")) {
+        items.push({
+          label: node.textContent.trim(),
+          href: node.getAttribute("href"),
+          group: group,
+          kw: (node.getAttribute("data-kw") || "") + " " + (node.getAttribute("title") || "")
+        });
+      }
+    });
+  });
+
+  var sel = 0;
+  // 打分：名字一模一样的排最前，名字开头的其次，名字里含的再其次，只有关键词命中的排最后。
+  // 目的：搜「备份」先给出「备份与诊断」，别让前面顺位高、只是关键词里带「备份」的项抢了第一。
+  function score(it, q) {
+    var name = it.label.toLowerCase();
+    if (name === q) return 4;
+    if (name.indexOf(q) === 0) return 3;
+    if (name.indexOf(q) >= 0) return 2;
+    if (it.group.toLowerCase().indexOf(q) >= 0) return 1;
+    return 0;
+  }
+  function render() {
+    var q = (input.value || "").trim().toLowerCase();
+    var hit = items.filter(function (it) {
+      if (!q) return true;
+      return (it.label + " " + it.group + " " + it.kw).toLowerCase().indexOf(q) >= 0;
+    });
+    if (q) {
+      hit = hit
+        .map(function (it, i) { return { it: it, s: score(it, q), i: i }; })
+        .sort(function (a, b) { return b.s - a.s || a.i - b.i; })
+        .map(function (x) { return x.it; });
+    }
+    sel = 0;
+    list.innerHTML = "";
+    hit.forEach(function (it, i) {
+      var li = document.createElement("li");
+      li.className = "cmdk-item" + (i === 0 ? " sel" : "");
+      li.innerHTML = '<span class="cmdk-name"></span><span class="cmdk-group"></span>';
+      li.querySelector(".cmdk-name").textContent = it.label;
+      li.querySelector(".cmdk-group").textContent = it.group;
+      li.addEventListener("click", function () { location.href = it.href; });
+      list.appendChild(li);
+    });
+    empty.hidden = hit.length > 0;
+    list._hit = hit;
+  }
+  function move(d) {
+    var n = list.children.length;
+    if (!n) return;
+    list.children[sel].classList.remove("sel");
+    sel = (sel + d + n) % n;
+    list.children[sel].classList.add("sel");
+    list.children[sel].scrollIntoView({ block: "nearest" });
+  }
+  function open() {
+    box.hidden = false;
+    document.body.classList.add("cmdk-open");
+    input.value = "";
+    render();
+    input.focus();
+  }
+  function close() {
+    box.hidden = true;
+    document.body.classList.remove("cmdk-open");
+  }
+  if (openBtn) openBtn.addEventListener("click", open);
+  box.addEventListener("click", function (e) {
+    if (e.target.getAttribute("data-close")) close();
+  });
+  input.addEventListener("input", render);
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+    else if (e.key === "Enter") {
+      var hit = list._hit || [];
+      if (hit[sel]) location.href = hit[sel].href;
+    } else if (e.key === "Escape") { close(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+      e.preventDefault();
+      box.hidden ? open() : close();
+    } else if (e.key === "Escape" && !box.hidden) {
+      close();
+    }
+  });
+})();
+</script>
 
 <script src="/static/js/app.js"></script>
 <script src="/static/js/charts.js"></script>

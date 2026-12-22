@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 API_DOC="对外API说明.md"
 MANUAL="使用说明书.md"
+CHANGELOG_DOC="CHANGELOG.md"
 SPEC="openapi.go"
 ROUTES_BASE="scripts/routes_baseline.txt"
 PAGES_BASE="scripts/pages_baseline.txt"
@@ -137,6 +138,93 @@ if [ -s /tmp/doccheck_pages_new.txt ]; then
 	else
 		echo "· 新页面都在说明书里，过。"
 	fi
+fi
+
+# ---------- 3. 页面 ↔ 左侧导航 一一对应 ----------
+# 页面加了、导航没加，用户就永远找不到它；导航里指到一个不存在的页面，点了就 404。
+# 这两头都靠这一条卡住，不靠谁记得去补。
+NO_NAV="login agree 404 500 base client_base client_sites client_renewals client_help"
+grep -o 'href="/[a-z0-9_-]*" class="nav-item' web/templates/base.html \
+	| sed 's|href="/||; s|" class="nav-item$||' | sort -u > /tmp/doccheck_nav.txt
+
+orphan=""
+for name in $(cat /tmp/doccheck_pages_now.txt); do
+	case " $NO_NAV " in *" $name "*) continue ;; esac
+	grep -qx "$name" /tmp/doccheck_nav.txt || orphan="$orphan  web/templates/$name.html（左侧导航里没有入口）
+"
+done
+dangling=""
+while read -r key; do
+	[ -f "web/templates/$key.html" ] || dangling="$dangling  /$key（导航指向的页面不存在）
+"
+done < /tmp/doccheck_nav.txt
+
+if [ -n "$orphan" ] || [ -n "$dangling" ]; then
+	echo "✗ 页面和导航对不上："
+	printf '%s' "$orphan"
+	printf '%s' "$dangling"
+	echo "  补法：在 web/templates/base.html 里给它归到某个分组下（分组只许这六个："
+	echo "        网站、文件与备份、安全与域名、更多工具、面板，外加排第一的首页）。"
+	fail=1
+else
+	echo "· 页面和导航对得上，过。"
+fi
+
+# ---------- 4. CHANGELOG 别写成流水账 ----------
+# 版本标题重复过（v1.11.0 曾经写了三段），用户看到的是乱码一样的目录；
+# 「未发布」段越滚越长也是老毛病。这两个卡死，长段只提醒。
+dup=$(grep -E '^## v[0-9]' "$CHANGELOG_DOC" | sort | uniq -d || true)
+if [ -n "$dup" ]; then
+	echo "✗ CHANGELOG 里同一个版本号写了好几段："
+	printf '%s\n' "$dup" | sed 's/^/    /'
+	echo "  补法：合成一段，各自的内容用三级标题分开。"
+	fail=1
+fi
+
+UNREL=$(awk 'BEGIN{n=0} /^## /{n++} n==1{c++} END{print c+0}' "$CHANGELOG_DOC")
+if [ "${UNREL:-0}" -gt 90 ]; then
+	echo "✗ CHANGELOG 的「未发布」段已经 $UNREL 行，发版说明不该长成这样。"
+	echo "  补法：只留「用户能看见的变化」，一条一句；过程细节写进内部资料/决策记录.md。"
+	fail=1
+fi
+
+awk 'BEGIN{name="";c=0} /^## /{if(name!="" && c>150) printf "%s：%d 行\n", name, c; name=$0; c=0; next} {c++} END{if(name!="" && c>150) printf "%s：%d 行\n", name, c}' "$CHANGELOG_DOC" > /tmp/doccheck_long.txt
+if [ -s /tmp/doccheck_long.txt ]; then
+	echo "! 这些版本段太长了，下次整理时挑一遍（只提醒）："
+	sed 's/^/    /' /tmp/doccheck_long.txt
+fi
+
+# ---------- 5. 说明书别出现重复小节 ----------
+dupm=$(grep -E '^#{2,4} ' "$MANUAL" | sort | uniq -d || true)
+if [ -n "$dupm" ]; then
+	echo "✗ 使用说明书里有重复的小节标题："
+	printf '%s\n' "$dupm" | sed 's/^/    /'
+	echo "  补法：并到同一节里，或者改成不同的名字。"
+	fail=1
+fi
+
+# ---------- 6. 说明书小节编号必须连号 ----------
+# 目的：不许再出现 5.2 → 5.2.5 这种「跳号」，也不许 5.4.1、5.4.2、5.4.5 中间空两格。
+# 规则：二级（5.1、5.2…）按章内顺序 +1；三级（5.2.1、5.2.2…）在每个二级下面从 1 开始 +1。
+badnum=$(awk '
+  match($0, /^### ([0-9]+)\.([0-9]+)(\.([0-9]+))? /, a) {
+    ch=a[1]; lv2=a[2]; lv3=a[4];
+    if (ch!=lastch) { lastch=ch; last2=0; last3prefix=""; last3=0 }
+    if (lv3=="") {
+      if (last2 && lv2 != last2+1) printf "  %d 行：%s.%s 应接着上一个写 %s.%d\n", NR, ch, lv2, ch, last2+1
+      last2=lv2; last3prefix=""; last3=0
+    } else {
+      p=ch"."lv2;
+      if (p!=last3prefix) { last3prefix=p; last3=0; if (last2==0) last2=lv2 }
+      if (lv3 != last3+1) printf "  %d 行：%s.%s 应写成 %s.%d\n", NR, p, lv3, p, last3+1
+      last3=lv3
+    }
+  }' "$MANUAL")
+if [ -n "$badnum" ]; then
+	echo "✗ 使用说明书的小节编号跳号或乱序："
+	printf '%s\n' "$badnum"
+	echo "  补法：同一个上级下面的小节从 1 连下来，别插空号；插新节要把后面的顺着改一遍。"
+	fail=1
 fi
 
 # ---------- 3. CHANGELOG（只提醒） ----------

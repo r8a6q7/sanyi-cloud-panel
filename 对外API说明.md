@@ -237,6 +237,8 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | --- | --- |
 | `POST /api/databases/{id}/export` | 挑表导出一份 `.sql`。`tables` 不传或空 = 整库；`dir` 不传 = 落到面板备份目录并记一条备份（`kind` 是 `dbexport`，页面上能下载）；`dir` 传了就落到那个目录、不进台账；`name` 可自定义文件名（不带 `.sql` 会自动补）。表名只认这个库真实存在的，写错当场拒；导出来的 `.sql` 面板不提供一键恢复，用命令行 `source` 或 phpMyAdmin 导回去 |
 
+| `POST /api/backups/{id}/check` | **试恢复**：只读地把包顺着读一遍，不解压、不落盘、不动任何文件，告诉你这份包恢复出来是什么样。返回 `verdict`（`ok`/`warn`/`bad`）、`kind`（`full`/`selective`/`unknown`）、`files`/`dirs`/`links`/`bytes`/`bytes_text`、`sites`、`databases`、`confs`、`cert_keys`、`has_store`/`has_manifest`、`free`/`free_text`、`notes`（恢复会发生什么）。空包、断包、越界路径、解不开占不下这四种直接判 `bad`；`.sql` 导出文件会当场告诉你"这不是整站包" |
+
 备份加密这四条（都是 admin，**每一条都要带当前登录密码 `password`**）：
 
 | 接口 | 干什么 |
@@ -275,6 +277,26 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | --- | --- |
 | `GET /api/php/install` | 能装哪些版本：`candidates`（版本、装没装、跑没跑、源里有没有、装它要哪些包）+ `job`（四步进度）+ `pkg_manager` + `source_hint` |
 | `POST /api/php/install` | 开装。只收 `{"version":"8.2"}`，立刻返回，装包在后台跑，进度用上面那条查 |
+
+| `POST /api/capacity/preview` | 算内存账，只算不写：填 `{"total_gb":64,"cores":32,"sites":10}`（`total_mb` 也行，`cores`/`sites` 可不填），回车会怎么分（系统/余量/PHP/数据库各多少、buffer pool 和连接数建议）以及每个 PHP 池能开几个进程。**不读这台机器的真实内存、不改任何配置**，面板「PHP 设置」页那张账本用的是同一套算法 |
+
+应用托管（反代纳管）这几条，也是 admin：
+
+| 接口 | 干什么 |
+| --- | --- |
+| `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） |
+| `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账 |
+| `POST /api/apps/{id}/delete` | 删一条：先从 nginx 摘配置并重载，成功后才删记录 |
+| `POST /api/apps/{id}/republish` | 按台账重发配置（换了证书、改了路径之后用） |
+
+首页「今天要做什么」那几条提示，可以让人先在页面上收起来，也有接口：
+
+| 接口 | 干什么 |
+| --- | --- |
+| `POST /api/todos/dismiss` | 这条先不管。`{"key":"cert-none"}`。返回 `until`（忽略到哪天，含当天）和 `days`（压了几天）。`key` 是页面上那条提示自带的稳定标识，别自己编；照现在的口径，会出事的压 1 天、该做没做的压 7 天，不收"永久不提醒" |
+| `POST /api/todos/restore` | 一次全放出来，清空忽略清单。忽略清单是整台面板一份，所以这两条只有管理员能调 |
+
+注意：收起只影响首页显不显示，判断照算——`/api/selfcheck`、`/api/alerts` 这些该报的照样报。
 
 `job.steps` 四步固定是 `check` → `install` → `start` → `verify`，每步带 `state`（`wait`/`run`/`ok`/`fail`/`skip`）、`note`（失败时是系统原话）、`at`（什么时候到的这一步）。`job.ok`：`1` 成、`-1` 没成、`0` 还没结果。面板重启会把没跑完的那次标成 `-1` 并说明中断原因，不会一直转圈。
 

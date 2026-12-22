@@ -1,0 +1,162 @@
+{{define "page_title"}}应用托管{{end}}
+{{define "crumb"}}把自己写的程序挂到域名上：转发规则、发布、自检都由面板来{{end}}
+
+{{define "content"}}
+<details class="fold">
+  <summary><b>这一页管的是什么</b>自己的程序跑在本机某个端口，想让别人用域名打开</summary>
+  <div class="fold-body">
+<b>场景：</b>你用 Node、Go、Python 写了个程序，跑在这台机器的 127.0.0.1:3000 上，
+  想让人用 <code>app.你的域名.com</code> 打开。以前要在服务器上手写一段 nginx 转发配置，
+  那段配置面板看不见：备份不带它、换台机器就丢、出了问题也查不到。
+  <br><b>现在：</b>在这儿填一个名字、一个域名、一个后端端口，面板替你生成、发布、纳入自检。
+  删应用时一起从 nginx 里摘掉，不留野配置。
+  <br><b>它不管什么：</b>程序本身得<b>你自己跑起来</b>（开机自启也要你自己配，二期才做托管）。
+  面板会盯着那个端口通不通——不通就在列表里亮红灯，不会假装一切正常。
+  <br><b>三条硬规矩：</b>后端只能写 <code>127.0.0.1:端口</code>（不许指外网，否则等于开了个免费代理）；
+  端口 1024 以下、80、443 和面板自己的端口都不收；域名不能和已有网站/应用撞车。
+  </div>
+</details>
+
+<div id="hosting-root">
+  <div class="card"><div class="card-body" style="color:var(--text-2)">正在读台账…</div></div>
+</div>
+{{end}}
+
+{{define "scripts"}}
+<script>
+(function () {
+  var root = document.getElementById("hosting-root");
+
+  function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
+
+  function render(d) {
+    var apps = d.apps || [];
+    var html = "";
+
+    html += '<div class="card" style="margin-bottom:16px">' +
+      '<div class="card-head"><h3>挂一个新应用</h3><span class="sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
+      '<div class="card-body">' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 18px">' +
+      '<div class="field"><label>名字（小写字母、数字、短横线）</label>' +
+      '<input id="ap-name" placeholder="myapp" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">只是个内部名字，用来给配置文件和日志命名，访客看不到</div></div>' +
+      '<div class="field"><label>域名</label>' +
+      '<input id="ap-domain" placeholder="app.example.com" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">必须是解析到这台机器的域名或子域名，和已有网站不冲突</div></div>' +
+      '<div class="field"><label>挂在哪条路径下</label>' +
+      '<input id="ap-path" placeholder="/" value="/" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">填 / 表示整个域名都给这个应用；填 /api 就只转 /api 开头的那部分（后端收到的是完整路径，含 /api）</div></div>' +
+      '<div class="field"><label>后端端口</label>' +
+      '<input id="ap-target" placeholder="3000" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1</div></div>' +
+      "</div>" +
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
+      '<button class="btn btn-primary" id="ap-create">挂上去</button>' +
+      '<span class="sub">只收 127.0.0.1，端口 1024 以上，避开 80/443 和面板端口</span>' +
+      "</div></div></div>";
+
+    if (!apps.length) {
+      html += '<div class="card"><div class="card-body" style="color:var(--text-2);line-height:1.8">' +
+        "还没有挂任何应用。<br>你的程序先在本机跑起来（比如 <code>node app.js</code> 听 3000 端口），" +
+        "再回到上面填一行就行。</div></div>";
+    } else {
+      html += apps.map(function (a) {
+        var dot = a.up ? "#16a34a" : "#dc2626";
+        var upText = a.up ? "后端在听" : "后端没响应";
+        var upHint = a.up ? "端口通，有程序在听" : "连不上这个端口：程序没起来、或者它只听别的地址";
+        var url = "http://" + a.domain + (a.path === "/" ? "/" : a.path);
+        return '<div class="card" style="margin-bottom:12px"><div class="card-body">' +
+          '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between">' +
+          '<div style="min-width:240px">' +
+          '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<b style="font-size:14.5px">' + esc(a.name) + "</b>" +
+          '<span class="tag tag-gray">转发</span>' +
+          '<span class="tag" style="background:' + dot + '22;color:' + dot + '" title="' + esc(upHint) + '">' + upText + "</span>" +
+          "</div>" +
+          '<div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.8">' +
+          esc(a.domain) + esc(a.path === "/" ? "" : a.path) + " → " + esc(a.target) +
+          '<br><span style="color:var(--text-3)">访客地址：' + esc(url) + "</span>" +
+          "</div></div>" +
+          '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
+          '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
+          "</div></div>" +
+          '<div style="font-size:12px;color:var(--text-3);margin-top:8px">' + esc(upHint) + "</div>" +
+          "</div></div>";
+      }).join("");
+    }
+
+    html += '<div class="hint-box" style="margin-top:14px;line-height:1.85">' +
+      "<b>挂上去之后还要做一件事：</b>把域名解析到这台机器。" +
+      "解析没生效之前，用域名打不开不是面板的错——页面上那个红灯只代表「本机端口通不通」，不代表外网能访问。" +
+      '<br><b>想上 https：</b>先去「SSL 证书」给这个域名申请一张，申请完回来点一下「重发配置」，443 那段会自动补上。</div>';
+
+    root.innerHTML = html;
+
+    var btn = document.getElementById("ap-create");
+    if (btn) btn.onclick = create;
+    root.querySelectorAll("[data-del]").forEach(function (b) {
+      b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name")); };
+    });
+    root.querySelectorAll("[data-republish]").forEach(function (b) {
+      b.onclick = function () { republish(b.getAttribute("data-republish"), b); };
+    });
+  }
+
+  async function load() {
+    try {
+      render(await Sanyi.api("/api/apps"));
+    } catch (e) {
+      root.innerHTML = '<div class="card"><div class="card-body" style="color:#b91c1c">' + esc(e.message) + "</div></div>";
+    }
+  }
+
+  async function create() {
+    var btn = document.getElementById("ap-create");
+    var body = {
+      name: document.getElementById("ap-name").value,
+      domain: document.getElementById("ap-domain").value,
+      path: document.getElementById("ap-path").value,
+      target: document.getElementById("ap-target").value
+    };
+    btn.disabled = true;
+    var old = btn.textContent;
+    btn.textContent = "在发配置…";
+    try {
+      var d = await Sanyi.api("/api/apps", "POST", body);
+      Sanyi.toast("挂好了：" + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
+      await load();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  async function republish(id, btn) {
+    btn.disabled = true;
+    try {
+      await Sanyi.api("/api/apps/" + id + "/republish", "POST", {});
+      Sanyi.toast("按台账重发了一遍", "success");
+      await load();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+    }
+  }
+
+  async function del(id, name) {
+    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n你的程序本身不受影响。")) return;
+    try {
+      await Sanyi.api("/api/apps/" + id + "/delete", "POST", {});
+      Sanyi.toast("删了", "success");
+      await load();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+    }
+  }
+
+  load();
+})();
+</script>
+{{end}}

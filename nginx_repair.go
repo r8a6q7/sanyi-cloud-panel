@@ -99,6 +99,12 @@ func repairSiteConfsOnBoot() {
 	} else if err != nil {
 		log.Printf("启动自检：兜底页面没装上：%v", err)
 	}
+	// 应用托管的反代配置：台账里有、系统里没了（搬机、恢复备份、误删），照样补回来。
+	// 这条就是一期验收里"面板重生成配置后反代还在"的落地方式。
+	if afixed, afail := repairAppsConfs(); afixed > 0 || afail > 0 {
+		log.Printf("启动自检：重发了 %d 份应用反代配置，%d 份没发成", afixed, afail)
+		db.logOp("系统", "重发应用配置", fmt.Sprintf("重发 %d 份，失败 %d 份", afixed, afail))
+	}
 	made, mfail := ensureSiteConfs()
 	if made > 0 || mfail > 0 {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)

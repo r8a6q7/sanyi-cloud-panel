@@ -65,6 +65,68 @@
       "</div>";
   }
 
+  // 内存账：这台机器的内存先被分成几份，再按版本分池、算每个池能开几个进程。
+  // 数字全部来自后端算好的 budget，前端不自己乘除——两处各算一遍迟早对不上。
+  function budgetHtml(b) {
+    if (!b) return "";
+    var rows = [
+      ["系统自己要用的", b.system_str, "内核、SSH、面板自己、日志，先扣下来，谁也别动这份"],
+      ["应急余量", b.spare_str, "真忙过头了还有这口气，分完不留余量，一超就整机卡死"],
+      ["PHP 进程", b.php_str, "下面每个池从这里分"],
+      ["数据库", b.db_str, b.db_pool_str
+        ? "其中 " + b.db_pool_str + " 给 buffer pool（数据库的缓存），剩下 " + b.db_conns + " 个连接各留 8M"
+        : ""]
+    ];
+    if (b.app_mb > 0) {
+      rows.push(["应用（容器）", b.app_str, "这台机器装了 Docker，先留一份给它，剩下的才给 PHP 和数据库"]);
+    }
+
+    var pools = (b.pools || []).map(function (p) {
+      return '<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border-soft)">' +
+        '<b style="font-size:13px;min-width:70px">' + esc(p.name) + "</b>" +
+        '<span style="font-size:12.5px;color:var(--text-2)">' + esc(p.note) + "</span>" +
+        "</div>";
+    }).join("");
+
+    var notes = (b.notes || []).map(function (n) {
+      return "<li>" + esc(n) + "</li>";
+    }).join("");
+
+    return '<div class="card" style="margin-bottom:16px">' +
+      '<div class="card-head"><h3>这台机器的内存账</h3>' +
+      '<span class="sub">总共 ' + esc(b.total_str) + "，" + b.cores + " 核</span></div>" +
+      '<div class="card-body">' +
+      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+      "不是按" + "1 核 1G" + "套模板，是按这台机器的真实内存一笔一笔分的。下面这些数是算出来的，不是你填的；" +
+      "填进程数时照着最后一列填最稳。</p>" +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px">' +
+      rows.map(function (r) {
+        return '<div style="border:1px solid var(--border-soft);border-radius:8px;padding:10px 12px">' +
+          '<div style="font-size:12px;color:var(--text-2)">' + esc(r[0]) + "</div>" +
+          '<div style="font-size:19px;font-weight:600;margin:2px 0 4px">' + esc(r[1]) + "</div>" +
+          '<div style="font-size:11.5px;color:var(--text-3);line-height:1.6">' + esc(r[2]) + "</div>" +
+          "</div>";
+      }).join("") + "</div>" +
+      '<div style="font-size:12.5px;color:var(--text-2);margin:10px 0 2px">' +
+      "每个进程按 <b>" + esc(b.per_proc) + "</b> 算（" + esc(b.per_proc_how) + "）。分到各个池：" +
+      "</div>" + pools +
+      '<div style="margin-top:12px;font-size:12.5px;color:var(--text-2)">' +
+      "全机照这么配，PHP 一共能同时开 <b>" + b.children + " 个</b>进程。</div>" +
+      (notes ? '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-2)">这些数是怎么算出来的</summary>' +
+        '<ul style="font-size:12px;color:var(--text-2);line-height:1.85;margin:8px 0 0;padding-left:20px">' + notes + "</ul></details>" : "") +
+      '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)">' +
+      '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">' +
+      "想换机器、或者打算买一台？填进去算算它会怎么配（只是算，不动这台机器）：</div>" +
+      '<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">' +
+      '<div class="field" style="margin:0;max-width:130px"><label>总内存（GB）</label><input id="sim-gb" value="' + Math.round(b.total_mb / 1024) + '" autocomplete="off" spellcheck="false"></div>' +
+      '<div class="field" style="margin:0;max-width:110px"><label>几核</label><input id="sim-cores" value="' + b.cores + '" autocomplete="off" spellcheck="false"></div>' +
+      '<div class="field" style="margin:0;max-width:110px"><label>打算放几个站</label><input id="sim-sites" value="0" autocomplete="off" spellcheck="false"></div>' +
+      '<button class="btn" id="sim-go">算一下</button>' +
+      "</div>" +
+      '<div id="sim-out" style="font-size:12.5px;line-height:1.9;color:var(--text-2);margin-top:10px"></div>' +
+      "</div></div></div>";
+  }
+
   function render() {
     var d = state;
     var html = "";
@@ -87,6 +149,8 @@
         "</div>";
     }
 
+    html += budgetHtml(d.budget);
+
     html += '<div class="card" style="margin-bottom:16px">' +
       '<div class="card-head"><h3>常用设置</h3><span class="sub">PHP ' + esc(d.version) + "</span></div>" +
       '<div class="card-body">' +
@@ -108,8 +172,11 @@
                 ? "每个 PHP 进程空着占 " + cap.idle_mb + "M，真跑起网站按 <b>约 " + cap.per_worker_mb + "M</b> 算"
                 : "实测每个 PHP 进程吃 <b>约 " + cap.per_worker_mb + "M</b>") +
               (cap.workers ? "（现在开着 " + cap.workers + " 个）" : "")) + "。<br>" +
-          "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
-          "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。" +
+          (d.budget && d.budget.pools && d.budget.pools.length === 1
+            ? "照上面那本账，「最多同时开」<b>建议 " + d.budget.pools[0].children + " 个</b>，" +
+              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。"
+            : "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
+              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。") +
           "填太大页面会拦下来，不让这台机器被自己压死。" +
           "</div>";
       }
@@ -117,7 +184,7 @@
         '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
         '<div class="card-body">' +
         '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
-        "网站一忙就白屏或报 502，就是这一块给的数太小。1 核 1G 的小机器，最多开 5 到 10 个就够，开多了会把内存吃光。</p>" +
+        "网站一忙就白屏或报 502，就是这一块给的数太小。到底能给多少，看上面那本账算出来的数，别凭感觉往大写——开多了会把内存吃光。</p>" +
         capLine +
         gridHtml(d.fpm, "fpm") +
         '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
@@ -168,6 +235,8 @@
     if (sel) sel.onchange = function () { load(this.value); };
     var b1 = document.getElementById("save-ini");
     if (b1) b1.onclick = function () { save("items", this); };
+    var sg = document.getElementById("sim-go");
+    if (sg) sg.onclick = simulate;
     var b2 = document.getElementById("save-fpm");
     if (b2) b2.onclick = function () { save("fpm", this); };
     root.querySelectorAll("[data-install]").forEach(function (b) {
@@ -222,6 +291,32 @@
       await load(state.version);
       Sanyi.toast(d.stage || "装好了", "success");
     }, 2000);
+  }
+
+  // 模拟机器：只问后端、只显示，不写任何东西。算错了也不会影响这台机器。
+  async function simulate() {
+    var out = document.getElementById("sim-out");
+    var gb = Number(document.getElementById("sim-gb").value);
+    var cores = Number(document.getElementById("sim-cores").value);
+    var sites = Number(document.getElementById("sim-sites").value);
+    if (!(gb > 0)) { out.textContent = "总内存填个数字，单位是 GB。"; return; }
+    out.textContent = "算着呢…";
+    try {
+      var d = await Sanyi.api("/api/capacity/preview", "POST", {
+        total_gb: gb, cores: cores > 0 ? cores : 0, sites: sites > 0 ? sites : 0
+      });
+      out.innerHTML = "总内存 <b>" + esc(d.total_str) + "</b>、<b>" + d.cores + " 核</b>：" +
+        "系统留 " + esc(d.system_str) + "，余量留 " + esc(d.spare_str) +
+        (d.app_mb > 0 ? "，应用留 " + esc(d.app_str) : "") +
+        "，PHP 分到 <b>" + esc(d.php_str) + "</b>，数据库分到 <b>" + esc(d.db_str) + "</b>" +
+        "（buffer pool " + esc(d.db_pool_str) + "、" + d.db_conns + " 个连接）。<br>" +
+        (d.pools || []).map(function (p) { return esc(p.note); }).join("<br>") +
+        "<br>PHP 全部加起来能同时开 <b>" + d.children + " 个</b>进程。" +
+        '<div style="color:var(--text-3);font-size:11.5px;margin-top:6px">' +
+        "每个进程按 " + esc(d.per_proc) + " 估（" + esc(d.per_proc_how) + "），真实值要在这台机器上跑起来才准。</div>";
+    } catch (e) {
+      out.textContent = e.message;
+    }
   }
 
   async function save(group, btn) {

@@ -20,6 +20,7 @@ func TestAllPageTemplatesParse(t *testing.T) {
 	pages := []string{
 		"dashboard", "sites", "databases", "files", "trash", "backup",
 		"cron", "firewall", "ssl", "apps", "docker", "settings",
+		"hosting", "php",
 		"login", "404", "500",
 	}
 	for _, p := range pages {
