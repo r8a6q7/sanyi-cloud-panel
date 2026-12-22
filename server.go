@@ -1059,6 +1059,10 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/php/settings", apiAuth(adminOnly(apiPHPSettingsSave)))
 	// 模拟一台机器：只算不回写。买机/迁机前先看看"32 核 64G 会配成什么样"
 	mux.HandleFunc("POST /api/capacity/preview", apiAuth(adminOnly(apiCapacityPreview)))
+	// 数据库容量：账上给多少 vs 实际跑着多少；写进配置；重启让它生效（重启要人点）
+	mux.HandleFunc("GET /api/capacity/db", apiAuth(adminOnly(apiDBCapacityStatus)))
+	mux.HandleFunc("POST /api/capacity/db/apply", apiAuth(adminOnly(apiDBCapacityApply)))
+	mux.HandleFunc("POST /api/capacity/db/restart", apiAuth(adminOnly(apiDBCapacityRestart)))
 	mux.HandleFunc("GET /api/php/extensions", apiAuth(adminOnly(apiPHPExtList)))
 	mux.HandleFunc("POST /api/php/extensions", apiAuth(adminOnly(apiPHPExtInstall)))
 	// 装一个新 PHP 版本：装系统包，只给管理员，并且受系统操作闸门管

@@ -279,6 +279,9 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | `POST /api/php/install` | 开装。只收 `{"version":"8.2"}`，立刻返回，装包在后台跑，进度用上面那条查 |
 
 | `POST /api/capacity/preview` | 算内存账，只算不写：填 `{"total_gb":64,"cores":32,"sites":10}`（`total_mb` 也行，`cores`/`sites` 可不填），回车会怎么分（系统/余量/PHP/数据库各多少、buffer pool 和连接数建议）以及每个 PHP 池能开几个进程。**不读这台机器的真实内存、不改任何配置**，面板「PHP 设置」页那张账本用的是同一套算法 |
+| `GET /api/capacity/db` | 数据库这块的实情，三个数分开给：账上要多少（`pool_want`/`conns_want`）、配置文件里写着多少（`file_pool_mb`）、数据库现在跑着多少（`live_pool_mb`）。`applied` 是把「跑着的」和「账上的」比出来的，差 5% 内算对上；`need_restart` 为真表示文件改了但还没重启 |
+| `POST /api/capacity/db/apply` | 把账上的 `innodb_buffer_pool_size` 和 `max_connections` 写进正在用的那份 cnf 的 `[mysqld]` 段。写前备份、写后拿 `mariadbd --help` 预演，读不了就还原。**不重启**，重启后生效 |
+| `POST /api/capacity/db/restart` | 重启数据库让新值生效（会断开所有站点几秒）。起不来会把配置还原再起一次，不让机器停在连不上数据库的状态 |
 
 应用托管（反代纳管）这几条，也是 admin：
 

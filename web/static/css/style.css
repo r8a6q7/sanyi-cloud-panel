@@ -1156,6 +1156,12 @@ body.cmdk-open { overflow: hidden; }
   font-family: var(--mono); font-size: 12.5px; line-height: 1.65;
   overflow: auto; white-space: pre-wrap; word-break: break-all;
 }
+/* 数据库容量落地：账上算出一套、机器上跑着另一套，这块负责把两者的差摆出来 */
+.db-cap-box { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border-soft); font-size: var(--fs-sm); line-height: 1.85; color: var(--text-2); }
+.db-cap-box b { color: var(--text); }
+.db-cap-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: var(--sp-2); }
+.db-cap-note { margin-top: 4px; }
+.db-cap-box .warn-dot { color: #f59e0b; font-weight: 600; }
 /* 提示块底下的说明文字：小一号、灰一点、行距松一点 */
 .help-text { margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: 1.7; color: var(--text-2); }
 .help-text.flat { margin-top: 0; }   /* 放在 .row 里跟按钮并排时用 */
