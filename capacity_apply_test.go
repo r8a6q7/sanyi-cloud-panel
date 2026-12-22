@@ -189,3 +189,60 @@ pid-file=/run/mariadb/mariadb.pid
 		t.Fatalf("新键位置不对（pid=%d pool=%d galera注释=%d）：\n%s", iPid, iPool, iGal, got)
 	}
 }
+
+// 有些发行版把 MariaDB 专属设置全放在 [mariadb] 段，文件里根本没有 [mysqld]。
+// 这时候要写进已有的 [mariadb]，而不是另造一个 [mysqld] 段在人家文件里多开一块。
+func TestDBCapRenderMariadbSectionOnly(t *testing.T) {
+	raw := `[client]
+socket = /run/mysqld/mysqld.sock
+
+[mariadb]
+bind-address = 127.0.0.1
+datadir = /var/lib/mysql
+`
+	got := dbCapRender(raw, 512, 60)
+	if strings.Contains(got, "[mysqld]") {
+		t.Fatalf("文件里没有 [mysqld] 却造了一个：\n%s", got)
+	}
+	iMar := strings.Index(got, "[mariadb]")
+	iPool := strings.Index(got, "innodb_buffer_pool_size = 512M")
+	if iPool < 0 || iPool < iMar {
+		t.Fatalf("[mariadb] 段里没写进去：\n%s", got)
+	}
+	if !strings.Contains(got, "datadir = /var/lib/mysql") {
+		t.Fatalf("别人的键被删了：\n%s", got)
+	}
+}
+
+// 两个段里各写了一个不同的值（真配置里见过）：改完整份文件只能剩一行，
+// 否则 [mariadb] 覆盖 [mysqld]，用户看到两个数字会以为改了没生效。
+func TestDBCapRenderTwoSectionsOneValue(t *testing.T) {
+	raw := `[mysqld]
+innodb_buffer_pool_size = 128M
+datadir = /var/lib/mysql
+
+[mariadb]
+innodb_buffer_pool_size = 256M
+`
+	got := dbCapRender(raw, 410, 40)
+	if n := strings.Count(got, "innodb_buffer_pool_size"); n != 1 {
+		t.Fatalf("两个段加起来还有 %d 行 buffer pool：\n%s", n, got)
+	}
+	if n := strings.Count(got, "max_connections"); n != 1 {
+		t.Fatalf("max_connections 有 %d 行：\n%s", n, got)
+	}
+	if !strings.Contains(got, "innodb_buffer_pool_size = 410M") {
+		t.Fatalf("值不对：\n%s", got)
+	}
+	if !strings.Contains(got, "datadir = /var/lib/mysql") {
+		t.Fatalf("别人的键被删了：\n%s", got)
+	}
+	// 整份文件里不该还留着旧数字
+	if strings.Contains(got, "128M") || strings.Contains(got, "256M") {
+		t.Fatalf("旧值没清干净：\n%s", got)
+	}
+	// 再跑一遍必须一样
+	if again := dbCapRender(got, 410, 40); again != got {
+		t.Fatalf("两个段的场景不幂等：\n%s\n---\n%s", got, again)
+	}
+}

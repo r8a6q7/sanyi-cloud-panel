@@ -85,95 +85,113 @@ func dbCapKeyOf(line string) string {
 	return strings.ToLower(strings.TrimSpace(t[:i]))
 }
 
-// dbCapRender 生成改好的配置正文：把 [mysqld] 段里的两个键改成给定值。
+// dbCapRender 生成改好的配置正文：把数据库配置里的两个键改成给定值。
 //
 // 规则：
-//   - 段里有就地改（保持原位置，别人的注释和排版不动）；
-//   - 段里没有就加到段内**最后一个有效配置行**后面。这条是实测改出来的：
-//     一开始加在"下一个段头之前"，结果落到了段尾那堆 "# Galera-related
-//     settings" 注释底下，看着像 galera 的配置，读的人会犯迷糊；
-//   - 同一个键出现多次时只留一行：INI 是后者覆盖前者，留多行只会让人以为改了没生效。
+//   - 只认 [mysqld] 和 [mariadb] 两段（MariaDB 两个都读，[mariadb] 后读、会覆盖
+//     [mysqld]，所以两段都得当作"自己的地盘"）。跟 hardenMariaDBBindAt 认的段一致。
+//   - 段里有就地改（保持原位置，别人的注释和排版不动）。
+//   - 同一个键在整份文件里**只留一行**：两个段各写一个不同数字，读配置的人会
+//     以为改了没生效；INI 是后者覆盖前者，留多行只会添乱。
+//   - 段里都没有就加到主段最后一个有效配置行后面。这条是实测改出来的：一开始
+//     加在"下一个段头之前"，结果落到了段尾那堆 "# Galera-related settings"
+//     注释底下，看着像 galera 的配置，读的人会犯迷糊。
 func dbCapRender(raw string, poolMB, conns int64) string {
 	want := []struct{ key, val string }{
 		{dbCapPoolKey, strconv.FormatInt(poolMB, 10) + "M"},
 		{dbCapConnKey, strconv.FormatInt(conns, 10)},
 	}
-	lines := strings.Split(raw, "\n")
-
-	start := -1
-	for i, ln := range lines {
-		if strings.TrimSpace(strings.ToLower(ln)) == "[mysqld]" {
-			start = i
-			break
-		}
+	valOf := map[string]string{}
+	for _, w := range want {
+		valOf[w.key] = w.key + " = " + w.val
 	}
 	markLine := dbCapMark + "（总内存与连接数），换机器或改配置后可在面板上重算。"
+	lines := strings.Split(raw, "\n")
 
-	if start < 0 {
-		// 整份文件连 [mysqld] 都没有：单独补一段，末尾留空行。
-		out := strings.TrimRight(raw, "\n")
-		block := "\n\n[mysqld]\n" + markLine + "\n"
-		for _, w := range want {
-			block += w.key + " = " + w.val + "\n"
-		}
-		return out + block
+	isSection := func(t string) bool {
+		return strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]")
+	}
+	isEff := func(t string) bool {
+		return t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, ";")
 	}
 
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		t := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
-			end = i
+	// 主段：有 [mysqld] 就写 [mysqld]，只有 [mariadb] 就写 [mariadb]。
+	// 有些发行版把 MariaDB 专属设置全放 [mariadb]，那边另造一个 [mysqld]
+	// 段虽然也能用，但等于在人家文件里多开一块，不如写进已有的段。
+	mainName := ""
+	for _, ln := range lines {
+		low := strings.ToLower(strings.TrimSpace(ln))
+		if low == "[mysqld]" {
+			mainName = low
 			break
 		}
+		if low == "[mariadb]" && mainName == "" {
+			mainName = low
+		}
 	}
 
-	// 段内逐行过一遍：目标键就地改、重复的丢掉、别人的行一个不动
-	seg := make([]string, 0, end-start+4)
+	out := make([]string, 0, len(lines)+4)
 	done := map[string]bool{}
 	marked := false
-	lastEff := -1 // 段内最后一个真配置行在 seg 里的下标（注释、空行不算）
-	for i := start + 1; i < end; i++ {
-		ln := lines[i]
+	inTarget := false
+	inMain := false
+	mainStarted := false
+	mainLastEff := -1
+
+	for _, ln := range lines {
 		t := strings.TrimSpace(ln)
+		low := strings.ToLower(t)
+		if isSection(low) {
+			inTarget = low == "[mysqld]" || low == "[mariadb]"
+			inMain = inTarget && !mainStarted && low == mainName
+			if inMain {
+				mainStarted = true
+			}
+			out = append(out, ln)
+			continue
+		}
+		if !inTarget {
+			out = append(out, ln)
+			continue
+		}
 		if strings.HasPrefix(t, dbCapMark) {
-			// 原样保留在原位：丢掉再重放会让它每次跑到不同地方，点两下就不幂等了
-			seg = append(seg, ln)
+			// 原样留在原位：丢掉再重放会让它每次跑到不同地方，点两下就不幂等了
+			out = append(out, ln)
 			marked = true
 			continue
 		}
 		if key := dbCapKeyOf(ln); key != "" {
-			hit := false
-			for _, w := range want {
-				if key != w.key {
-					continue
+			if v, hit := valOf[key]; hit {
+				if done[key] {
+					continue // 整份文件只留一行
 				}
-				hit = true
-				if done[w.key] {
-					break // 同一个键后面又出现：丢掉，只留第一行
+				done[key] = true
+				out = append(out, v)
+				if inMain {
+					mainLastEff = len(out) - 1
 				}
-				done[w.key] = true
-				seg = append(seg, w.key+" = "+w.val)
-				lastEff = len(seg) - 1
-				break
+				continue
 			}
-			if !hit {
-				// 别人的键（datadir、socket、bind-address……）原样留下。
-				// 这里曾经写成"不管命中没命中都 continue"，把整段别的配置
-				// 全删了 —— 数据库会直接起不来，单测当场抓住。
-				seg = append(seg, ln)
-				lastEff = len(seg) - 1
+			// 别人的键（datadir、socket、bind-address……）原样留下。
+			// 这里曾经写成"不管命中没命中都跳过"，把整段别的配置全删了
+			// —— 数据库会直接起不来，单测当场抓住。
+			out = append(out, ln)
+			if inMain && isEff(t) {
+				mainLastEff = len(out) - 1
 			}
 			continue
 		}
-		seg = append(seg, ln)
-		if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, ";") {
-			lastEff = len(seg) - 1
+		out = append(out, ln)
+		if inMain && isEff(t) {
+			mainLastEff = len(out) - 1
 		}
 	}
 
 	add := make([]string, 0, 3)
-	if !marked {
+	if mainName == "" {
+		// 整份文件连 [mysqld] / [mariadb] 都没有：单独补一段
+		add = append(add, "", "[mysqld]")
+	} else if !marked {
 		add = append(add, markLine)
 	}
 	for _, w := range want {
@@ -181,23 +199,29 @@ func dbCapRender(raw string, poolMB, conns int64) string {
 			add = append(add, w.key+" = "+w.val)
 		}
 	}
-	if len(add) > 0 {
-		at := lastEff + 1
-		if at < 0 {
-			at = 0
-		}
-		next := make([]string, 0, len(seg)+len(add))
-		next = append(next, seg[:at]...)
-		next = append(next, add...)
-		next = append(next, seg[at:]...)
-		seg = next
-	}
 
-	out := make([]string, 0, len(lines)+4)
-	out = append(out, lines[:start+1]...)
-	out = append(out, seg...)
-	out = append(out, lines[end:]...)
-	return strings.Join(out, "\n")
+	if len(add) == 0 {
+		return strings.Join(out, "\n")
+	}
+	if mainName == "" {
+		body := strings.TrimRight(strings.Join(out, "\n"), "\n")
+		return body + "\n" + strings.Join(add, "\n") + "\n"
+	}
+	at := mainLastEff + 1
+	if at <= 0 {
+		// 主段里一行有效配置都没有：就接在主段头后面
+		for i, ln := range out {
+			if strings.ToLower(strings.TrimSpace(ln)) == mainName {
+				at = i + 1
+				break
+			}
+		}
+	}
+	next := make([]string, 0, len(out)+len(add))
+	next = append(next, out[:at]...)
+	next = append(next, add...)
+	next = append(next, out[at:]...)
+	return strings.Join(next, "\n")
 }
 
 // dbCapFileValues 从配置正文里读两个键的现值，读不到给 -1。
@@ -241,31 +265,31 @@ func dbCapCheck() (bool, string) {
 
 // dbCapWrite 把算好的值写进配置，写坏了立刻还原。**不重启**。
 // 返回的 prev 是改之前的正文，重启失败时要靠它退回去。
-func dbCapWrite(poolMB, conns int64) (path string, prev string, err error) {
+func dbCapWrite(poolMB, conns int64) (path string, prev string, changed bool, err error) {
 	path, err = dbCapTarget()
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	// #nosec G304 -- path 只来自写死的候选表
 	raw, rerr := os.ReadFile(path)
 	if rerr != nil {
-		return path, "", fmt.Errorf("读不到 %s：确认面板有 root 权限", path)
+		return path, "", false, fmt.Errorf("读不到 %s：确认面板有 root 权限", path)
 	}
 	prev = string(raw)
 	next := dbCapRender(prev, poolMB, conns)
 	if next == prev {
-		return path, prev, nil // 已经就是这个值，不用写
+		return path, prev, false, nil // 已经就是这个值，不用写
 	}
 
 	if _, code, werr := runRootStdinText("tee", []string{path}, next, dbCapOpTimeout); werr != nil || code != 0 {
-		return path, prev, fmt.Errorf("%s 没写进去，确认有 root 权限", path)
+		return path, prev, false, fmt.Errorf("%s 没写进去，确认有 root 权限", path)
 	}
 	// 写完立刻验：验不过就把原样放回去，一步都不多留
 	if ok, why := dbCapCheck(); !ok {
 		_, _, _ = runRootStdinText("tee", []string{path}, prev, dbCapOpTimeout)
-		return path, prev, fmt.Errorf("这份配置数据库读不了，已经还原：%s", why)
+		return path, prev, false, fmt.Errorf("这份配置数据库读不了，已经还原：%s", why)
 	}
-	return path, prev, nil
+	return path, prev, true, nil
 }
 
 // dbCapRestart 重启数据库并自检；起不来就还原配置再起一次。
@@ -387,18 +411,27 @@ func apiDBCapacityApply(w http.ResponseWriter, r *http.Request) {
 		failCode(w, codeBadParam, "这本账算出来的数据库份额是 0，先看看内存是不是读错了")
 		return
 	}
-	_, prev, err := dbCapWrite(poolWant, connsWant)
+	_, prev, changed, err := dbCapWrite(poolWant, connsWant)
 	if err != nil {
 		failCode(w, codeBadParam, err.Error())
 		return
 	}
-	// 把备份留在面板数据目录里：万一重启后要人工回退，用户手里得有一份原件
-	keepDBBackup(prev)
+	if changed {
+		// 待还原点：只给"重启失败时退回"用，每次覆盖
+		dbCapPendingSave(prev)
+		// 长期备份：只留第一次那份，是用户人工回退用的原件
+		keepDBBackup(prev)
+	}
+	msg := "写进去了。重启数据库之后生效——这一步会让所有网站断几秒钟，你点了才动"
+	if !changed {
+		msg = "配置里本来就是这个值，不用重写。想让数据库现在就用上，直接点重启"
+	}
 	okJSON(w, map[string]any{
 		"pool_mb":       poolWant,
 		"conns":         connsWant,
 		"db_budget_str": mbText(dbBudget),
-	}, "写进去了。重启数据库之后生效——这一步会让所有网站断几秒钟，你点了才动")
+		"changed":       changed,
+	}, msg)
 }
 
 // apiDBCapacityRestart 重启数据库让新值生效，起不来自动还原。
@@ -412,22 +445,71 @@ func apiDBCapacityRestart(w http.ResponseWriter, r *http.Request) {
 		failCode(w, codeBadParam, err.Error())
 		return
 	}
-	// #nosec G304 -- path 来自写死的候选表
-	raw, rerr := os.ReadFile(path)
-	if rerr != nil {
-		failCode(w, codeBadParam, "读不到配置 "+path+"，没法在失败时还原，这次不重启")
-		return
+	// 还原点必须是"写配置之前的样子"。当前文件里多半已经是新值了，
+	// 拿它当还原点等于没退——先用待还原点，没有再退到当前文件。
+	prev := dbCapPendingLoad()
+	if prev == "" {
+		// #nosec G304 -- path 来自写死的候选表
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			failCode(w, codeBadParam, "读不到配置 "+path+"，没法在失败时还原，这次不重启")
+			return
+		}
+		prev = string(raw)
 	}
-	if err := dbCapRestart(path, string(raw)); err != nil {
+	if err := dbCapRestart(path, prev); err != nil {
 		failCode(w, codeBadParam, err.Error())
 		return
 	}
+	dbCapPendingDrop()
 	pool, conns, _ := dbCapLive()
 	okJSON(w, map[string]any{
 		"pool_mb":  pool,
 		"conns":    conns,
 		"pool_str": mbText(pool),
 	}, "数据库重启好了，现在生效的是 "+mbText(pool)+" buffer pool、"+itoa(int(conns))+" 个连接")
+}
+
+// dbCapPendingPath 是"上一次写配置之前的样子"，专门给重启失败时还原用。
+//
+// 为什么不能直接拿"当前文件"当还原点：用户点了「写进配置」之后，文件里已经
+// 是新值了。这时候重启失败、拿当前文件去还原，还原出来的还是那份新值，等于
+// 什么都没退。必须留一份"写之前的"。
+func dbCapPendingPath() string {
+	if DataDir == "" {
+		return ""
+	}
+	return DataDir + "/db-conf-pending-restore.cnf"
+}
+
+// dbCapPendingSave 每次真写配置前，把改动前的正文存成待还原点（覆盖）。
+func dbCapPendingSave(prev string) {
+	p := dbCapPendingPath()
+	if p == "" || strings.TrimSpace(prev) == "" {
+		return
+	}
+	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304 -- 路径由面板自己的数据目录拼出
+}
+
+// dbCapPendingLoad 读待还原点；没有就返回空串，调用方自己退回当前文件。
+func dbCapPendingLoad() string {
+	p := dbCapPendingPath()
+	if p == "" {
+		return ""
+	}
+	// #nosec G304 -- 路径由面板自己的数据目录拼出
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// dbCapPendingDrop 重启成功之后清掉：下次别再拿这份老账当还原点。
+func dbCapPendingDrop() {
+	if p := dbCapPendingPath(); p != "" {
+		_ = os.Remove(p)
+	}
 }
 
 // keepDBBackup 把改动前的配置在面板数据目录里留一份。
