@@ -290,6 +290,12 @@ table.table { width: 100%; border-collapse: collapse; }
 .table tr:last-child td { border-bottom: none; }
 .table .mono { font-family: var(--mono); font-size: 12.5px; }
 
+/* 日志框：一次给 50 条，全铺出来就是三千多像素，整页一半是它。
+   卡头和「操作日志/登录日志」两个按钮留在原处，表体自己在框里滚，
+   表头钉在顶上，翻二十条也知道在看哪一列。 */
+.log-scroll { max-height: 420px; overflow: auto; }
+.log-scroll .table thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+
 /* 标签 */
 .tag {
   display: inline-flex; align-items: center; gap: 6px;
