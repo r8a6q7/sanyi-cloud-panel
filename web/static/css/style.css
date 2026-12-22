@@ -934,8 +934,21 @@ details.fold .fold-body b { color: var(--text); }
 .tab-pane.on { display: block; }
 /* 手机上一行放不下四个，就换行摊开，别让人猜右边还有没有 */
 @media (max-width: 720px) {
-  .tab-bar { flex-wrap: wrap; overflow: visible; }
-  .tab-bar a { padding: 8px 10px; font-size: 13.5px; }
+  /* 摊成 3+1 时第二行孤零零一个，看着像坏了。四个正好铺成 2×2 四块，
+     整整齐齐一眼看全；手机上不拉横滑，也不靠下划线暗示，改成卡片块。 */
+  .tab-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    border-bottom: 0; margin: 14px 0;
+  }
+  .tab-bar a {
+    padding: 10px 6px; font-size: 13.5px; text-align: center;
+    border: 1px solid var(--border-soft); border-radius: var(--radius-s);
+    margin-bottom: 0; background: var(--panel);
+  }
+  .tab-bar a.on {
+    border-color: var(--accent); color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 /* 通知那一页就一张表单，拉满整屏反而难读，收一收宽度 */
