@@ -2,7 +2,7 @@
 500 0
 agree 7
 apps 10
-backup 92
+backup 48
 base 2
 client_base 2
 client_help 0
@@ -21,7 +21,7 @@ login 0
 logs 0
 migrate 23
 php 60
-settings 174
+settings 91
 sites 81
 ssl 35
 trash 4

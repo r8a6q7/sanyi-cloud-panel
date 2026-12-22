@@ -271,7 +271,8 @@ fi
 
 # ---------- 3. CHANGELOG（只提醒） ----------
 if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-	changed=$(git diff --name-only HEAD~1 HEAD 2>/dev/null)
+	# 上一次提交 + 还没提交的改动一起看：改到一半跑检查时也要提醒到
+	changed=$(git diff --name-only HEAD~1 HEAD 2>/dev/null; git status --porcelain 2>/dev/null | awk '{print $NF}')
 	code=0
 	changelog=0
 	for f in $changed; do
