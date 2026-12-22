@@ -1007,6 +1007,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /ssl", pageAuth(handleSSL))
 	mux.HandleFunc("GET /docker", pageAuthAdmin(handleDocker))
 	mux.HandleFunc("GET /apps", pageAuthAdmin(handleApps))
+	// 应用托管：反代规则由面板生成、发布、启动自检补建
+	mux.HandleFunc("GET /hosting", pageAuthAdmin(handleHosting))
 	mux.HandleFunc("GET /php", pageAuthAdmin(handlePHP))
 	mux.HandleFunc("GET /settings", pageAuthAdmin(handleSettings))
 	// 使用说明：说明书编在二进制里，客户账号看不到（讲的全是管理区怎么用）
@@ -1040,6 +1042,10 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/system/processes", apiAuth(adminOnly(apiSystemProcesses)))
 
 	// API - 网站
+	mux.HandleFunc("GET /api/apps", apiAuth(adminOnly(apiAppList)))
+	mux.HandleFunc("POST /api/apps", apiAuth(adminOnly(apiAppCreate)))
+	mux.HandleFunc("POST /api/apps/{id}/delete", apiAuth(adminOnly(apiAppDelete)))
+	mux.HandleFunc("POST /api/apps/{id}/republish", apiAuth(adminOnly(apiAppRepublish)))
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
 	// PHP 设置页：读/改 php.ini 和进程池。改系统文件的活，只给管理员
 	mux.HandleFunc("GET /api/php/settings", apiAuth(adminOnly(apiPHPSettings)))

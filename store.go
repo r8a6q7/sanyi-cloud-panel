@@ -82,6 +82,20 @@ type Site struct {
 	CertText  string `json:"cert_text,omitempty"`
 }
 
+// App 是「应用托管」里的一条：一条反代规则（一期），二期会有常驻进程。
+// Name 同时进文件名（app-<name>.conf）和 nginx 配置，字符集由 appNameRe 把关。
+type App struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"` // proxy：反代到本机某个端口
+	Domain string `json:"domain"`
+	// Path 是挂载路径前缀，"/" 表示整个域名都给这个应用。
+	Path      string `json:"path"`
+	Target    string `json:"target"` // 127.0.0.1:端口
+	Status    int    `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
 type Database struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
@@ -289,10 +303,12 @@ type Store struct {
 	Diags         []DiagItem     `json:"diagnostic_items"`
 	Tokens        []APIToken     `json:"api_tokens,omitempty"`
 	// AIDeploy 是每个站的 AI 部署开关和模式。默认没有记录 = 关闭 + 只检查。
-	AIDeploy  []AIDeploySetting `json:"ai_deploy,omitempty"`
-	Customers []Customer        `json:"customers,omitempty"`
-	Renewals  []Renewal         `json:"renewals,omitempty"`
-	Notices   []Announcement    `json:"notices,omitempty"`
+	AIDeploy []AIDeploySetting `json:"ai_deploy,omitempty"`
+	// Apps 应用托管：反代规则由面板生成、发布、启动自检补建。
+	Apps      []App          `json:"apps,omitempty"`
+	Customers []Customer     `json:"customers,omitempty"`
+	Renewals  []Renewal      `json:"renewals,omitempty"`
+	Notices   []Announcement `json:"notices,omitempty"`
 	// MailQueue 待发的信；MailLogs 发过的信（只留最近 50 条）。
 	MailQueue []MailQueueItem   `json:"mail_queue,omitempty"`
 	MailLogs  []MailLog         `json:"mail_logs,omitempty"`
