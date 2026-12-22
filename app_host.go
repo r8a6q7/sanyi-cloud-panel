@@ -339,6 +339,9 @@ func appPayload(a App) map[string]any {
 		"target":     a.Target,
 		"up":         appTargetUp(a.Target),
 		"created_at": a.CreatedAt,
+		"run":        a.Run,
+		"command":    a.Command,
+		"workdir":    a.WorkDir,
 	}
 }
 
@@ -392,16 +395,72 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 两条路：自己跑（面板只管反代），或者面板替你管（建 systemd 单元、开机自启、
+	// 崩了自动拉起）。不写 run 就按"自己跑"算，跟老版本行为一致。
+	run := strings.TrimSpace(strVal(m, "run"))
+	if run == "" {
+		run = appSvcRunManual
+	}
+	var cmd, wd string
+	if run == appSvcRunService {
+		cmd = strings.TrimSpace(strVal(m, "command"))
+		wd = strings.TrimSpace(strVal(m, "workdir"))
+		if !appSvcSystemdReady() {
+			failJSON(w, "这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。改成「自己跑」照样能用反代", 1)
+			return
+		}
+		// 全部校验放在动系统之前：等建完用户、写完单元才发现命令写错，留下的是一堆残渣
+		argv, cerr := appSvcSplitCommand(cmd)
+		if cerr != nil {
+			failJSON(w, cerr.Error(), 1)
+			return
+		}
+		if st, serr := os.Stat(argv[0]); serr != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+			failJSON(w, "找不到可执行文件「"+argv[0]+"」。第一个词要写程序的完整路径，且它得真的有执行权限", 1)
+			return
+		}
+		if werr := appSvcValidateWorkDir(wd); werr != nil {
+			failJSON(w, werr.Error(), 1)
+			return
+		}
+		if st, serr := os.Stat(filepath.Clean(wd)); serr != nil || !st.IsDir() {
+			failJSON(w, "工作目录「"+wd+"」不存在。先把程序代码放上去，再回来挂", 1)
+			return
+		}
+	} else if run != appSvcRunManual {
+		failJSON(w, "不认识这种方式："+run, 1)
+		return
+	}
+
 	a := App{Name: name, Kind: "proxy", Domain: domain, Path: path, Target: target,
-		Status: 1, CreatedAt: now()}
+		Status: 1, CreatedAt: now(), Run: run, Command: cmd, WorkDir: wd}
 	a.ID = db.next("apps")
 	if err := publishApp(a); err != nil {
 		failJSON(w, "配置没发出去："+err.Error(), 1)
 		return
 	}
+	if run == appSvcRunService {
+		managed := 1
+		for _, o := range db.Apps {
+			if o.Run == appSvcRunService {
+				managed++
+			}
+		}
+		if err := appSvcInstall(a, managed); err != nil {
+			// 服务没装成，反代配置也别留着：留一半比两样都不留更难查
+			_ = unpublishNginx(appConfPrefix + a.Name)
+			_ = os.Remove(appLocalConf(a.Name))
+			failJSON(w, "反代配好了，但进程没管起来："+err.Error(), 1)
+			return
+		}
+	}
 	db.Apps = append(db.Apps, a)
 	db.logOp(sessionOf(r).Username, "新建应用", "反代应用 "+a.Name+" → "+a.Target)
-	okJSON(w, appPayload(a), "建好了。记得这个程序要自己跑起来、只听 127.0.0.1，访客才能打开")
+	msg := "建好了。记得这个程序要自己跑起来、只听 127.0.0.1，访客才能打开"
+	if run == appSvcRunService {
+		msg = "建好了，程序已经按你的命令起来了，开机也会自己起。崩了 3 秒内会自己拉回来"
+	}
+	okJSON(w, appPayload(a), msg)
 }
 
 // apiAppDelete 删一条应用：先摘系统配置，再删本地文件，最后删台账。
@@ -420,6 +479,11 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := db.Apps[idx]
+	// 先停服务再摘配置：服务还在跑着、反代却没了，访客看到的是 502，
+	// 比"直接打不开"更难判断发生了什么。
+	if a.Run == appSvcRunService {
+		appSvcUninstall(a.Name)
+	}
 	if err := unpublishNginx(appConfPrefix + a.Name); err != nil {
 		failJSON(w, "系统里的反代配置没摘干净，先别删："+err.Error(), 1)
 		return

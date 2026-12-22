@@ -94,6 +94,15 @@ type App struct {
 	Target    string `json:"target"` // 127.0.0.1:端口
 	Status    int    `json:"status"`
 	CreatedAt string `json:"created_at"`
+
+	// 下面三项只在 Run == "service" 时有意义（Run 为空按 manual 算，兼容老台账）。
+	//   manual ：程序由用户自己起（nohup、screen、他自己的守护），面板只做反代。
+	//   service：面板生成一个 systemd 单元，负责开机自启、崩了自动拉起、能看日志能停。
+	// 分这两种是因为"我自己的程序我知道怎么起"和"你帮我管着别死"是两回事，
+	// 不能替用户拍板。
+	Run     string `json:"run,omitempty"`
+	Command string `json:"command,omitempty"` // 启动命令，第一个词必须是绝对路径
+	WorkDir string `json:"workdir,omitempty"` // 工作目录
 }
 
 type Database struct {

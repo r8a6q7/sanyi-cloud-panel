@@ -1,0 +1,493 @@
+package main
+
+// 应用托管（一期后半）：面板替你把常驻程序管起来。
+//
+// 一期前半（app_host.go）只做反代：程序由用户自己跑，面板生成一段 nginx 配置转发过去。
+// 这留下两个口子：机器一重启，程序不会自己起来；程序崩了，没人拉它。页面上只能写
+// "记得自己跑起来"，等于把最要紧的活又还给用户。这个文件补的就是这两条。
+//
+// 一条应用变成 systemd 单元 `sanyi-app-<名字>.service`：
+//   - 开机自启（WantedBy=multi-user.target）
+//   - 崩了 3 秒后自动拉起（Restart=always）
+//   - 日志进 journald，面板给个入口看最近几行
+//   - 跑在专用系统用户下，**不是 root**
+//
+// 安全口径（这块是拿真命令在系统上执行，必须写死）：
+//   1. 专用用户 `sanyi-app-<名字>`：useradd --system、不给 home、shell 是 nologin。
+//      用户的程序出问题只坏它自己的东西，动不了面板和别人的站。
+//   2. ExecStart 不经 shell：systemd 直接 exec，`;` `&&` `|` `>` 都不是命令分隔符。
+//      这是 systemd 白送的一层保护，比我们自己写过滤器可靠。
+//   3. 命令里不许有换行 / `%` / `$`。换行能往 unit 里注入新指令；`%` 会被 systemd
+//      当 specifier 展开；`$` 会被它拿 Environment 替换——三个都会让"你看到的命令"
+//      和"真正执行的命令"不是一条，出问题查不明白。
+//   4. 第一个词必须是**绝对路径**且当前存在、可执行。相对路径在 systemd 里本来就不
+//      认（除非写 ExecSearchPath），在这里拦下比让它开机失败好。
+//   5. 工作目录必须落在 /www、/opt、/srv、/home 下面，且不许是这些根本身。
+//      /etc、/root、/usr、/var 一律不收——把程序的工作目录设在 /etc 里，
+//      等于给了一个能改系统配置的落脚点。
+//   6. 资源上限走 cgroup（MemoryMax），用内存账里"应用预留"那一份按应用数分摊。
+//      算不出来就不写，宁可不管也不能瞎写一个把程序饿死的数。
+//   7. 面板永远不替用户改程序的代码和依赖，只负责"起、停、看日志"。
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// appSvcPrefix 单元名与系统用户名的统一前缀。带 sanyi 是为了在
+	// `systemctl list-units` 和 `id` 的输出里一眼分清哪些是面板管的。
+	appSvcPrefix = "sanyi-app-"
+
+	appSvcRunManual  = "manual"
+	appSvcRunService = "service"
+
+	appSvcOpTimeout = 30 * time.Second
+
+	// appSvcWorkDirRoots 允许当工作目录的根。只收"放应用代码"的地方。
+	appSvcWorkDirRoots = "/www,/opt,/srv,/home"
+)
+
+// appSvcUnitName 单元名。名字本身在建应用时已经限死字符集（小写字母数字短横线），
+// 这里不再二次校验，但所有出口都走这个函数，避免有一处忘了加前缀。
+func appSvcUnitName(name string) string { return appSvcPrefix + name + ".service" }
+
+// appSvcUserName 专用系统用户名。systemd 里 User= 用这个名字。
+func appSvcUserName(name string) string { return appSvcPrefix + name }
+
+// appSvcUnitPath 单元文件路径。做成变量是为了让测试能指到临时目录，
+// 真往 /etc/systemd/system 写就是拿测试机当试验田。
+var appSvcUnitPathFn = func(name string) string {
+	return filepath.Join("/etc/systemd/system", appSvcUnitName(name))
+}
+
+// appSvcSystemctl 调 systemctl 的出口，测试换掉它就不用真动服务管理。
+var appSvcSystemctl = func(args ...string) (string, int, error) {
+	return runRoot("systemctl", args, appSvcOpTimeout)
+}
+
+// appSvcRun 跑一条普通命令的出口（useradd、id、journalctl 这些）。
+var appSvcRun = func(bin string, args ...string) (string, int, error) {
+	return runRoot(bin, args, appSvcOpTimeout)
+}
+
+// appSvcSystemdReady 这台机器有没有在跑 systemd。
+// 判据跟 firewall_persist.go 一致：看 /run/systemd/system 这个目录，
+// 而不是看 systemctl 命令在不在——容器里常常装了命令但没有 systemd 当 1 号进程。
+var appSvcSystemdReady = func() bool {
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		return false
+	}
+	_, err := exec.LookPath("systemctl")
+	return err == nil
+}
+
+// appSvcSplitCommand 把用户填的命令拆成 argv，并且**替 systemd 挡住注入**。
+//
+// 只做三件事：拒绝换行 / % / $，按空白拆分（支持单双引号包住带空格的参数），
+// 第一个词必须是绝对路径。不做变量展开、不做重定向——那些明确不支持，
+// 在报错里说清楚，而不是"看着支持了其实没生效"。
+func appSvcSplitCommand(cmd string) ([]string, error) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return nil, fmt.Errorf("启动命令不能空着，比如 /usr/bin/node /www/myapp/app.js")
+	}
+	if strings.ContainsAny(cmd, "\n\r") {
+		return nil, fmt.Errorf("启动命令里不能有换行。要跑多条命令请自己写成一个脚本，这里只填一条")
+	}
+	if strings.Contains(cmd, "%") {
+		return nil, fmt.Errorf("启动命令里不能有百分号（systemd 会把它当特殊符号展开）。确实需要就写进脚本里")
+	}
+	if strings.Contains(cmd, "$") {
+		return nil, fmt.Errorf("启动命令里不能有美元符（systemd 不会像 shell 那样展开变量，写了反而和你以为的不一样）。需要变量就写进启动脚本")
+	}
+
+	var argv []string
+	var cur strings.Builder
+	var quote byte
+	started := false
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+				continue
+			}
+			cur.WriteByte(c)
+		case c == '\'' || c == '"':
+			quote = c
+			started = true
+		case c == ' ' || c == '\t':
+			if started {
+				argv = append(argv, cur.String())
+				cur.Reset()
+				started = false
+			}
+		default:
+			cur.WriteByte(c)
+			started = true
+		}
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("启动命令里的引号没配对")
+	}
+	if started {
+		argv = append(argv, cur.String())
+	}
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("启动命令是空的")
+	}
+	if !strings.HasPrefix(argv[0], "/") {
+		return nil, fmt.Errorf("第一个词要写程序的完整路径，比如 /usr/bin/node，不能只写 node")
+	}
+	return argv, nil
+}
+
+// appSvcValidateWorkDir 工作目录必须是绝对路径、落在允许的根下面、且不是根本身。
+func appSvcValidateWorkDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return fmt.Errorf("要填工作目录，就是程序启动时所在的那个文件夹，比如 /www/myapp")
+	}
+	if !strings.HasPrefix(dir, "/") {
+		return fmt.Errorf("工作目录要写完整路径，从 / 开头")
+	}
+	if strings.Contains(dir, "..") {
+		return fmt.Errorf("工作目录里不能有 ..")
+	}
+	clean := filepath.Clean(dir)
+	colon := false
+	for _, root := range strings.Split(appSvcWorkDirRoots, ",") {
+		if clean == root {
+			return fmt.Errorf("工作目录不能是 %s 本身，要指到具体那个程序目录，比如 %s/myapp", root, root)
+		}
+		if strings.HasPrefix(clean, root+"/") {
+			colon = true
+		}
+	}
+	if !colon {
+		return fmt.Errorf("工作目录要放在 %s 下面。放在 /etc、/root、/usr、/var 这些地方不收——程序出问题时不该能碰到系统本身",
+			strings.ReplaceAll(appSvcWorkDirRoots, ",", " 或 "))
+	}
+	return nil
+}
+
+// appSvcMemMB 这条应用该给多少内存上限。
+//
+// 用内存账里"应用/常驻进程预留"那一份，按当前要管的应用条数均分。
+// 不做"每条单独配"是因为 2G 的小机器上用户根本算不动这个账，而内存账已经算过一次了。
+// 算不出来（读不到内存）就返回 0，调用方就不写 MemoryMax——宁可不管，也不能瞎给一个。
+func appSvcMemMB(managed int) int64 {
+	if managed <= 0 {
+		managed = 1
+	}
+	total, _ := readMemInfo()
+	if total <= 0 {
+		return 0
+	}
+	b := splitMemoryBudget(total, true)
+	if b.AppMB <= 0 {
+		return 0
+	}
+	per := b.AppMB / int64(managed)
+	if per < appSvcMemFloorMB {
+		per = appSvcMemFloorMB
+	}
+	return per
+}
+
+// appSvcMemFloorMB 单条应用的下限。低于这个数，Node/Java 这类程序一起来就被 OOM 杀掉，
+// 给了等于没给，反而让人以为"面板给了 32M 所以它老死"。
+const appSvcMemFloorMB = 64
+
+// appSvcRenderUnit 生成单元文件正文。
+//
+// 只写必要项：起得来、崩了能拉起、日志能看、权限收住。不写 CPUQuota、不写 IO 权重——
+// 这些得按实测调，没实测参数就是拍脑袋，先不给。
+func appSvcRenderUnit(a App, memMB int64) (string, error) {
+	argv, err := appSvcSplitCommand(a.Command)
+	if err != nil {
+		return "", err
+	}
+	if err := appSvcValidateWorkDir(a.WorkDir); err != nil {
+		return "", err
+	}
+	workDir := filepath.Clean(strings.TrimSpace(a.WorkDir))
+	user := appSvcUserName(a.Name)
+
+	var b strings.Builder
+	b.WriteString("[Unit]\n")
+	b.WriteString("Description=三亿控云面板应用：" + a.Name + "\n")
+	// 网络起来再起程序：程序多半要监听端口，网络栈没好就绑不上
+	b.WriteString("After=network.target\n")
+	b.WriteString("\n[Service]\n")
+	b.WriteString("Type=simple\n")
+	b.WriteString("User=" + user + "\n")
+	b.WriteString("Group=" + user + "\n")
+	b.WriteString("WorkingDirectory=" + workDir + "\n")
+	b.WriteString("ExecStart=" + strings.Join(argv, " ") + "\n")
+	// 崩了 3 秒后拉起。RestartSec 太长会让"kill 掉 30 秒内回来"这条验收不过，
+	// 太短又会在程序启动就崩时疯狂重启刷日志，3 秒是折中。
+	b.WriteString("Restart=always\n")
+	b.WriteString("RestartSec=3\n")
+	b.WriteString("StandardOutput=journal\n")
+	b.WriteString("StandardError=journal\n")
+	// 安全收口：不提权、独立 /tmp、系统目录只读。
+	// 不加 ProtectHome：工作目录允许放在 /home 下，加了会直接起不来。
+	b.WriteString("NoNewPrivileges=yes\n")
+	b.WriteString("PrivateTmp=yes\n")
+	b.WriteString("ProtectSystem=full\n")
+	if memMB > 0 {
+		b.WriteString("MemoryMax=" + strconv.FormatInt(memMB, 10) + "M\n")
+	}
+	b.WriteString("\n[Install]\n")
+	b.WriteString("WantedBy=multi-user.target\n")
+	return b.String(), nil
+}
+
+// appSvcEnsureUser 建专用系统用户。已经有了就跳过（幂等，方便重装）。
+func appSvcEnsureUser(name string) error {
+	user := appSvcUserName(name)
+	if out, code, err := appSvcRun("id", "-u", user); err == nil && code == 0 && strings.TrimSpace(out) != "" {
+		return nil
+	}
+	// --system：系统用户，不占普通用户的 uid 段
+	// --no-create-home：不建家目录，工作目录是用户自己指定的那个
+	// --shell nologin：登不进去。这个用户只用来"降权跑程序"，不该有登录能力
+	out, code, err := appSvcRun("useradd", "--system", "--no-create-home",
+		"--shell", "/usr/sbin/nologin", "--comment", "三亿控云面板应用 "+name, user)
+	if err != nil || code != 0 {
+		return fmt.Errorf("建专用用户 %s 失败：%s", user, firstLine(out))
+	}
+	return nil
+}
+
+// appSvcRemoveUser 删专用用户。程序文件不删（那是用户的代码）。
+func appSvcRemoveUser(name string) {
+	_, _, _ = appSvcRun("userdel", appSvcUserName(name))
+}
+
+// appSvcInstall 把一条应用装成服务：建用户 → 写单元 → daemon-reload → enable → 重启。
+//
+// 为什么最后是 restart 而不是 start：重装（改命令、改目录）时服务可能已经在跑，
+// 光 start 不会重新读单元文件，用户会以为改了没生效。
+func appSvcInstall(a App, managed int) error {
+	if !appSvcSystemdReady() {
+		return fmt.Errorf("这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。程序可以自己跑，反照样样能用")
+	}
+	body, err := appSvcRenderUnit(a, appSvcMemMB(managed))
+	if err != nil {
+		return err
+	}
+	if err := appSvcEnsureUser(a.Name); err != nil {
+		return err
+	}
+	path := appSvcUnitPathFn(a.Name)
+	if _, code, werr := runRootStdinText("tee", []string{path}, body, appSvcOpTimeout); werr != nil || code != 0 {
+		return fmt.Errorf("单元文件没写进去：确认面板有 root 权限")
+	}
+	if _, code, err := appSvcSystemctl("daemon-reload"); err != nil || code != 0 {
+		return fmt.Errorf("systemd 没重新加载配置（daemon-reload 失败）")
+	}
+	unit := appSvcUnitName(a.Name)
+	if _, code, err := appSvcSystemctl("enable", unit); err != nil || code != 0 {
+		return fmt.Errorf("设开机自启失败：%s", unit)
+	}
+	if out, code, err := appSvcSystemctl("restart", unit); err != nil || code != 0 {
+		return fmt.Errorf("启动失败：%s", firstLine(out))
+	}
+	return nil
+}
+
+// appSvcUninstall 摘掉服务：先停再 disable，最后删单元。
+// 顺序有讲究：先 disable 再 stop 的话，中间这几百毫秒里如果机器刚好重启，它会又起来。
+func appSvcUninstall(name string) {
+	if !appSvcSystemdReady() {
+		return
+	}
+	unit := appSvcUnitName(name)
+	_, _, _ = appSvcSystemctl("stop", unit)
+	_, _, _ = appSvcSystemctl("disable", unit)
+	_ = os.Remove(appSvcUnitPathFn(name))
+	_, _, _ = appSvcSystemctl("daemon-reload")
+	appSvcRemoveUser(name)
+}
+
+// appSvcState 当前跑到哪一步了。page 上要的是"活着没有、吃了多少内存、重启过几次"。
+type appSvcState struct {
+	Enabled   bool   `json:"enabled"`
+	Active    string `json:"active"`   // active / inactive / failed / activating
+	Sub       string `json:"sub"`      // running / dead / failed
+	PID       int    `json:"pid"`      // 0 表示没在跑
+	MemMB     int64  `json:"mem_mb"`   // 当前占用，0 表示没在跑或读不到
+	Restarts  int    `json:"restarts"` // 自动拉起过几次。>0 说明它崩过，这事得让人看见
+	UnitFound bool   `json:"unit_found"`
+}
+
+// appSvcReadState 问 systemd 要状态。
+// 一次 `systemctl show` 把要的都取回来，不分别调 is-active / show / status——
+// 页面上一次列十几个应用，每个调三次会很慢。
+func appSvcReadState(name string) appSvcState {
+	st := appSvcState{}
+	if !appSvcSystemdReady() {
+		return st
+	}
+	unit := appSvcUnitName(name)
+	out, code, err := appSvcSystemctl("show", unit,
+		"-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
+		"-p", "MainPID", "-p", "NRestarts", "-p", "UnitFileState")
+	if err != nil || code != 0 {
+		return st
+	}
+	for _, ln := range strings.Split(out, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(ln), "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "LoadState":
+			st.UnitFound = v == "loaded"
+		case "ActiveState":
+			st.Active = v
+		case "SubState":
+			st.Sub = v
+		case "MainPID":
+			st.PID, _ = strconv.Atoi(v)
+		case "NRestarts":
+			st.Restarts, _ = strconv.Atoi(v)
+		case "UnitFileState":
+			st.Enabled = v == "enabled"
+		}
+	}
+	if st.PID > 0 {
+		st.MemMB = appSvcRSSMB(st.PID)
+	}
+	return st
+}
+
+// appSvcRSSMB 读进程实际吃了多少内存（MB）。
+// 读 /proc/<pid>/status 的 VmRSS：这是"真占了多少物理内存"，不是 cgroup 的限额，
+// 用户想知道的正是前者。读不到就返回 0，页面上显示"—"，不猜。
+func appSvcRSSMB(pid int) int64 {
+	// #nosec G304 -- pid 来自 systemctl 报的 MainPID，是数字
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		return 0
+	}
+	for _, ln := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(ln, "VmRSS:") {
+			continue
+		}
+		f := strings.Fields(ln)
+		if len(f) < 2 {
+			return 0
+		}
+		kb, _ := strconv.ParseInt(f[1], 10, 64)
+		return kb / 1024
+	}
+	return 0
+}
+
+// appSvcLogs 最近几行日志。带上 -n 条数上限，不许一次拉几千行把页面卡死。
+// 不加 --no-pager：journalctl 非 TTY 时本来就不分页，加了反而在老版本上不认这个参数。
+func appSvcLogs(name string, lines int) string {
+	if !appSvcSystemdReady() {
+		return ""
+	}
+	if lines <= 0 || lines > 500 {
+		lines = 200
+	}
+	out, _, _ := appSvcRun("journalctl", "-u", appSvcUnitName(name),
+		"-n", strconv.Itoa(lines), "--no-hostname", "-o", "cat")
+	return out
+}
+
+// ─────────────────────────── HTTP ───────────────────────────
+
+// appSvcOf 按 id 找应用，找不到就回 404，顺手把"要不要管进程"一起判了。
+func appSvcOf(w http.ResponseWriter, r *http.Request) (App, bool) {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+	for _, a := range db.Apps {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	failJSON(w, "没有这个应用", 1)
+	return App{}, false
+}
+
+// apiAppServiceState 一条应用的进程状态。前端列表里每一行都要问一次，
+// 所以这里只读 systemd，不去探端口（探端口走 /api/apps 那边已有的逻辑）。
+func apiAppServiceState(w http.ResponseWriter, r *http.Request) {
+	a, ok := appSvcOf(w, r)
+	if !ok {
+		return
+	}
+	out := map[string]any{
+		"managed": a.Run == appSvcRunService,
+		"command": a.Command,
+		"workdir": a.WorkDir,
+	}
+	if a.Run == appSvcRunService {
+		st := appSvcReadState(a.Name)
+		out["state"] = st
+	}
+	okJSON(w, out, "")
+}
+
+// apiAppServiceAction 起 / 停 / 重启。三个动作走同一个入口，
+// 是因为它们的校验和返回都一样，分成三个 handler 只会多三份重复代码。
+func apiAppServiceAction(w http.ResponseWriter, r *http.Request) {
+	a, ok := appSvcOf(w, r)
+	if !ok {
+		return
+	}
+	if a.Run != appSvcRunService {
+		failJSON(w, "这条应用是「自己跑」的，面板不管它的进程。要让我管，先改成「面板托管」", 1)
+		return
+	}
+	act := strings.TrimSpace(r.PathValue("action"))
+	switch act {
+	case "start", "stop", "restart":
+	default:
+		failJSON(w, "不认这个动作："+act, 1)
+		return
+	}
+	if !appSvcSystemdReady() {
+		failJSON(w, "这台机器没有在跑 systemd，管不了进程", 1)
+		return
+	}
+	out, code, err := appSvcSystemctl(act, appSvcUnitName(a.Name))
+	if err != nil || code != 0 {
+		failJSON(w, "操作没成功："+firstLine(out), 1)
+		return
+	}
+	db.logOp(sessionOf(r).Username, "应用进程", act+" "+a.Name)
+	word := map[string]string{"start": "起来了", "stop": "停了", "restart": "重启了"}[act]
+	okJSON(w, map[string]any{"action": act}, "「"+a.Name+"」"+word)
+}
+
+// apiAppServiceLogs 看日志。默认 200 行，前端可以传 lines 但要夹在 1~500 之间。
+func apiAppServiceLogs(w http.ResponseWriter, r *http.Request) {
+	a, ok := appSvcOf(w, r)
+	if !ok {
+		return
+	}
+	if a.Run != appSvcRunService {
+		failJSON(w, "这条应用是「自己跑」的，面板手上没有它的日志", 1)
+		return
+	}
+	n, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	text := appSvcLogs(a.Name, n)
+	if strings.TrimSpace(text) == "" {
+		text = "（还没有日志。程序刚起来、或者它自己什么都没输出，都可能这样）"
+	}
+	okJSON(w, map[string]any{"log": text}, "")
+}

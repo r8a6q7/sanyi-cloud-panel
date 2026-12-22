@@ -1156,6 +1156,9 @@ body.cmdk-open { overflow: hidden; }
   font-family: var(--mono); font-size: 12.5px; line-height: 1.65;
   overflow: auto; white-space: pre-wrap; word-break: break-all;
 }
+/* 应用托管：托管应用的进程状态那一行（状态标 + 内存 + 拉起次数 + 启停按钮） */
+.svc-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.svc-note { margin-top: 10px; font-size: var(--fs-sm); color: var(--text-3); }
 /* 数据库容量落地：账上算出一套、机器上跑着另一套，这块负责把两者的差摆出来 */
 .db-cap-box { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border-soft); font-size: var(--fs-sm); line-height: 1.85; color: var(--text-2); }
 .db-cap-box b { color: var(--text); }

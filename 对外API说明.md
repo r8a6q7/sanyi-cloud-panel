@@ -291,6 +291,10 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账 |
 | `POST /api/apps/{id}/delete` | 删一条：先从 nginx 摘配置并重载，成功后才删记录 |
 | `POST /api/apps/{id}/republish` | 按台账重发配置（换了证书、改了路径之后用） |
+| `GET /api/apps/{id}/service` | 看这条应用的进程状态。`managed` 表示面板管不管它的进程；管的话 `state` 里有 `active`/`sub`/`pid`/`mem_mb`/`restarts`（自动拉起过几次，>0 说明它崩过） |
+| `POST /api/apps/{id}/service/{action}` | 启停进程，`action` 取 `start`/`stop`/`restart`。只在应用是「面板托管」时可用 |
+| `GET /api/apps/{id}/service/logs` | 最近日志，`?lines=200`（夹在 1~500 之间），走 journald |
+| — | 上面三条要配 `POST /api/apps` 里的 `"run":"service"`：同时要传 `command`（第一个词必须是可执行文件的**绝对路径**，不许带换行、`%`、`$`）和 `workdir`（只能在 `/www`、`/opt`、`/srv`、`/home` 下面）。不传 `run` 等于 `"manual"`，面板只做反代不管进程 |
 
 首页「今天要做什么」那几条提示，可以让人先在页面上收起来，也有接口：
 

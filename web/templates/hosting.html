@@ -49,6 +49,20 @@
       '<div class="field"><label>后端端口</label>' +
       '<input id="ap-target" placeholder="3000" autocomplete="off" spellcheck="false">' +
       '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1</div></div>' +
+      '<div class="field"><label>这个程序谁来起</label>' +
+      '<select id="ap-run">' +
+      '<option value="manual">我自己跑（面板只做转发）</option>' +
+      '<option value="service">让面板管着（开机自启、崩了自己拉回来）</option>' +
+      "</select>" +
+      '<div class="hint">让面板管，它会建一个系统服务，用专用账号跑你的程序——不是 root，出事碰不到系统和别人的站</div></div>' +
+      "</div>" +
+      '<div id="ap-svc" hidden>' +
+      '<div class="field"><label>启动命令</label>' +
+      '<input id="ap-command" placeholder="/usr/bin/node /www/myapp/app.js" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">第一个词写程序的完整路径（<code>/usr/bin/node</code>，不是 <code>node</code>）。不能有换行、<code>%</code>、<code>$</code>；要跑多条命令请自己写成脚本</div></div>' +
+      '<div class="field"><label>工作目录</label>' +
+      '<input id="ap-workdir" placeholder="/www/myapp" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">程序启动时所在的文件夹。只能放在 /www、/opt、/srv、/home 下面</div></div>' +
       "</div>" +
       '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
       '<button class="btn btn-primary" id="ap-create">挂上去</button>' +
@@ -82,6 +96,10 @@
           '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
           "</div></div>" +
           '<div style="font-size:12px;color:var(--text-3);margin-top:8px">' + esc(upHint) + "</div>" +
+          (a.run === "service"
+            ? '<div class="svc-line" data-svc="' + a.id + '">' +
+              '<span class="sub">正在问进程状态…</span></div>'
+            : '<div class="svc-note">进程由你自己起，面板不碰它</div>') +
           "</div></div>";
       }).join("");
     }
@@ -95,6 +113,14 @@
 
     var btn = document.getElementById("ap-create");
     if (btn) btn.onclick = create;
+    var selRun = document.getElementById("ap-run");
+    var svcBox = document.getElementById("ap-svc");
+    if (selRun && svcBox) {
+      selRun.onchange = function () { svcBox.hidden = selRun.value !== "service"; };
+    }
+    root.querySelectorAll("[data-svc]").forEach(function (box) {
+      loadSvc(box.getAttribute("data-svc"), box);
+    });
     root.querySelectorAll("[data-del]").forEach(function (b) {
       b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name")); };
     });
@@ -117,8 +143,13 @@
       name: document.getElementById("ap-name").value,
       domain: document.getElementById("ap-domain").value,
       path: document.getElementById("ap-path").value,
-      target: document.getElementById("ap-target").value
+      target: document.getElementById("ap-target").value,
+      run: (document.getElementById("ap-run") || {}).value || "manual"
     };
+    if (body.run === "service") {
+      body.command = document.getElementById("ap-command").value;
+      body.workdir = document.getElementById("ap-workdir").value;
+    }
     btn.disabled = true;
     var old = btn.textContent;
     btn.textContent = "在发配置…";
@@ -131,6 +162,67 @@
       btn.disabled = false;
       btn.textContent = old;
     }
+  }
+
+  // 一条托管应用的进程状态：活着没有、吃了多少、自己拉起过几次。
+  // 「拉起过几次」必须露出来——程序反复崩溃自动重启，只显示"运行中"等于瞒报。
+  async function loadSvc(id, box) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/service");
+    } catch (e) {
+      box.innerHTML = '<span class="sub">问不到进程状态：' + esc(e.message) + "</span>";
+      return;
+    }
+    var st = d.state || {};
+    // 配色用现成的 tag-* 类，不在这里拼颜色：页面上的颜色必须只有一套来源
+    var word = "已停止", cls = "tag-gray";
+    if (st.sub === "running") { word = "运行中"; cls = "tag-green"; }
+    else if (st.active === "failed") { word = "启动失败"; cls = "tag-red"; }
+    else if (st.active === "activating") { word = "正在起"; cls = "tag-yellow"; }
+    var bits = ['<span class="tag ' + cls + '">' + word + "</span>"];
+    if (st.pid) bits.push('<span class="sub">进程 ' + st.pid + "，占 " + (st.mem_mb || 0) + " MB</span>");
+    if (st.restarts > 0) {
+      bits.push('<span class="tag tag-yellow" title="说明它崩过，面板自动把它拉回来了">自己拉起过 ' + st.restarts + " 次</span>");
+    }
+    bits.push('<button class="btn btn-sm" data-act="start" data-id="' + id + '">启动</button>');
+    bits.push('<button class="btn btn-sm" data-act="stop" data-id="' + id + '">停止</button>');
+    bits.push('<button class="btn btn-sm" data-act="restart" data-id="' + id + '">重启</button>');
+    bits.push('<button class="btn btn-sm" data-log="' + id + '">看日志</button>');
+    box.innerHTML = bits.join(" ");
+    box.querySelectorAll("[data-act]").forEach(function (b) {
+      b.onclick = function () { svcAct(b.getAttribute("data-id"), b.getAttribute("data-act"), b); };
+    });
+    var lb = box.querySelector("[data-log]");
+    if (lb) lb.onclick = function () { showLog(id); };
+  }
+
+  async function svcAct(id, act, btn) {
+    btn.disabled = true;
+    try {
+      var d = await Sanyi.api("/api/apps/" + id + "/service/" + act, "POST", {});
+      Sanyi.toast(d || "好了", "success");
+      await load();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+    }
+  }
+
+  async function showLog(id) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/service/logs?lines=200");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    await Sanyi.confirmDialog({
+      title: "最近 200 行日志",
+      hideCancel: true,
+      okText: "知道了",
+      message: '<div class="code-block log-box">' + esc(d.log) + "</div>",
+    });
   }
 
   async function republish(id, btn) {
@@ -146,7 +238,7 @@
   }
 
   async function del(id, name) {
-    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n你的程序本身不受影响。")) return;
+    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n面板托管的，会先把这个进程停掉再摘配置。")) return;
     try {
       await Sanyi.api("/api/apps/" + id + "/delete", "POST", {});
       Sanyi.toast("删了", "success");
