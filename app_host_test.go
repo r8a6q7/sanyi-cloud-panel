@@ -123,6 +123,33 @@ func TestRenderAppConf(t *testing.T) {
 	if strings.Contains(conf2, "return 302") {
 		t.Fatalf("根路径不该跳转：\n%s", conf2)
 	}
+	// 根路径没有前缀可传，这条头必须整条不出现：留个空值 nginx 会判配置非法
+	// （真机 08:07 就是这样整份配置被拒的：invalid number of arguments in "proxy_set_header"）
+	if strings.Contains(conf2, "X-Forwarded-Prefix") {
+		t.Fatalf("根路径不该带 X-Forwarded-Prefix：\n%s", conf2)
+	}
+	// 也不能出现右边为空的 proxy_set_header，这是上面那类错误的通用形态
+	for _, line := range strings.Split(conf2, "\n") {
+		if strings.Contains(line, "proxy_set_header") && strings.HasSuffix(strings.TrimSpace(line), ";") {
+			if len(strings.Fields(strings.TrimSuffix(strings.TrimSpace(line), ";"))) != 3 {
+				t.Fatalf("这行 proxy_set_header 参数个数不对：%q", line)
+			}
+		}
+	}
+	// WebSocket 的 Connection 头要按应用名映射，不能写死 upgrade（普通请求会被挂住）
+	if !strings.Contains(conf, "map $http_upgrade $app_blog_api_conn {") {
+		t.Fatalf("缺按应用命名的 Upgrade 映射：\n%s", conf)
+	}
+	if !strings.Contains(conf, "proxy_set_header Connection $app_blog_api_conn;") {
+		t.Fatalf("Connection 头没接上映射变量：\n%s", conf)
+	}
+	if strings.Contains(conf, `proxy_set_header Connection "upgrade"`) {
+		t.Fatalf("不许把 Connection 写死成 upgrade：\n%s", conf)
+	}
+	// 映射块必须在 server 之前（map 只能出现在 http 段，写进 server 里 nginx 直接报错）
+	if strings.Index(conf, "map $http_upgrade") > strings.Index(conf, "server {") {
+		t.Fatalf("map 写在了 server 后面：\n%s", conf)
+	}
 
 	// 域名被站点占了要拒
 	db.Sites = append(db.Sites, Site{ID: 1, Name: "shop", Domain: "api.example.com", Status: 1})

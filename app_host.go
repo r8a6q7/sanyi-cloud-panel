@@ -187,7 +187,15 @@ func renderAppConf(a App) (string, error) {
 		serverName = domain + " " + strings.TrimPrefix(domain, "www.")
 	}
 	logs := logDirective(appConfPrefix + a.Name)
+	// WebSocket 的 Connection 头由这张映射表给值：变量名按应用区分，避免多个应用互相覆盖。
+	varName := "app_" + strings.NewReplacer("-", "_").Replace(a.Name) + "_conn"
 
+	// 挂在根路径时没有前缀可传：这一行必须整条不写。
+	// （空值会变成 "proxy_set_header X-Forwarded-Prefix ;"，nginx 直接判配置非法）
+	prefixHeader := ""
+	if loc != "/" {
+		prefixHeader = "        proxy_set_header X-Forwarded-Prefix " + strings.TrimSuffix(loc, "/") + ";\n"
+	}
 	proxy := "    location " + loc + " {\n" +
 		"        proxy_pass http://" + target + ";\n" +
 		"        proxy_http_version 1.1;\n" +
@@ -195,9 +203,9 @@ func renderAppConf(a App) (string, error) {
 		"        proxy_set_header X-Real-IP $remote_addr;\n" +
 		"        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n" +
 		"        proxy_set_header X-Forwarded-Proto $scheme;\n" +
-		"        proxy_set_header X-Forwarded-Prefix " + strings.TrimSuffix(loc, "/") + ";\n" +
+		prefixHeader +
 		"        proxy_set_header Upgrade $http_upgrade;\n" +
-		"        proxy_set_header Connection \"upgrade\";\n" +
+		"        proxy_set_header Connection $" + varName + ";\n" +
 		"        proxy_read_timeout 300s;\n" +
 		"        proxy_send_timeout 300s;\n" +
 		"    }\n"
@@ -209,7 +217,15 @@ func renderAppConf(a App) (string, error) {
 			"    }\n"
 	}
 
+	// WebSocket 要靠 Upgrade/Connection 两个头配合。Connection 不能写死 "upgrade"：
+	// 普通请求也带上 upgrade 会让后端挂住等协议升级。用一张按应用的映射表决定值。
+	connMap := "map $http_upgrade $" + varName + " {\n" +
+		"    default upgrade;\n" +
+		"    \"\"      close;\n" +
+		"}\n"
+
 	out := "# 三亿控云生成 - 应用 " + a.Name + "（反代到 " + target + "）\n" +
+		connMap +
 		"server {\n" +
 		"    listen 80;\n" +
 		"    server_name " + serverName + ";\n" +
