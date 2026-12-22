@@ -458,9 +458,9 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		// systemctl restart 返回 0 只代表"这个动作执行了"，程序一起来就退它也算成功。
 		// 等一秒再看：如果这会儿已经自动拉起过一次，说明它根本站不住。
 		// 这种情况必须当场说，不能让"建好了"糊过去——用户会以为是自己域名解析没生效。
-		time.Sleep(appSvcSettleWait)
-		if st := appSvcReadState(a.Name); st.Restarts > 0 {
-			bootWarn = "不过这个程序一起来就退了（这一秒里系统已经重新拉起过）。多半是命令写错、缺依赖、或者端口被别的程序占着——点「看日志」看它自己说了什么"
+		st := appSvcSettleWaitFor(a.Name)
+		if st.UnitFound && (st.Restarts > 0 || st.Active == "failed" || st.Sub == "dead") {
+			bootWarn = "不过这个程序一起来就退了（系统已经开始反复拉起它）。多半是命令写错、缺依赖、或者端口被别的程序占着——点「看日志」看它自己说了什么"
 		}
 	}
 	db.Apps = append(db.Apps, a)

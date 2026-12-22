@@ -264,7 +264,29 @@ const appSvcMemFloorMB = 64
 // 起来就崩，restart 照样返回 0。等一秒足够让 RestartSec=3 之外的立即崩溃暴露出来
 // （起来就退的进程会在毫秒级退出，systemd 马上记一次 NRestarts）。
 // 再长就白白拖慢建应用；再短可能错过。
-const appSvcSettleWait = 1200 * time.Millisecond
+const appSvcSettleWait = 1500 * time.Millisecond
+
+// appSvcSettleWaitFor 建完服务后判断它到底站不站得住。
+//
+// 光等一个固定时间不够：单元里 RestartSec=3，程序起来就退的话，第一次自动重启要
+// 等到 3 秒后才发生，这时候 NRestarts 还是 0——只等 1.5 秒看它，永远看不到"崩了"。
+// 真机上就是这么漏过去的：/usr/bin/false 建完，界面上写着"程序已经按你的命令起来了"。
+//
+// 分两步：
+//  1. 正常程序（Type=simple）进程 fork 出来就是 active，1.5 秒足够看到 active。
+//  2. 如果不是 active 而是在 activating（说明它退过一次、正在等自动重启），或者已经
+//     failed/dead，就再等 1.5 秒，让第一次自动重启发生，把 NRestarts 看出来。
+//
+// 正常启动的服务只多花 1.5 秒；起不来的最多 3 秒，值得。
+func appSvcSettleWaitFor(name string) appSvcState {
+	time.Sleep(appSvcSettleWait)
+	st := appSvcReadState(name)
+	if st.Active == "active" && st.Sub == "running" {
+		return st
+	}
+	time.Sleep(appSvcSettleWait)
+	return appSvcReadState(name)
+}
 
 // appSvcRenderUnit 生成单元文件正文。
 //
