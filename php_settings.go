@@ -361,12 +361,13 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 	// 顺手把"这台机器养得起几个进程"算出来给页面：用户填 200 之前就该看见账
 	if iniRaw, ierr := readTextFile(iniPath); ierr == nil {
 		cap := measureCapacity(parseIniSize(iniValue(iniRaw, "memory_limit")))
-		resp["capacity"] = cap
 		// 内存账：按这台机器的真实内存把钱分给 系统/余量/PHP/数据库，再按装着的
 		// 版本分池、算每池能开几个。页面上的"建议值"全部只认这一份，
 		// 不再有第二套按 1 核 1G 写死的口径。
 		if cap.TotalMB > 0 {
+			storeMu.Lock()
 			sites := append([]Site(nil), db.Sites...)
+			storeMu.Unlock()
 			// 每进程内存怎么来的要说实话：空载量出来 11M、真跑起来几十 M 的机器，
 			// measureCapacity 会按 php.ini 内存上限的一半垫一个下限。这种既不是纯
 			// 实测也不是纯估，含糊写成「实测」就是骗人。
@@ -381,7 +382,17 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 			plan := buildCapacityPlan(cap.TotalMB, runtime.NumCPU(), cap.PerWorkerMB,
 				!cap.Estimated, how, poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
 			resp["budget"] = phpBudgetPayload(plan)
+			// 这个版本自己的池子分到多少，就把额度换成它——页面上的"能给 PHP 多少"
+			// 和保存时的拦截线是同一条，不再出现「这里说 18 个、存的时候只认 7 个」。
+			if sh, ok := poolShareOf(plan.Pools, ver); ok && sh.BudgetMB > 0 {
+				cap.BudgetMB = sh.BudgetMB
+				if plan.PerProcMB > 0 {
+					cap.PerWorkerMB = plan.PerProcMB
+				}
+				cap.fillSuggest()
+			}
 		}
+		resp["capacity"] = cap
 	}
 
 	resp["extensions"] = phpExtensions(ver)
@@ -531,11 +542,8 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			if plan.PerProcMB > 0 {
 				capNow.PerWorkerMB = plan.PerProcMB
 			}
-			for _, sh := range plan.Pools {
-				if sh.Name == ver {
-					capNow.BudgetMB = sh.BudgetMB
-					break
-				}
+			if sh, ok := poolShareOf(plan.Pools, ver); ok && sh.BudgetMB > 0 {
+				capNow.BudgetMB = sh.BudgetMB
 			}
 		}
 		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, capNow); v.Level == "block" {
