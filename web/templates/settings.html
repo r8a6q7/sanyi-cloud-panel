@@ -179,7 +179,7 @@
                   <tbody id="user-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
                 </table>
               </div>
-              <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+              <p class="note">
                 给站点管理员分配网站：去「我的网站」，新建站点时选归属人；已经建好的站，点「改」把归属改给他。
               </p>
             </div>
@@ -215,7 +215,7 @@
             <div class="field">
               <label>面板用哪个域名</label>
               <input id="https-domain" placeholder="panel.你的域名.com">
-              <div class="sub" style="margin-top:4px">这个域名得提前指到这台机器上，不然证书签不下来。</div>
+              <div class="sub mt-1">这个域名得提前指到这台机器上，不然证书签不下来。</div>
             </div>
             <div class="field">
               <label>证书咋来</label>
@@ -260,7 +260,7 @@
     <span class="sub" id="fb-count">--</span>
   </div>
   <div class="card-body">
-    <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">
+    <p class="note-lead">
       面板把最近出的错都记着：哪个动作、什么提示、出现了几次。
       点「复制反馈信息」会连版本、系统和这次出错的位置一起复制，域名和 IP 已经打码。
       <b>面板不会自己往外发任何东西</b>，复制之后发不发、发给谁，你说了算。
@@ -380,7 +380,7 @@
             <button class="btn btn-sm" id="sec-btn" onclick="runSecCheck()">重新检查</button>
             <span class="sub">查的是这台机器本身的配置，跟面板功能无关</span>
           </div>
-          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+          <p class="note">
             <b>要紧</b>的先处理，<b>建议改</b>的看情况。每一条下面都写了怎么改，照着点就行。
           </p>
         </div>
@@ -400,7 +400,7 @@
             <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
             <button class="hidden btn btn-primary btn-sm" id="upd-go" onclick="applyUpdate()">升级到最新版</button>
           </div>
-          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+          <p class="note">
             升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
             <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
           </p>
@@ -420,7 +420,7 @@
             <span class="sub">挪进子目录存着，一个文件都不删</span>
           </div>
           <div id="oldconf-msg" class="hint-box" style="display:none;margin-top:10px"></div>
-          <p style="font-size:12.5px;color:var(--text-2);margin-top:10px;line-height:1.7">
+          <p class="note">
             换过几回站、或者从其他面板搬过来的机器，这个目录里会攒下一批改了名的老配置（<span class="mono">xxx.conf.off-时间</span>、<span class="mono">xxx.conf.disabled</span>）。<br>
             nginx 早就不加载它们了，留着只占眼。<b>收拾不动正在跑的站点</b>，挪走的也是能翻回来的。
           </p>
@@ -502,11 +502,11 @@
             装的时候卡住了、用着哪儿别扭、想要啥功能，别憋着，扫下面码子找我。面板出毛病、服务器有活儿，也都能聊。
           </p>
           <div style="display:flex;gap:26px;flex-wrap:wrap;margin-top:14px">
-            <div style="text-align:center">
+            <div class="text-center">
               <img src="/static/img/wechat-qr.png" alt="微信公众号：三亿财团" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
               <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">公众号 · 三亿财团</div>
             </div>
-            <div style="text-align:center">
+            <div class="text-center">
               <img src="/static/img/douyin-qr.png" alt="抖音：王强.中国" style="width:132px;height:132px;border:1px solid var(--border-soft);border-radius:10px;background:#fff;padding:4px">
               <div style="font-size:12.5px;color:var(--text-2);margin-top:8px">抖音 · 王强.中国</div>
             </div>
@@ -881,7 +881,7 @@ async function loadGuard() {
   }
   if (d.db_count > 0) {
     parts.push(`<div class="mb-2"><b class="text-strong">${d.db_count} 个数据库不归面板管</b>（面板只认自己台账里建的库）：</div>
-      <div style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</div>`);
+      <div class="break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</div>`);
   }
   document.getElementById("guard-external").innerHTML =
     parts.length ? parts.join("") : "系统里没发现别人的网站和数据库，这台机器就是面板自己在用。";

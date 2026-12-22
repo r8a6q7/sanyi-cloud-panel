@@ -20,12 +20,12 @@
 
 <div class="mb-4 grid grid-2">
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#3b82f6"></span>数据库总数</div>
+    <div class="label"><span class="dot bg-blue"></span>数据库总数</div>
     <div class="value" id="db-count">{{len .Databases}}</div>
     <div class="extra">面板已经接管的数据库</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#22c55e"></span>默认字符集</div>
+    <div class="label"><span class="dot bg-green"></span>默认字符集</div>
     <div class="value" style="font-size:22px">utf8mb4</div>
     <div class="extra">支持 emoji 与中文全字符集</div>
   </div>
@@ -492,7 +492,7 @@ async function showDbBakFiles(id, name) {
     msg = "这个库还没有备份文件。点「立即备份」现在导一份，或者等到点自动跑。";
   } else {
     msg = `<div style="max-height:320px;overflow:auto;font-size:13px">
-      ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+      ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--border-soft)">
         <span class="mono">${Sanyi.esc(f.name)}</span>
         <span class="text-muted"> · ${Sanyi.fmtSize(f.size)} · ${Sanyi.esc(f.mod_time)}</span>
         <div class="mono" style="color:var(--text-2);word-break:break-all;font-size:12px">${Sanyi.esc(f.path)}</div>
@@ -568,7 +568,7 @@ async function purgeDbTrash(id, name) {
     box.style.display = "";
     box.innerHTML =
       `这台机器上还有 <b>${d.db_count}</b> 个数据库不归面板管：` +
-      `<span style="word-break:break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</span>。` +
+      `<span class="break-all">${(d.external_dbs || []).map(Sanyi.esc).join("、")}</span>。` +
       `面板不会动它们，也不会出现在上面的表里；要用请自己手工接过来。`;
   } catch (e) {}
 })();

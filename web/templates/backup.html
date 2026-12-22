@@ -14,7 +14,10 @@
     </div>
     <div id="st-areas"><div class="hint">正在统计…</div></div>
 
-    <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+    <details class="fold mt-3">
+      <summary><b>想限制备份占多大地方</b>能设上限，超了自动删最老的</summary>
+      <div class="fold-body">
+
       <div class="row-2">
         <div class="field">
           <label>整站备份最多占（MB）</label>
@@ -27,7 +30,7 @@
           <span class="hint">每个库至少留一份，不会被别的大库挤掉。默认 512 MB。</span>
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="row-btns">
         <button class="btn btn-primary" onclick="saveStorageCap(this)">保存上限</button>
         <button class="btn" onclick="cleanStorage(this,'all')">现在按上限清一次</button>
       </div>
@@ -35,7 +38,8 @@
         回收站那两样本来就有自己的寿命：删掉的库 30 天过期，删掉的文件按时间清。想立刻腾地方，去
         <a href="/trash">回收站</a> 手工清。
       </div>
-    </div>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -69,7 +73,10 @@
       <div class="mt-2" id="enc-health-list"></div>
     </div>
 
-    <div style="border-top:1px solid var(--border);padding-top:14px">
+    <details class="fold mt-3">
+      <summary><b>换机器时怎么把钥匙带走</b>迁移码就是钥匙本体，先抄下来，新机器上导进去，老包才能恢复</summary>
+      <div class="fold-body">
+
       <div class="mb-2 hint">
         <b>换机器、重装必看：</b>这把钥匙不跟着备份包走（跟着走就等于没锁）。搬家前先在这儿把「迁移码」抄下来，
         新机器上导进去，老包才能恢复。迁移码就是钥匙本体，抄到纸上或者存密码管理器，别发群、别贴工单。
@@ -82,7 +89,7 @@
         </div>
         <div class="field">
           <label>&nbsp;</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="row-btns">
             <button class="btn btn-primary" onclick="showMigrationCode(this)">显示迁移码</button>
             <button class="btn" onclick="copyMigrationCode(this)">复制</button>
           </div>
@@ -102,7 +109,7 @@
         <div class="field">
           <label>确认密码</label>
           <input id="enc-pw2" type="password" placeholder="现在的登录密码" autocomplete="current-password">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <div class="row-btns mt-2">
             <label style="display:flex;gap:6px;align-items:center;font-size:13px">
               <input type="checkbox" id="enc-confirm-replace">
               我知道换钥匙后旧包会打不开
@@ -111,7 +118,9 @@
           </div>
         </div>
       </div>
-    </div>
+    
+      </div>
+    </details>
   </div>
 </div>
 
@@ -154,12 +163,16 @@
 <div class="mt-4 card">
   <div class="card-head">
     <h3>备份存到别处</h3>
-    <span class="sub">
-      <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
-      <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
-    </span>
+    <span class="sub">现在只存本机；点开能指到别处</span>
   </div>
   <div class="card-body">
+    <details class="fold">
+      <summary><b>怎么把备份存到别处</b>支持另一台服务器或对象存储；能测通不通、能马上补送一份</summary>
+      <div class="fold-body">
+      <div class="row mb-3">
+        <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
+        <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
+      </div>
     <div class="mb-4 hint-box">
       <b>备份现在只在这台机器上。</b> 盘坏了、机器被人重装了、欠费被回收了，备份跟着一起没。
       在这儿指个地方，往后每次备份做完，自动多送一份过去。
@@ -208,7 +221,7 @@
         <b>第一次要贴一次钥匙，以后就不用管了。</b><br>
         把下面这一行整行复制，贴到对方服务器 <span class="mono">~/.ssh/authorized_keys</span> 文件的最后（用 root 登录就贴到 <span class="mono">/root/.ssh/authorized_keys</span>）。
         面板不保存也不发送任何密码。
-        <div class="mono" id="mirror-pubkey" style="margin:10px 0;padding:10px;background:var(--bg-2);border-radius:6px;word-break:break-all;font-size:12px;line-height:1.6">（保存后这里出现一行公钥）</div>
+        <div class="mono" id="mirror-pubkey" style="margin:10px 0;padding:10px;background:var(--panel-2);border-radius:6px;word-break:break-all;font-size:12px;line-height:1.6">（保存后这里出现一行公钥）</div>
         <button class="btn btn-sm" onclick="copyPubKey(this)">复制这一行</button>
       </div>
     </div>
@@ -278,6 +291,9 @@
       <button class="btn btn-primary" onclick="saveMirror(this)">保存</button>
     </div>
     <div class="hidden mt-3" id="mirror-status"></div>
+  
+      </div>
+    </details>
   </div>
 </div>
 
@@ -437,7 +453,7 @@ function renderS3List(d) {
   const rows = (arr, isDB) => (arr || []).map(o => `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border-soft)">
       <div style="min-width:0">
-        <div class="mono" style="word-break:break-all">${Sanyi.esc(o.name)}${isDB && o.db ? `　<span class="hint">（${Sanyi.esc(o.db)}）</span>` : ""}</div>
+        <div class="mono break-all">${Sanyi.esc(o.name)}${isDB && o.db ? `　<span class="hint">（${Sanyi.esc(o.db)}）</span>` : ""}</div>
         <div class="hint">${Sanyi.esc(o.size_str || "")}　${Sanyi.esc(o.at || "")}</div>
       </div>
       <span><button class="btn btn-sm" onclick="pullS3(this, '${Sanyi.esc(o.key)}')">拉回来</button></span>
@@ -501,7 +517,7 @@ function renderMirrorStatus(d) {
     const head = ok
       ? `整站备份包：上次送成功 ${Sanyi.esc(d.last_at)}，文件 ${Sanyi.esc(d.last_file || "")}`
       : `整站备份包：上次没送成（${Sanyi.esc(d.last_at)}）`;
-    const detail = ok ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.last_err || "原因没记下来")}</div>`;
+    const detail = ok ? "" : `<div style="margin-top:6px;color:var(--red);word-break:break-all">${Sanyi.esc(d.last_err || "原因没记下来")}</div>`;
     html += `<div class="mb-2 alert ${ok ?"alert-tip" : "alert-warn"}"><b>${head}</b>${detail}</div>`;
   }
   if (d.dblast_at) {
@@ -509,7 +525,7 @@ function renderMirrorStatus(d) {
     const head2 = ok2
       ? `数据库导出：上次送成功 ${Sanyi.esc(d.dblast_at)}，文件 ${Sanyi.esc(d.dblast_file || "")}`
       : `数据库导出：上次没送成（${Sanyi.esc(d.dblast_at)}）`;
-    const detail2 = ok2 ? "" : `<div style="margin-top:6px;color:var(--danger);word-break:break-all">${Sanyi.esc(d.dblast_err || "原因没记下来")}</div>`;
+    const detail2 = ok2 ? "" : `<div style="margin-top:6px;color:var(--red);word-break:break-all">${Sanyi.esc(d.dblast_err || "原因没记下来")}</div>`;
     html += `<div class="alert ${ok2 ? "alert-tip" : "alert-warn"}"><b>${head2}</b>${detail2}</div>`;
   }
   if (!d.last_at && d.dblast_at) {
@@ -1027,7 +1043,7 @@ async function openBackupDialog() {
     <div class="modal-head"><h3>新建备份</h3><button class="close" data-close>×</button></div>
     <div class="modal-body">
       <div class="mb-3 hint-box"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
-      <label class="bkp-row" style="background:var(--bg-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
+      <label class="bkp-row" style="background:var(--panel-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
         <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
       </label>
       <div class="bkp-grp"><div class="bkp-grp-head"><b>网站</b><button class="btn btn-sm" data-all="sites">全选</button></div>${siteRows}</div>

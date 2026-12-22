@@ -96,7 +96,7 @@
       '<div class="card-head"><h3>这台机器的内存账</h3>' +
       '<span class="sub">总共 ' + esc(b.total_str) + "，" + b.cores + " 核</span></div>" +
       '<div class="card-body">' +
-      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+      '<p class="note-lead">' +
       "不是按" + "1 核 1G" + "套模板，是按这台机器的真实内存一笔一笔分的。下面这些数是算出来的，不是你填的；" +
       "填进程数时照着最后一列填最稳。</p>" +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px">' +
@@ -185,7 +185,7 @@
       html += '<div class="mb-4 card">' +
         '<div class="card-head"><h3>同时能扛几个访客</h3><span class="sub">PHP ' + esc(d.version) + " 的进程数</span></div>" +
         '<div class="card-body">' +
-        '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+        '<p class="note-lead">' +
         "网站一忙就白屏或报 502，就是这一块给的数太小。到底能给多少，看上面那本账算出来的数，别凭感觉往大写——开多了会把内存吃光。</p>" +
         capLine +
         gridHtml(d.fpm, "fpm") +
@@ -203,7 +203,7 @@
     html += '<div class="card"><div class="card-head"><h3>功能模块（PHP 扩展）</h3>' +
       '<span class="sub">已装 ' + have.length + ' 个' + (missing.length ? "，" + missing.length + " 个能装" : "") + "</span></div>" +
       '<div class="card-body">' +
-      '<p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 12px">' +
+      '<p class="note-lead">' +
       "网站提示「缺少某个模块」，就是下面「没装」里有它。点装上，面板会先问你的软件源里有没有这个包，有才装，没有就告诉你怎么加源——不会硬装，硬装会把整个 PHP 弄坏。</p>";
 
     if (!exs.pkg_manager && exs.message) {
@@ -400,7 +400,7 @@
 
       html += '<div style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px">' +
         steps.map(function (s) {
-          var color = s.state === "ok" ? "var(--text-1)"
+          var color = s.state === "ok" ? "var(--text)"
             : s.state === "fail" ? "#b91c1c"
             : s.state === "run" ? "#1d4ed8" : "var(--text-3)";
           return '<div style="display:flex;gap:10px;align-items:flex-start;font-size:13px">' +
@@ -450,7 +450,7 @@
     if (inst.source_hint) {
       html += '<div style="font-size:12px;color:var(--text-2);line-height:1.75;margin-bottom:10px">' +
         "<b>面板不会替你加第三方源。</b>加错源可能把系统默认的 PHP 换掉，连带这台机器上所有网站一起挂。" +
-        "想要源里没有的版本，加完源再回来刷新：<pre style=\"background:var(--bg-2);border:1px solid var(--border-soft);border-radius:6px;padding:10px 12px;margin:8px 0 0;overflow:auto;font-size:11.5px;line-height:1.6\">" +
+        "想要源里没有的版本，加完源再回来刷新：<pre style=\"background:var(--panel-2);border:1px solid var(--border-soft);border-radius:6px;padding:10px 12px;margin:8px 0 0;overflow:auto;font-size:11.5px;line-height:1.6\">" +
         esc(inst.source_hint) + "</pre></div>";
     }
 

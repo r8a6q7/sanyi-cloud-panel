@@ -35,7 +35,7 @@
     <button class="btn btn-primary" onclick="pickPkg()">上传迁移包</button>
   </div>
   <div class="card-body">
-    <div class="hint-box" style="margin-bottom:12px">
+    <div class="hint-box mb-3">
       <b>第 1 步 · 在旧机器上执行</b>（root 身份，只读，不删不改旧机器上的任何东西）
       <code id="btcmd" style="display:block;margin-top:8px;padding:10px;background:var(--panel-2);border-radius:6px;font-size:12px;line-height:1.6;word-break:break-all;user-select:all">curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/bt-export.sh -o /tmp/bt-export.sh && bash /tmp/bt-export.sh</code>
       <div class="mt-2"><button class="btn" onclick="copyCmd()">复制命令</button></div>
@@ -96,7 +96,7 @@ function renderItems() {
   }
   let h = "";
   if (sites.length) {
-    h += `<div class="sub" style="margin-bottom:8px">网站（${sites.length} 个）</div>`;
+    h += `<div class="sub mb-2">网站（${sites.length} 个）</div>`;
     h += `<div class="table-wrap"><table class="table">
       <thead><tr><th style="width:36px"><input type="checkbox" id="ck-all-site" onchange="toggleAll('site', this.checked)"></th>
       <th>网站</th><th>目录大小</th><th>程序</th><th>说明</th></tr></thead><tbody>`;
@@ -174,10 +174,10 @@ function renderSteps(steps) {
   const rows = steps.map((s) => `<tr>
     <td>${s.kind === "site" ? "网站" : "数据库"}</td>
     <td class="mono">${Sanyi.esc(s.name)}</td>
-    <td>${s.ok ? '<span style="color:#16a085">成功</span>' : '<span style="color:#e74c3c">失败</span>'}</td>
+    <td>${s.ok ? '<span class="text-teal">成功</span>' : '<span style="color:#e74c3c">失败</span>'}</td>
     <td class="text-xs">${Sanyi.esc(s.msg)}</td></tr>`).join("");
   wrap.innerHTML = `<div class="mb-4 hint-box">
-    <div class="sub" style="margin-bottom:8px">刚才这一步的结果</div>
+    <div class="sub mb-2">刚才这一步的结果</div>
     <table class="table"><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -271,7 +271,7 @@ function showFleet(p) {
       <td class="mono"><b>${esc(s.name)}</b></td>
       <td class="mono">${esc(doms || "（配置里没写域名）")}</td>
       <td class="mono">${esc(dbs || "-")}${s.php ? '<div class="sub">PHP ' + esc(s.php) + "</div>" : ""}</td>
-      <td>${s.cert ? '<span style="color:#16a085">带上</span>' : '-'}</td>
+      <td>${s.cert ? '<span class="text-teal">带上</span>' : '-'}</td>
       <td class="mono">${s.size ? (s.size / 1048576).toFixed(1) + " MB" : "-"}</td></tr>`;
   });
   h += `</tbody></table></div>`;
@@ -310,7 +310,7 @@ function renderFleetResult(d) {
   const rows = (d.results || []).map((r) => `<tr>
     <td class="mono">${esc(r.name)}</td>
     <td class="mono">${esc(r.domain || "-")}</td>
-    <td class="nowrap">${r.ok ? '<span style="color:#16a085">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
+    <td class="nowrap">${r.ok ? '<span class="text-teal">搬好了</span>' : '<span style="color:#e67e22">没搬</span>'}</td>
     <td class="text-xs">${esc(r.msg)}</td></tr>`).join("");
   document.getElementById("pkg-wrap").innerHTML = `<div class="hint-box" style="border-left:4px solid ${d.failed ? "#e67e22" : "#16a085"}">
     <b>${esc(d.summary || "搬完了")}</b>

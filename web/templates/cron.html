@@ -22,7 +22,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>任务叫啥</th><th>类型</th><th>什么时候跑</th><th>让它干啥</th><th>上次跑的时间</th><th>开着没</th><th style="text-align:right">操作</th></tr>
+        <tr><th>任务叫啥</th><th>类型</th><th>什么时候跑</th><th>让它干啥</th><th>上次跑的时间</th><th>开着没</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Jobs}}
@@ -31,7 +31,7 @@
           <td><span class="tag {{if eq .Type "shell"}}tag-teal{{else}}tag-blue{{end}}">{{.Type}}</span></td>
           <td class="mono">{{.Timing}}</td>
           <td class="mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{.Command}}</td>
-          <td class="mono" style="color:var(--text-2)">{{if .LastRun}}{{.LastRun}}{{else}}-{{end}}</td>
+          <td class="mono text-muted">{{if .LastRun}}{{.LastRun}}{{else}}-{{end}}</td>
           <td>
             {{if .Status}}
               <span class="tag tag-green"><i class="t-dot"></i>启用</span>
@@ -40,7 +40,7 @@
             {{end}}
           </td>
           <td>
-            <div class="ops" style="justify-content:flex-end">
+            <div class="ops justify-end">
               <button class="btn btn-sm" onclick="runCron({{.ID}})">立即执行</button>
               <button class="btn btn-sm" onclick="toggleCron({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
               <button class="btn btn-sm btn-danger" onclick="delCron({{.ID}}, this.dataset.name)" data-name="{{.Name}}">删除</button>

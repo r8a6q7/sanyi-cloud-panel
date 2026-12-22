@@ -39,17 +39,17 @@
 {{else}}
 <div class="mb-4 grid grid-3">
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#22c55e"></span>Docker 状态</div>
+    <div class="label"><span class="dot bg-green"></span>Docker 状态</div>
     <div class="value" style="font-size:20px"><span class="ok-text">正常运行</span></div>
     <div class="extra">{{.DockerMsg}}</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#3b82f6"></span>容器总数</div>
+    <div class="label"><span class="dot bg-blue"></span>容器总数</div>
     <div class="value">{{len .Containers}}</div>
     <div class="extra">正在跑 {{.RunningCount}} 个</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#eab308"></span>镜像数量</div>
+    <div class="label"><span class="dot bg-yellow"></span>镜像数量</div>
     <div class="value">{{len .Images}}</div>
     <div class="extra">本地已下载的镜像</div>
   </div>
@@ -99,11 +99,11 @@
   <div class="card-head"><h3>怎么弄第一个容器</h3></div>
   <div class="text-muted card-body">
     <p style="margin:0 0 12px">面板能帮你<b>看、启动、停止、重启</b>。新建容器还得敲一条命令（就一条，复制粘贴改个名字），跑完回这页刷新，它就会出现在上面的列表里。</p>
-    <p style="margin:0 0 6px"><b style="color:var(--text-1)">① 跑个 Nginx 网站试试</b>（浏览器开 你的IP:8080 能看到 Nginx 欢迎页）</p>
+    <p style="margin:0 0 6px"><b class="text-body">① 跑个 Nginx 网站试试</b>（浏览器开 你的IP:8080 能看到 Nginx 欢迎页）</p>
     <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mynginx -p 8080:80 nginx</pre>
-    <p style="margin:14px 0 6px"><b style="color:var(--text-1)">② 跑个 Redis 缓存</b>（WordPress 装缓存插件时才用得上）</p>
+    <p style="margin:14px 0 6px"><b class="text-body">② 跑个 Redis 缓存</b>（WordPress 装缓存插件时才用得上）</p>
     <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name myredis -p 6379:6379 redis</pre>
-    <p style="margin:14px 0 6px"><b style="color:var(--text-1)">③ 跑个 MySQL</b>（密码记得改，别直接用示例的）</p>
+    <p style="margin:14px 0 6px"><b class="text-body">③ 跑个 MySQL</b>（密码记得改，别直接用示例的）</p>
     <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mydb -e MYSQL_ROOT_PASSWORD=换成你的密码 -p 3307:3306 mysql:8</pre>
     <p style="margin:12px 0 0;font-size:13px">这几个命令里：<b>--name</b> 是给盒子起名字，<b>-p 外面:里面</b> 是把端口露出来（写 8080 就访问 8080），<b>最后那个词</b> 是用哪个镜像。</p>
   </div>

@@ -41,7 +41,7 @@
 {{end}}
 <div id="verifyBox"></div>
 
-<div class="grid grid-3" style="margin-bottom:16px">
+<div class="grid grid-3 mb-4">
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:{{if .FwAvailable}}#22c55e{{else}}#f87171{{end}}"></span>系统防火墙</div>
     <div class="value" style="font-size:20px">
@@ -50,19 +50,19 @@
     <div class="extra">{{.FwNote}}</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#3b82f6"></span>规则总数</div>
+    <div class="label"><span class="dot bg-blue"></span>规则总数</div>
     <div class="value">{{len .Rules}}</div>
     <div class="extra">其中 <b>{{.FwApplied}}</b> 条已在系统里生效{{if .FwStale}}，<b style="color:#f87171">{{.FwStale}}</b> 条重启后丢了{{end}}</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#eab308"></span>放行端口</div>
+    <div class="label"><span class="dot bg-yellow"></span>放行端口</div>
     <div class="value" style="font-size:22px;font-family:var(--mono)">{{.AllowCount}}</div>
     <div class="extra">放行类规则条数</div>
   </div>
 </div>
 
 {{if .FwPersistCan}}
-<div class="card" style="margin-bottom:16px">
+<div class="card mb-4">
   <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <span>重启以后这些规则还在吗</span>
     <button class="btn {{if .FwPersistOn}}btn-sm{{else}}btn-primary btn-sm{{end}}" onclick="toggleFwPersist({{if .FwPersistOn}}false{{else}}true{{end}}, this)">
@@ -82,14 +82,14 @@
   </div>
 </div>
 {{else if .FwPersistNote}}
-<div class="hint-box" style="margin-bottom:16px">{{.FwPersistNote}}</div>
+<div class="hint-box mb-4">{{.FwPersistNote}}</div>
 {{end}}
 
 <div class="card">
   <div class="table-wrap">
     <table class="table fw-table">
       <thead>
-        <tr><th>进/出</th><th>协议</th><th>哪个门（端口）</th><th>谁可以来（IP）</th><th>放行/拦住</th><th>系统里</th><th>备注</th><th style="text-align:right">操作</th></tr>
+        <tr><th>进/出</th><th>协议</th><th>哪个门（端口）</th><th>谁可以来（IP）</th><th>放行/拦住</th><th>系统里</th><th>备注</th><th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Rules}}
@@ -111,12 +111,12 @@
             {{else if eq .Applied 1}}
               <span class="tag tag-green" title="{{.Backend}} · {{.AppliedAt}}">已生效</span>
             {{else}}
-              <span class="tag" style="background:var(--bg-3);color:var(--text-2)">仅登记</span>
+              <span class="tag" style="background:var(--panel-3);color:var(--text-2)">仅登记</span>
             {{end}}
           </td>
-          <td style="color:var(--text-2)" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
+          <td class="text-muted" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>
           <td data-label="操作">
-            <div class="ops" style="justify-content:flex-end">
+            <div class="ops justify-end">
               {{if and (eq .Applied 1) (not .Stale)}}
                 <button class="btn btn-sm" onclick="revokeRule({{.ID}}, '{{.Port}}', this)">撤回</button>
               {{else}}
