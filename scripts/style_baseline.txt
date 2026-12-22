@@ -13,7 +13,7 @@ customers 12
 dashboard 27
 databases 45
 docker 33
-files 12
+files 0
 firewall 26
 help 0
 hosting 17

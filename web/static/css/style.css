@@ -1031,7 +1031,12 @@ body.cmdk-open { overflow: hidden; }
 .mt-2 { margin-top: var(--sp-2); }
 .mt-3 { margin-top: var(--sp-3); }
 .mt-4 { margin-top: var(--sp-4); }
+.mb-2 { margin-bottom: var(--sp-2); }
+.mb-3 { margin-bottom: var(--sp-3); }
+.ml-2 { margin-left: var(--sp-2); }
 .grow { flex: 1 1 auto; min-width: 0; }
+.hidden { display: none !important; }
+.w-auto { width: auto; }
 .nowrap { white-space: nowrap; }
 .text-right { text-align: right; }
 .scroll-y { overflow: auto; }
@@ -1039,6 +1044,8 @@ body.cmdk-open { overflow: hidden; }
 .font-strong { font-weight: 600; }
 /* 宽一点的表单弹窗：域名、路径这些一行放得下，手机上 max-width:100% 会自己收 */
 .modal-wide { width: 820px; }
+/* 窄一点的表单弹窗：改个名字、填一行内容这类，480 太挤 640 太空 */
+.modal-sm { width: 560px; }
 /* 一行横排（按钮组、表单项并排）：gap 固定 8，别各自写 6/10/12 */
 .row { display: flex; gap: var(--sp-2); align-items: center; }
 .justify-end { justify-content: flex-end; }
@@ -1077,6 +1084,15 @@ body.cmdk-open { overflow: hidden; }
   }
   .topbar .tools::-webkit-scrollbar { display: none; }
   .topbar .tools > * { flex: 0 0 auto; }
+  /* 一句话说明在手机上允许折成两行：挤在一行只会变成「像用电脑文件夹一…」，
+     说了等于没说；标题仍然一行不许折 */
+  .topbar .crumb {
+    white-space: normal; overflow: hidden; text-overflow: clip;
+    line-height: 1.45; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  /* 折叠块里的「这里就是网站的文件夹」这类粗标题，窄屏占一行，说明另起一行 */
+  details.fold > summary { flex-wrap: wrap; row-gap: 2px; }
 }
 
 /* ---------- 首页「今天要做什么」 ---------- */
