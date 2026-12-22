@@ -1115,6 +1115,15 @@ body.cmdk-open { overflow: hidden; }
   height: 300px; font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: var(--fs-xs); line-height: 1.55; white-space: pre;
 }
+/* 给用户照着敲的命令块（docker 三处、PHP 加源一处，原来是三段一模一样的内联样式）。
+   桌面够宽不折行；手机上必须折——一条 dnf install 长命令被右边裁掉，
+   用户照着敲会缺一截，还不知道能横着滑。折行不改变复制出来的内容。 */
+.code-block {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: 8px;
+  background: var(--code-bg); border: 1px solid var(--border-soft);
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.65;
+  overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
 /* 提示块底下的说明文字：小一号、灰一点、行距松一点 */
 .help-text { margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: 1.7; color: var(--text-2); }
 .help-text.flat { margin-top: 0; }   /* 放在 .row 里跟按钮并排时用 */
