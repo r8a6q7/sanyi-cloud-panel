@@ -294,3 +294,100 @@ func TestAppSvcUnitMemLimit(t *testing.T) {
 		t.Fatalf("单元不存在应返回 0，得到 %d", got)
 	}
 }
+
+// 装到一半失败，必须把已经弄脏的东西擦掉。
+//
+// 这个洞是靠读代码看出来的：原来 install 在 enable/restart 失败时直接返回错误，
+// 调用方只摘了 nginx，单元文件和专用账号留在机器上。应用没进台账，用户连删的地方
+// 都没有；如果 enable 成功而 restart 失败，每次开机 systemd 都会拉起一个面板不认
+// 的程序。所以现在 install 失败会自己调 uninstall 回滚，这条用例钉住它。
+func TestAppSvcInstallRollsBackOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	var userDeleted bool
+	var ranCmds []string
+
+	origPath, origSysctl, origRun, origReady := appSvcUnitPathFn, appSvcSystemctl, appSvcRun, appSvcSystemdReady
+	defer func() {
+		appSvcUnitPathFn, appSvcSystemctl, appSvcRun, appSvcSystemdReady = origPath, origSysctl, origRun, origReady
+	}()
+
+	appSvcUnitPathFn = func(name string) string {
+		return filepath.Join(dir, "sanyi-app-"+name+".service")
+	}
+	appSvcSystemdReady = func() bool { return true }
+	appSvcRun = func(bin string, args ...string) (string, int, error) {
+		ranCmds = append(ranCmds, bin+" "+strings.Join(args, " "))
+		if bin == "id" {
+			// 用户不存在 → 走 useradd 分支
+			return "", 1, nil
+		}
+		if bin == "userdel" {
+			userDeleted = true
+			return "", 0, nil
+		}
+		return "", 0, nil
+	}
+	// daemon-reload 放行，enable 失败 —— 模拟"单元写了但设自启不过"
+	appSvcSystemctl = func(args ...string) (string, int, error) {
+		if len(args) > 0 && args[0] == "enable" {
+			return "Failed to enable unit", 1, nil
+		}
+		return "", 0, nil
+	}
+
+	a := App{Name: "rollback", Command: "/usr/bin/python3 /tmp/x.py", WorkDir: "/www/x", Run: appSvcRunService}
+	err := appSvcInstall(a, 128)
+	if err == nil {
+		t.Fatal("enable 失败时应该返回错误")
+	}
+	if _, statErr := os.Stat(appSvcUnitPathFn("rollback")); !os.IsNotExist(statErr) {
+		t.Fatalf("装失败后单元文件还在：%s", appSvcUnitPathFn("rollback"))
+	}
+	if !userDeleted {
+		t.Fatalf("装失败后没调 userdel 清专用账号，跑过的命令：%v", ranCmds)
+	}
+}
+
+// 摘服务时停不掉，必须说出来，不能当没事。
+// 而且"停不掉"只能让这一件失败，后面的删文件、删账号照样要做完——
+// 半途而废会留下更难查的状态：进程还活着、单元文件也没了。
+func TestAppSvcUninstallReportsStopFailure(t *testing.T) {
+	dir := t.TempDir()
+	var userDeleted bool
+	origPath, origSysctl, origRun, origReady := appSvcUnitPathFn, appSvcSystemctl, appSvcRun, appSvcSystemdReady
+	defer func() {
+		appSvcUnitPathFn, appSvcSystemctl, appSvcRun, appSvcSystemdReady = origPath, origSysctl, origRun, origReady
+	}()
+	appSvcUnitPathFn = func(name string) string { return filepath.Join(dir, "sanyi-app-"+name+".service") }
+	appSvcSystemdReady = func() bool { return true }
+	appSvcRun = func(bin string, args ...string) (string, int, error) {
+		if bin == "userdel" {
+			userDeleted = true
+		}
+		return "", 0, nil
+	}
+	appSvcSystemctl = func(args ...string) (string, int, error) {
+		if len(args) > 0 && args[0] == "stop" {
+			return "Job for sanyi-app-x.service canceled.", 1, nil
+		}
+		return "", 0, nil
+	}
+	if err := os.WriteFile(appSvcUnitPathFn("x"), []byte("[Service]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := appSvcUninstall("x")
+	if err == nil {
+		t.Fatal("停不掉时必须返回错误，否则用户以为删干净了")
+	}
+	if !strings.Contains(err.Error(), "进程没停掉") {
+		t.Fatalf("错误信息没说清哪一步没成：%v", err)
+	}
+	// 停不掉也照样要把后面的事做完
+	if _, statErr := os.Stat(appSvcUnitPathFn("x")); !os.IsNotExist(statErr) {
+		t.Fatal("停不掉时单元文件也该删掉，不能半途而废")
+	}
+	if !userDeleted {
+		t.Fatal("停不掉时专用账号也该删掉")
+	}
+}

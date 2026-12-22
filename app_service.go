@@ -258,6 +258,14 @@ func appSvcAllocatedMB() []int64 {
 // 给了等于没给，反而让人以为"面板给了 32M 所以它老死"。
 const appSvcMemFloorMB = 64
 
+// appSvcSettleWait 建完服务后等这么久再看它站不站得住。
+//
+// systemctl restart 返回 0 只说明动作执行了，不代表进程活着；Type=simple 的服务
+// 起来就崩，restart 照样返回 0。等一秒足够让 RestartSec=3 之外的立即崩溃暴露出来
+// （起来就退的进程会在毫秒级退出，systemd 马上记一次 NRestarts）。
+// 再长就白白拖慢建应用；再短可能错过。
+const appSvcSettleWait = 1200 * time.Millisecond
+
 // appSvcRenderUnit 生成单元文件正文。
 //
 // 只写必要项：起得来、崩了能拉起、日志能看、权限收住。不写 CPUQuota、不写 IO 权重——
@@ -330,6 +338,20 @@ func appSvcRemoveUser(name string) {
 // 为什么最后是 restart 而不是 start：重装（改命令、改目录）时服务可能已经在跑，
 // 光 start 不会重新读单元文件，用户会以为改了没生效。
 func appSvcInstall(a App, memLimitMB int64) error {
+	err := appSvcInstallInner(a, memLimitMB)
+	if err == nil {
+		return nil
+	}
+	// 谁弄脏谁擦。装到一半失败（单元写了但 enable 不过、或者程序起来就崩）会留下
+	// 单元文件和专用账号；应用又没进台账，用户想删都没地方删。更糟的是 enable 已成功
+	// 而 restart 失败的那种单元——每次开机 systemd 都会试着拉起一个面板已经不认的
+	// 程序，日志一直刷，还没人知道它从哪来的。
+	_ = appSvcUninstall(a.Name)
+	return err
+}
+
+// appSvcInstallInner 真正的安装步骤。拆出来只为了上面那层能在失败时统一回滚。
+func appSvcInstallInner(a App, memLimitMB int64) error {
 	if !appSvcSystemdReady() {
 		return fmt.Errorf("这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。程序可以自己跑，反照样样能用")
 	}
@@ -359,16 +381,35 @@ func appSvcInstall(a App, memLimitMB int64) error {
 
 // appSvcUninstall 摘掉服务：先停再 disable，最后删单元。
 // 顺序有讲究：先 disable 再 stop 的话，中间这几百毫秒里如果机器刚好重启，它会又起来。
-func appSvcUninstall(name string) {
+// appSvcUninstall 摘掉服务。返回"没能清干净"的地方，nil 表示干净。
+//
+// 为什么要返回错误而不是一律 ignore：停不掉的时候进程还在跑、端口还占着，用户删了
+// 应用却以为它没了——以后再建同名应用会因端口被占而失败，还查不出谁占的。
+// 这种"删了其实还在"的事必须让人知道，哪怕拦不住。
+func appSvcUninstall(name string) error {
 	if !appSvcSystemdReady() {
-		return
+		return nil
 	}
 	unit := appSvcUnitName(name)
-	_, _, _ = appSvcSystemctl("stop", unit)
-	_, _, _ = appSvcSystemctl("disable", unit)
-	_ = os.Remove(appSvcUnitPathFn(name))
+	var bad []string
+	if out, code, err := appSvcSystemctl("stop", unit); err != nil || code != 0 {
+		bad = append(bad, "进程没停掉（"+firstLine(out)+"）")
+	}
+	if out, code, err := appSvcSystemctl("disable", unit); err != nil || code != 0 {
+		bad = append(bad, "开机自启没取消（"+firstLine(out)+"）")
+	}
+	if err := os.Remove(appSvcUnitPathFn(name)); err != nil && !os.IsNotExist(err) {
+		bad = append(bad, "单元文件没删掉")
+	}
 	_, _, _ = appSvcSystemctl("daemon-reload")
+	// 单元删了但失败状态会留在 systemd 里，`systemctl --failed` 上还挂着这个名字，
+	// 看着像"没删干净"。reset-failed 才是把它从失败列表里摘掉的那一步。
+	_, _, _ = appSvcSystemctl("reset-failed", unit)
 	appSvcRemoveUser(name)
+	if len(bad) > 0 {
+		return fmt.Errorf("%s", strings.Join(bad, "、"))
+	}
+	return nil
 }
 
 // appSvcState 当前跑到哪一步了。page 上要的是"活着没有、吃了多少内存、重启过几次"。

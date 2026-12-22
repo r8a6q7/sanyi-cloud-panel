@@ -440,6 +440,7 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memNote := ""
+	bootWarn := ""
 	var limitMB int64
 	if run == appSvcRunService {
 		totalMB, _ := readMemInfo()
@@ -454,6 +455,13 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		// 没给上限的原因跟着建成功的消息一起回去，别让用户以为有人管着内存
 		memNote = limitNote
+		// systemctl restart 返回 0 只代表"这个动作执行了"，程序一起来就退它也算成功。
+		// 等一秒再看：如果这会儿已经自动拉起过一次，说明它根本站不住。
+		// 这种情况必须当场说，不能让"建好了"糊过去——用户会以为是自己域名解析没生效。
+		time.Sleep(appSvcSettleWait)
+		if st := appSvcReadState(a.Name); st.Restarts > 0 {
+			bootWarn = "不过这个程序一起来就退了（这一秒里系统已经重新拉起过）。多半是命令写错、缺依赖、或者端口被别的程序占着——点「看日志」看它自己说了什么"
+		}
 	}
 	db.Apps = append(db.Apps, a)
 	db.logOp(sessionOf(r).Username, "新建应用", "反代应用 "+a.Name+" → "+a.Target)
@@ -466,6 +474,9 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if memNote != "" {
 		msg += "。" + memNote
+	}
+	if bootWarn != "" {
+		msg += "。" + bootWarn
 	}
 	okJSON(w, appPayload(a), msg)
 }
@@ -488,8 +499,9 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	a := db.Apps[idx]
 	// 先停服务再摘配置：服务还在跑着、反代却没了，访客看到的是 502，
 	// 比"直接打不开"更难判断发生了什么。
+	var cleanErr error
 	if a.Run == appSvcRunService {
-		appSvcUninstall(a.Name)
+		cleanErr = appSvcUninstall(a.Name)
 	}
 	if err := unpublishNginx(appConfPrefix + a.Name); err != nil {
 		failJSON(w, "系统里的反代配置没摘干净，先别删："+err.Error(), 1)
@@ -498,7 +510,12 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	_ = os.Remove(appLocalConf(a.Name))
 	db.Apps = append(db.Apps[:idx], db.Apps[idx+1:]...)
 	db.logOp(sessionOf(r).Username, "删除应用", "反代应用 "+a.Name)
-	okJSON(w, map[string]any{"deleted": true}, "删了。这条应用的配置已经从 nginx 里摘掉")
+	msg := "删了。反代配置已经从 nginx 里摘掉，你的程序文件没动"
+	if cleanErr != nil {
+		// 删库已经做了，退不回去。只能把"其实没清干净"明说出来，别让人以为完事了
+		msg += "。不过服务没清干净：" + cleanErr.Error() + "，建议查一下 systemctl status " + appSvcUnitName(a.Name)
+	}
+	okJSON(w, map[string]any{"deleted": true, "clean": cleanErr == nil}, msg)
 }
 
 // apiAppRepublish 按台账重发这份配置。改过证书、后端端口、路径之后用它。
