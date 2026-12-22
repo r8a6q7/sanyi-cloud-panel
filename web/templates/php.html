@@ -226,10 +226,12 @@
         }).join("") + "</div>";
     }
 
-    html += '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">已经装好的：</div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+    // 47 个已装模块一排排铺在卡底，是纯噪音：要装东西的人看的是上面「没装」那几个，
+    // 已经装好的只需要知道"有、够用"。收进折叠块，点开能看全清单，一个不少。
+    html += '<details class="fold"><summary><b class="nowrap">已经装好的 ' + have.length + ' 个模块</b>不用管，点开能看清单</summary>' +
+      '<div class="fold-body"><div style="display:flex;flex-wrap:wrap;gap:8px">' +
       have.map(function (e) { return '<span class="tag tag-green">' + esc(e.name) + "</span>"; }).join("") +
-      "</div></div></div>";
+      "</div></div></details></div></div>";
 
     root.innerHTML = html;
 
