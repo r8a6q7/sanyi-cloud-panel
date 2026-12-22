@@ -438,6 +438,11 @@ func appSvcInstallInner(a App, memLimitMB int64) error {
 	if _, code, err := appSvcSystemctl("enable", unit); err != nil || code != 0 {
 		return fmt.Errorf("设开机自启失败：%s", unit)
 	}
+	// NRestarts 是这个单元被自动拉起的累计次数，restart 不会把它清零，只有
+	// reset-failed 才清。不清的话，改命令会把上一版的崩溃记录带过来，
+	// 明明新命令站得住，也会被判成"一起来就退"（真机上就是这么误报的：
+	// 先改成 /usr/bin/false 崩了几次，再改回 /bin/sleep 300，照样报"一起来就退"）。
+	_, _, _ = appSvcSystemctl("reset-failed", unit)
 	if out, code, err := appSvcSystemctl("restart", unit); err != nil || code != 0 {
 		return fmt.Errorf("启动失败：%s", firstLine(out))
 	}
