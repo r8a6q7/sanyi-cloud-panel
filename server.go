@@ -98,6 +98,8 @@ type PageData struct {
 	// 首页「新手三步」进度用
 	SiteCount int
 	CertCount int
+	// 首页「今天要做什么」：最多三条，数据来自告警缓存、证书张数、备份台账。
+	Todos []TodoItem
 	// 磁盘上的前端资源比程序本体旧（只换了二进制没更新 web 目录）。
 	// 表现是"功能明明做了，页面上就是没有"，所以必须明着提示。
 	WebStale      bool
