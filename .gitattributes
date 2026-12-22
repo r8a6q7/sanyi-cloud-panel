@@ -1,0 +1,9 @@
+# 打包时自动摘掉，不靠谁记得手动删。
+# 管的是 git archive（release.sh 打源码包就走这条）：
+#   AGENTS.md  开发约定，内部文件，公开源码包不带
+#   .cnb.yml   流水线配置，含密钥仓库路径与测试机部署细节，公开源码包不带
+# .github/workflows/sync-gitee.yml 同理，也只该活在开发仓。
+# 注意：这里只管打包。推公开仓另走 scripts/publish-public.sh 的 EXCLUDE，两处都要在。
+AGENTS.md export-ignore
+.cnb.yml export-ignore
+.github/workflows/sync-gitee.yml export-ignore

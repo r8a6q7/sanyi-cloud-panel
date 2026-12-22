@@ -17,7 +17,7 @@ if [ -z "$VER" ]; then
 fi
 [ -n "$VER" ] || { echo "读不到版本号，先确认 config.go 里的 PanelVersion"; exit 1; }
 
-EXCLUDE=".cnb.yml .github/workflows/sync-gitee.yml"
+EXCLUDE=".cnb.yml .github/workflows/sync-gitee.yml AGENTS.md"
 
 IDX=$(mktemp)
 trap 'rm -f "$IDX"' EXIT
