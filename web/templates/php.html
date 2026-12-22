@@ -164,8 +164,10 @@
       var cap = d.capacity || null;
       var capLine = "";
       if (cap && cap.available_mb > 0) {
+        var budgetMb = cap.budget_mb || Math.floor(cap.available_mb * 0.8);
         capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
           "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
+          "其中 <b>" + budgetMb + "M</b> 是能给 PHP 的（剩下两成留给系统自己，动了它整台机器先卡死）。" +
           (cap.estimated
             ? "现在没有 PHP 进程在跑，按配置估每个吃 <b>约 " + cap.per_worker_mb + "M</b>"
             : (cap.idle_mb && cap.idle_mb < cap.per_worker_mb

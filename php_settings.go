@@ -518,7 +518,27 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		before := fpmNumbers(raw)
-		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, measureCapacity(memLimit)); v.Level == "block" {
+		// 判定口径跟着页面上那本账走：系统、应急余量、应用先扣掉，PHP 只拿自己
+		// 池里分到的那份。早先这里按整机可用内存单算一套，就出现"账本说最多 16，
+		// 手填 20 也照样存下去"——两套数摆在一个页面上，用户只会觉得面板胡说。
+		capNow := measureCapacity(memLimit)
+		if capNow.TotalMB > 0 {
+			storeMu.Lock()
+			sites := append([]Site(nil), db.Sites...)
+			storeMu.Unlock()
+			plan := buildCapacityPlan(capNow.TotalMB, runtime.NumCPU(), capNow.PerWorkerMB,
+				!capNow.Estimated, "", poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
+			if plan.PerProcMB > 0 {
+				capNow.PerWorkerMB = plan.PerProcMB
+			}
+			for _, sh := range plan.Pools {
+				if sh.Name == ver {
+					capNow.BudgetMB = sh.BudgetMB
+					break
+				}
+			}
+		}
+		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, capNow); v.Level == "block" {
 			failJSON(w, v.Message+" 这次没保存，配置文件一个字节都没动。", 1)
 			return
 		} else if v.Level == "warn" {
