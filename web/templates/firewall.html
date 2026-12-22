@@ -111,7 +111,7 @@
             {{else if eq .Applied 1}}
               <span class="tag tag-green" title="{{.Backend}} · {{.AppliedAt}}">已生效</span>
             {{else}}
-              <span class="tag" style="background:var(--bg-3);color:var(--text-2)">仅登记</span>
+              <span class="tag" style="background:var(--panel-3);color:var(--text-2)">仅登记</span>
             {{end}}
           </td>
           <td class="text-muted" data-label="备注">{{if .Remark}}{{.Remark}}{{else}}-{{end}}</td>

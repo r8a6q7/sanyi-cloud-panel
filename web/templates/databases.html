@@ -492,7 +492,7 @@ async function showDbBakFiles(id, name) {
     msg = "这个库还没有备份文件。点「立即备份」现在导一份，或者等到点自动跑。";
   } else {
     msg = `<div style="max-height:320px;overflow:auto;font-size:13px">
-      ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+      ${items.map((f) => `<div style="padding:6px 0;border-bottom:1px solid var(--border-soft)">
         <span class="mono">${Sanyi.esc(f.name)}</span>
         <span class="text-muted"> · ${Sanyi.fmtSize(f.size)} · ${Sanyi.esc(f.mod_time)}</span>
         <div class="mono" style="color:var(--text-2);word-break:break-all;font-size:12px">${Sanyi.esc(f.path)}</div>
