@@ -279,7 +279,7 @@
 
   function dbCapHtml(d) {
     if (!d || d.installed === false) return "";
-    var h = '<div><b>数据库这块</b>：账上分给它 <b>' + esc(d.db_budget_str) + "</b>，其中 <b>" +
+    var h = '<div><b>数据库这块</b>：账上分给它 <b>' + esc(d.budget_str) + "</b>，其中 <b>" +
       esc(d.pool_want_str) + "</b> 拿来做缓存（buffer pool），最多同时开 <b>" + d.conns_want + "</b> 个连接。</div>";
 
     if (d.live_error) {
