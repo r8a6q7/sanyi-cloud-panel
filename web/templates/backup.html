@@ -73,7 +73,10 @@
       <div class="mt-2" id="enc-health-list"></div>
     </div>
 
-    <div style="border-top:1px solid var(--border);padding-top:14px">
+    <details class="fold mt-3">
+      <summary><b>换机器时怎么把钥匙带走</b>迁移码就是钥匙本体，先抄下来，新机器上导进去，老包才能恢复</summary>
+      <div class="fold-body">
+
       <div class="mb-2 hint">
         <b>换机器、重装必看：</b>这把钥匙不跟着备份包走（跟着走就等于没锁）。搬家前先在这儿把「迁移码」抄下来，
         新机器上导进去，老包才能恢复。迁移码就是钥匙本体，抄到纸上或者存密码管理器，别发群、别贴工单。
@@ -106,7 +109,7 @@
         <div class="field">
           <label>确认密码</label>
           <input id="enc-pw2" type="password" placeholder="现在的登录密码" autocomplete="current-password">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <div class="row-btns mt-2">
             <label style="display:flex;gap:6px;align-items:center;font-size:13px">
               <input type="checkbox" id="enc-confirm-replace">
               我知道换钥匙后旧包会打不开
@@ -115,7 +118,9 @@
           </div>
         </div>
       </div>
-    </div>
+    
+      </div>
+    </details>
   </div>
 </div>
 
