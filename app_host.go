@@ -304,9 +304,10 @@ func repairAppsConfsHeld() (fixed, failed int) {
 			continue
 		}
 		local := appLocalConf(a.Name)
-		// #nosec G304 -- 路径由受校验的应用名拼出
-		have, rerr := os.ReadFile(local)
-		if rerr == nil && string(have) == want {
+		// 两处都要对：自己目录里的那份，和系统 nginx 里真正在用的那份。
+		// 只看自己目录会把"系统里的被删了"当成没事（真机踩过：手删 conf 后重启面板，
+		// 本地文件还在、内容一致，自检判定无需重发，反代就真的没了）。
+		if localMatches(local, want) && localMatches(systemNginxConf(appConfPrefix+a.Name), want) {
 			continue
 		}
 		if err := publishApp(a); err != nil {
@@ -316,6 +317,13 @@ func repairAppsConfsHeld() (fixed, failed int) {
 		fixed++
 	}
 	return fixed, failed
+}
+
+// localMatches 这个文件在不在、内容是不是跟想要的一模一样。
+func localMatches(path, want string) bool {
+	// #nosec G304 -- 路径由受校验的应用名拼出
+	have, err := os.ReadFile(path)
+	return err == nil && string(have) == want
 }
 
 // ---------- 接口 ----------

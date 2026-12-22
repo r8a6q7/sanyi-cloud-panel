@@ -40,12 +40,51 @@ func appTestEnv(t *testing.T) {
 	oldDemo := DemoMode
 	DemoMode = false
 
+	oldConfDir := systemNginxConfDir
+	systemNginxConfDir = filepath.Join(dir, "confd")
+	if err := os.MkdirAll(systemNginxConfDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	oldHook := runRootHook
+	// 真机上 publishNginx 靠 root 跑 cp/mv/rm 落到系统目录。测试里没 root，
+	// 就用这几个动作的最小实现顶上——不然"系统那份被删了"这条根本演不出来。
 	runRootHook = func(bin string, args []string, timeout time.Duration) (string, int, error) {
+		switch bin {
+		case "cp":
+			if len(args) < 2 {
+				return "", 1, nil
+			}
+			src, dst := args[len(args)-2], args[len(args)-1]
+			if b, err := os.ReadFile(src); err == nil {
+				if err := os.WriteFile(dst, b, 0o644); err != nil {
+					return "", 1, nil
+				}
+				return "", 0, nil
+			}
+			return "", 1, nil
+		case "mv":
+			if len(args) < 2 {
+				return "", 1, nil
+			}
+			if err := os.Rename(args[len(args)-2], args[len(args)-1]); err != nil {
+				return "", 1, nil
+			}
+			return "", 0, nil
+		case "rm":
+			for _, a := range args {
+				if strings.HasPrefix(a, "-") {
+					continue
+				}
+				_ = os.Remove(a)
+			}
+			return "", 0, nil
+		}
 		return "", 0, nil
 	}
 	t.Cleanup(func() {
 		DataDir, NginxWebRoot, db = oldData, oldWeb, oldDB
+		systemNginxConfDir = oldConfDir
 		runRootHook = oldHook
 		DemoMode = oldDemo
 	})
@@ -258,6 +297,17 @@ func TestRepairAppsConfs(t *testing.T) {
 	raw, _ := os.ReadFile(appLocalConf("svc"))
 	if strings.Contains(string(raw), "被别人改过") {
 		t.Fatal("重发之后还是旧内容")
+	}
+	// 本地那份好端端的、系统里那份被手删了：必须补回去。
+	// 真机踩过这条——只看本地文件时自检判定"不用发"，反代就这么静悄悄没了。
+	if err := os.Remove(systemNginxConf(appConfPrefix + "svc")); err != nil {
+		t.Fatalf("准备场景失败：%v", err)
+	}
+	if fixed, failed := repairAppsConfs(); fixed != 1 || failed != 0 {
+		t.Fatalf("系统里的配置被删了该补一份，实际 fixed=%d failed=%d", fixed, failed)
+	}
+	if _, err := os.Stat(systemNginxConf(appConfPrefix + "svc")); err != nil {
+		t.Fatalf("系统配置没补回来：%v", err)
 	}
 }
 
