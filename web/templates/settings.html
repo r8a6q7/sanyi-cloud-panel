@@ -1617,7 +1617,7 @@ async function loadAISettings() {
       document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
     }
     badge.textContent = d.ready ? "已配" : "没配";
-    badge.style.color = d.ready ? "var(--ok,#0f766e)" : "";
+    badge.style.color = d.ready ? "var(--green)" : "";
     if (!d.ready) st.textContent = "不填也没关系，面板别的地方都能用";
   } catch (e) {
     badge.textContent = "读不出来";
@@ -1693,15 +1693,15 @@ function aiChatBubble(kind, text) {
   const body = document.createElement("div");
   body.style.cssText = "max-width:86%;white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13.5px;padding:8px 11px;border-radius:10px;";
   if (kind === "user") {
-    body.style.background = "var(--primary,#2563eb)";
+    body.style.background = "var(--accent-2)";
     body.style.color = "#fff";
   } else if (kind === "note") {
     body.style.cssText = "max-width:86%;font-size:11.5px;color:var(--text-2);line-height:1.6;padding:0 2px";
   } else if (kind === "error") {
     body.style.background = "rgba(220,38,38,.08)";
-    body.style.color = "var(--danger,#b91c1c)";
+    body.style.color = "var(--red)";
   } else {
-    body.style.background = "var(--bg-2,#f3f4f6)";
+    body.style.background = "var(--panel-2)";
     body.style.color = "inherit";
   }
   // 一律用 textContent：模型回什么都当文字摆出来，不能当 HTML 插
@@ -1739,8 +1739,8 @@ function openAIChat() {
       </div>
       <div class="modal-body" style="padding:0">
         <div id="ai-chat-list" style="height:min(48vh,400px);overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px"></div>
-        <div style="border-top:1px solid var(--line,#e5e7eb);padding:10px 12px;display:flex;gap:8px;align-items:flex-end">
-          <textarea id="ai-chat-in" rows="2" placeholder="问它点事，回车发送，Shift+回车换行" style="flex:1;resize:none;font:inherit;font-size:13.5px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#e5e7eb);background:var(--bg,#fff);color:inherit"></textarea>
+        <div style="border-top:1px solid var(--border-soft);padding:10px 12px;display:flex;gap:8px;align-items:flex-end">
+          <textarea id="ai-chat-in" rows="2" placeholder="问它点事，回车发送，Shift+回车换行" style="flex:1;resize:none;font:inherit;font-size:13.5px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--border-soft);background:var(--panel);color:inherit"></textarea>
           <button class="btn btn-primary" id="ai-chat-send">发送</button>
         </div>
         <div style="padding:0 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">

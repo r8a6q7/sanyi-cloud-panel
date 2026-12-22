@@ -96,7 +96,7 @@
         </div>
       </div>
       <div id="enc-code-box" style="display:none;margin:10px 0">
-        <div class="mono" id="enc-code" style="padding:12px 14px;border:1px dashed var(--border);border-radius:8px;word-break:break-all;line-height:1.9;background:var(--card-soft,#fafbfc)"></div>
+        <div class="mono" id="enc-code" style="padding:12px 14px;border:1px dashed var(--border);border-radius:8px;word-break:break-all;line-height:1.9;background:var(--panel-2)"></div>
         <div class="hint" id="enc-code-fp"></div>
       </div>
 
@@ -359,7 +359,7 @@ async function loadHealth(btn) {
     items.forEach(function (it) {
       const div = document.createElement("div");
       div.className = "hint";
-      div.style.cssText = "margin:4px 0;line-height:1.75" + (it.level === "warn" ? ";color:var(--danger,#c0392b)" : "");
+      div.style.cssText = "margin:4px 0;line-height:1.75" + (it.level === "warn" ? ";color:var(--red)" : "");
       div.textContent = (it.level === "warn" ? "要处理：" : "提醒：") + it.text;
       list.appendChild(div);
     });

@@ -677,13 +677,13 @@ const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
 function healthRow(h, it) {
   const color = HEALTH_COLOR[it.status] || "#6b7280";
   const canFix = it.key === "uploads" && it.status === "bad";
-  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
+  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
     <div class="grow">
       <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
         <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
       </div>
-      <div style="font-size:13px;color:var(--text-2,#374151);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
+      <div style="font-size:13px;color:var(--text-2);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
       ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
       <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
         ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixUploadPerms(${h.site_id}, this)">修一下权限</button>` : ""}

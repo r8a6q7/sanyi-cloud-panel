@@ -13,7 +13,7 @@
 
 <div class="hint-box" id="db-external" style="display:none;border-color:#f59e0b55;background:#f59e0b14;font-size:13px"></div>
 
-<div class="page-actions" style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px">
   <button class="btn" onclick="newExtDb()" title="库在别的服务器或云数据库上，面板只记住它、连得上、能给网站用；建库删库备份都不管">＋ 连一个外部库</button>
   <button class="btn btn-primary" onclick="newDb()">＋ 新建数据库</button>
 </div>
@@ -124,7 +124,7 @@ async function exportDb(id, name) {
   } catch (e) { return Sanyi.toast(e.message, "error"); }
   if (!tables.length) return Sanyi.toast(`"${name}"里一张表都没有，没什么可导的`, "error");
 
-  const rows = tables.map((t, i) => `<label class="bk-row" style="display:flex;gap:8px;align-items:center;padding:4px 0;font-family:var(--mono,monospace);font-size:13px">
+  const rows = tables.map((t, i) => `<label class="bk-row" style="display:flex;gap:8px;align-items:center;padding:4px 0;font-family:var(--mono);font-size:13px">
       <input type="checkbox" class="db-t" value="${Sanyi.escAttr(t)}" checked data-i="${i}"/>
       <span>${Sanyi.esc(t)}</span>
     </label>`).join("");

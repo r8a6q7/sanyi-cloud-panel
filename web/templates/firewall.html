@@ -63,7 +63,7 @@
 
 {{if .FwPersistCan}}
 <div class="card mb-4">
-  <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <span>重启以后这些规则还在吗</span>
     <button class="btn {{if .FwPersistOn}}btn-sm{{else}}btn-primary btn-sm{{end}}" onclick="toggleFwPersist({{if .FwPersistOn}}false{{else}}true{{end}}, this)">
       {{if .FwPersistOn}}关掉开机自动补回{{else}}开机自动补回来{{end}}
@@ -78,7 +78,7 @@
     {{else}}
     <br><b style="color:#eab308">现在是关着的</b>——重启后规则会照旧丢，得手动补。
     {{end}}
-    {{if .FwPersistNote}}<br><span style="color:var(--text-3,var(--text-2))">{{.FwPersistNote}}</span>{{end}}
+    {{if .FwPersistNote}}<br><span style="color:var(--text-3)">{{.FwPersistNote}}</span>{{end}}
   </div>
 </div>
 {{else if .FwPersistNote}}
