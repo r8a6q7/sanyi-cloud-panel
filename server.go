@@ -100,6 +100,8 @@ type PageData struct {
 	CertCount int
 	// 首页「今天要做什么」：最多三条，数据来自告警缓存、证书张数、备份台账。
 	Todos []TodoItem
+	// 被用户按下「先不管」、还没到期的条数；页面据此给一个恢复入口。
+	TodoHidden int
 	// 磁盘上的前端资源比程序本体旧（只换了二进制没更新 web 目录）。
 	// 表现是"功能明明做了，页面上就是没有"，所以必须明着提示。
 	WebStale      bool
@@ -983,6 +985,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/agree", apiAuth(anyRole(apiTermsAgree)))
 	mux.HandleFunc("GET /api/mail/notify", apiAuth(adminOnly(apiMailNotifyGet)))
 	mux.HandleFunc("POST /api/mail/notify", apiAuth(adminOnly(apiMailNotifySave)))
+	// 首页提示「先不管」：只给管理员（忽略是整块面板一份，客户不该影响别人的首页）
+	mux.HandleFunc("POST /api/todos/dismiss", apiAuth(adminOnly(apiTodoDismiss)))
+	mux.HandleFunc("POST /api/todos/restore", apiAuth(adminOnly(apiTodoRestore)))
 	mux.HandleFunc("GET /api/mail/logs", apiAuth(adminOnly(apiMailLogs)))
 
 	// 反馈信息：出错时攒的那点东西。生成文本谁都能用（客户踩坑最多），

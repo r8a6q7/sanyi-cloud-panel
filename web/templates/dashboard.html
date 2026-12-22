@@ -18,12 +18,21 @@
           <b>{{.Title}}</b>
           <span>{{.Detail}}</span>
         </div>
-        <a class="btn btn-sm{{if eq .Level "error"}} btn-primary{{end}}" href="{{.Href}}">{{.Action}}</a>
+        <div class="todo-actions">
+          <a class="btn btn-sm{{if eq .Level "error"}} btn-primary{{end}}" href="{{.Href}}">{{.Action}}</a>
+          <button class="todo-skip" type="button" data-key="{{.Key}}" title="这条先不看了，过些天再提醒">先不管</button>
+        </div>
       </li>
       {{end}}
     </ul>
     {{else}}
     <div class="todo-empty">没有要处理的事。想加点东西，用下面四个按钮。</div>
+    {{end}}
+    {{if .TodoHidden}}
+    <div class="todo-note">
+      有 {{.TodoHidden}} 条你先收起来了，到日子自己会回来。
+      <a href="#" id="todo-restore">都放出来</a>
+    </div>
     {{end}}
     <div class="todo-quick">
       <a class="quick-btn" href="/sites"><b>建一个网站</b><span>填名字和域名就行</span></a>
@@ -195,6 +204,33 @@
 {{end}}
 
 {{define "scripts"}}
+<script>
+// 首页提示「先不管」：只是别再拿它烦人，不是关掉这项检查。
+document.addEventListener("click", async function (e) {
+  const skip = e.target.closest(".todo-skip");
+  if (skip) {
+    skip.disabled = true;
+    try {
+      await Sanyi.api("/api/todos/dismiss", "POST", { key: skip.dataset.key });
+      location.reload();
+    } catch (err) {
+      skip.disabled = false;
+      Sanyi.toast(err.message, "error");
+    }
+    return;
+  }
+  const back = e.target.closest("#todo-restore");
+  if (back) {
+    e.preventDefault();
+    try {
+      await Sanyi.api("/api/todos/restore", "POST", {});
+      location.reload();
+    } catch (err) {
+      Sanyi.toast(err.message, "error");
+    }
+  }
+});
+</script>
 <script>
 let cpuChart, netChart;
 const COL = { cpu: "#2dd4bf", mem: "#3b82f6", rx: "#22c55e", tx: "#eab308" };

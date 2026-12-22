@@ -251,7 +251,7 @@ func pageBase(r *http.Request, active string) PageData {
 
 func handleDashboard(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "dashboard")
-	pd.Todos = buildTodos(r)
+	pd.Todos, pd.TodoHidden = buildTodos(r)
 	renderPage(w, "dashboard", pd)
 }
 
