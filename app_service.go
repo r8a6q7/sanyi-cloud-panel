@@ -379,6 +379,20 @@ func appSvcInstall(a App, memLimitMB int64) error {
 }
 
 // appSvcInstallInner 真正的安装步骤。拆出来只为了上面那层能在失败时统一回滚。
+// appSvcBootWarn 装完（或改完之后）看一眼它到底站不站得住，站不住就返回一句
+// 要跟着消息一起回去的提醒。
+//
+// 建应用和改应用都得看这一眼：systemctl restart 返回 0 只代表"动作执行了"，
+// 程序一起来就退它也算成功。改应用这边一开始漏了这一步——真机上把命令改成
+// /usr/bin/false，页面照样报"服务已经重起"。
+func appSvcBootWarn(name string) string {
+	st := appSvcSettleWaitFor(name)
+	if st.UnitFound && (st.Restarts > 0 || st.Active == "failed" || st.Sub == "dead") {
+		return "不过这个程序一起来就退了（系统已经开始反复拉起它）。多半是命令写错、缺依赖、或者端口被别的程序占着——点「看日志」看它自己说了什么"
+	}
+	return ""
+}
+
 // appSvcCheckWorkDir 用服务账号自己的身份探一下工作目录进不进得去。
 //
 // 为什么要单独这一步：工作目录属主是 root、权限 700 的时候，systemd 在启动

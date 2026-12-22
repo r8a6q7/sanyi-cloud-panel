@@ -464,10 +464,7 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		// systemctl restart 返回 0 只代表"这个动作执行了"，程序一起来就退它也算成功。
 		// 等一秒再看：如果这会儿已经自动拉起过一次，说明它根本站不住。
 		// 这种情况必须当场说，不能让"建好了"糊过去——用户会以为是自己域名解析没生效。
-		st := appSvcSettleWaitFor(a.Name)
-		if st.UnitFound && (st.Restarts > 0 || st.Active == "failed" || st.Sub == "dead") {
-			bootWarn = "不过这个程序一起来就退了（系统已经开始反复拉起它）。多半是命令写错、缺依赖、或者端口被别的程序占着——点「看日志」看它自己说了什么"
-		}
+		bootWarn = appSvcBootWarn(a.Name)
 	}
 	db.Apps = append(db.Apps, a)
 	// 显式落盘：这个文件里原来一处 save 都没有，全靠后面别的操作顺手把整份台账带走。
@@ -571,6 +568,9 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 		if note != "" {
 			svcNote += "。" + note
 		}
+		if w := appSvcBootWarn(next.Name); w != "" {
+			svcNote += "。" + w
+		}
 	case run == appSvcRunService && old.Run == appSvcRunService && (old.Command != cmd || old.WorkDir != wd):
 		totalMB, _ := readMemInfo()
 		limitMB, note := appSvcMemPlan(int(totalMB), appSvcAllocatedMBExcept(old.Name))
@@ -587,6 +587,9 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 		svcNote = "按新命令重发了，服务已经重起"
 		if note != "" {
 			svcNote += "。" + note
+		}
+		if w := appSvcBootWarn(next.Name); w != "" {
+			svcNote += "。" + w
 		}
 	case run != appSvcRunService && old.Run == appSvcRunService:
 		if cerr := appSvcUninstall(old.Name); cerr != nil {
