@@ -581,6 +581,10 @@ table.table { width: 100%; border-collapse: collapse; }
 
   .card-body { padding: 14px; }
   .card-head { padding: 12px 14px; }
+  /* 卡头右边带按钮时，手机上让按钮整行落到下面：挤在标题边会把说明压成一列竖字 */
+  .card-head { flex-wrap: wrap; row-gap: 10px; }
+  .card-head > div { flex: 1 1 100%; min-width: 0; }
+  .card-head > .btn, .card-head > button { flex: 0 0 auto; }
 
   /* 统计卡数字小一点，防止挤行 */
   .stat-card { padding: 14px; }
@@ -1033,8 +1037,11 @@ body.cmdk-open { overflow: hidden; }
 .mt-4 { margin-top: var(--sp-4); }
 .mb-2 { margin-bottom: var(--sp-2); }
 .mb-3 { margin-bottom: var(--sp-3); }
+.mb-4 { margin-bottom: var(--sp-4); }
 .ml-2 { margin-left: var(--sp-2); }
 .grow { flex: 1 1 auto; min-width: 0; }
+.flex-1 { flex: 1; }
+.text-strong { color: var(--text); }
 .hidden { display: none !important; }
 .w-auto { width: auto; }
 .nowrap { white-space: nowrap; }
