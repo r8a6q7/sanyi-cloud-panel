@@ -546,6 +546,9 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			if sh, ok := poolShareOf(plan.Pools, ver); ok && sh.BudgetMB > 0 {
 				capNow.BudgetMB = sh.BudgetMB
 			}
+			// 建议值要按"覆盖后的额度"重算。不重算就会出现最气人的那种提示：
+			// 明明账本说这个池最多 7 个，拦下来那句却写"建议改成 18 以内"。
+			capNow.fillSuggest()
 		}
 		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, capNow); v.Level == "block" {
 			failJSON(w, v.Message+" 这次没保存，配置文件一个字节都没动。", 1)
