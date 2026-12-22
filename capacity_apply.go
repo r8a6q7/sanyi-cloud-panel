@@ -89,8 +89,9 @@ func dbCapKeyOf(line string) string {
 //
 // 规则：
 //   - 段里有就地改（保持原位置，别人的注释和排版不动）；
-//   - 段里没有就加到段尾，不插在段首——段首常是 skip-networking 这类开关，
-//     插进去容易和人家成组的配置隔开；
+//   - 段里没有就加到段内**最后一个有效配置行**后面。这条是实测改出来的：
+//     一开始加在"下一个段头之前"，结果落到了段尾那堆 "# Galera-related
+//     settings" 注释底下，看着像 galera 的配置，读的人会犯迷糊；
 //   - 同一个键出现多次时只留一行：INI 是后者覆盖前者，留多行只会让人以为改了没生效。
 func dbCapRender(raw string, poolMB, conns int64) string {
 	want := []struct{ key, val string }{
@@ -106,10 +107,12 @@ func dbCapRender(raw string, poolMB, conns int64) string {
 			break
 		}
 	}
+	markLine := dbCapMark + "（总内存与连接数），换机器或改配置后可在面板上重算。"
+
 	if start < 0 {
 		// 整份文件连 [mysqld] 都没有：单独补一段，末尾留空行。
 		out := strings.TrimRight(raw, "\n")
-		block := "\n\n[mysqld]\n" + dbCapMark + "（总内存与连接数），换机器或改配置后可在面板上重算。\n"
+		block := "\n\n[mysqld]\n" + markLine + "\n"
 		for _, w := range want {
 			block += w.key + " = " + w.val + "\n"
 		}
@@ -125,46 +128,74 @@ func dbCapRender(raw string, poolMB, conns int64) string {
 		}
 	}
 
+	// 段内逐行过一遍：目标键就地改、重复的丢掉、别人的行一个不动
+	seg := make([]string, 0, end-start+4)
 	done := map[string]bool{}
-	out := make([]string, 0, len(lines)+4)
-	out = append(out, lines[:start+1]...)
-
-	// 段首注释：已经有了就不再重复插（用户点两次"写进去"不该多出两行注释）
 	marked := false
+	lastEff := -1 // 段内最后一个真配置行在 seg 里的下标（注释、空行不算）
 	for i := start + 1; i < end; i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), dbCapMark) {
+		ln := lines[i]
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, dbCapMark) {
+			// 原样保留在原位：丢掉再重放会让它每次跑到不同地方，点两下就不幂等了
+			seg = append(seg, ln)
 			marked = true
-			break
+			continue
 		}
-	}
-	if !marked {
-		out = append(out, dbCapMark+"（总内存与连接数），换机器或改配置后可在面板上重算。")
+		if key := dbCapKeyOf(ln); key != "" {
+			hit := false
+			for _, w := range want {
+				if key != w.key {
+					continue
+				}
+				hit = true
+				if done[w.key] {
+					break // 同一个键后面又出现：丢掉，只留第一行
+				}
+				done[w.key] = true
+				seg = append(seg, w.key+" = "+w.val)
+				lastEff = len(seg) - 1
+				break
+			}
+			if !hit {
+				// 别人的键（datadir、socket、bind-address……）原样留下。
+				// 这里曾经写成"不管命中没命中都 continue"，把整段别的配置
+				// 全删了 —— 数据库会直接起不来，单测当场抓住。
+				seg = append(seg, ln)
+				lastEff = len(seg) - 1
+			}
+			continue
+		}
+		seg = append(seg, ln)
+		if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, ";") {
+			lastEff = len(seg) - 1
+		}
 	}
 
-	for i := start + 1; i < end; i++ {
-		key := dbCapKeyOf(lines[i])
-		hit := false
-		for _, w := range want {
-			if key != w.key {
-				continue
-			}
-			hit = true
-			if done[w.key] {
-				continue // 重复的同名键丢掉
-			}
-			done[w.key] = true
-			out = append(out, w.key+" = "+w.val)
-			break
-		}
-		if !hit {
-			out = append(out, lines[i])
-		}
+	add := make([]string, 0, 3)
+	if !marked {
+		add = append(add, markLine)
 	}
 	for _, w := range want {
 		if !done[w.key] {
-			out = append(out, w.key+" = "+w.val)
+			add = append(add, w.key+" = "+w.val)
 		}
 	}
+	if len(add) > 0 {
+		at := lastEff + 1
+		if at < 0 {
+			at = 0
+		}
+		next := make([]string, 0, len(seg)+len(add))
+		next = append(next, seg[:at]...)
+		next = append(next, add...)
+		next = append(next, seg[at:]...)
+		seg = next
+	}
+
+	out := make([]string, 0, len(lines)+4)
+	out = append(out, lines[:start+1]...)
+	out = append(out, seg...)
 	out = append(out, lines[end:]...)
 	return strings.Join(out, "\n")
 }

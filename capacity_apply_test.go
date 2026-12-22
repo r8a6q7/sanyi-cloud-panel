@@ -142,3 +142,50 @@ func TestDBCapSuggestWithinBudget(t *testing.T) {
 		t.Fatalf("连接数 %d 少于地板 40", conns)
 	}
 }
+
+// 用测试机上那份真实的配置当输入：段里六行别人的设置，一个都不许少、顺序也不许乱。
+// 之前有一版把非目标键全删了，这条用例就是为它留的。
+func TestDBCapRenderKeepsOtherKeys(t *testing.T) {
+	raw := `[server]
+[mysqld]
+bind-address=127.0.0.1
+datadir=/var/lib/mysql
+socket=/var/lib/mysql/mysql.sock
+log-error=/var/log/mariadb/mariadb.log
+pid-file=/run/mariadb/mariadb.pid
+#
+# * Galera-related settings
+#
+[galera]
+`
+	got := dbCapRender(raw, 410, 40)
+	keep := []string{
+		"[server]", // 在文件最前面，顺序检查要按文件里的真实次序排
+		"bind-address=127.0.0.1",
+		"datadir=/var/lib/mysql",
+		"socket=/var/lib/mysql/mysql.sock",
+		"log-error=/var/log/mariadb/mariadb.log",
+		"pid-file=/run/mariadb/mariadb.pid",
+		"# * Galera-related settings",
+		"[galera]",
+	}
+	prev := -1
+	for _, k := range keep {
+		i := strings.Index(got, k)
+		if i < 0 {
+			t.Fatalf("原有行被删掉了：%q\n%s", k, got)
+		}
+		if i < prev {
+			t.Fatalf("原有行的顺序被打乱了：%q\n%s", k, got)
+		}
+		prev = i
+	}
+	// 两个新键必须贴在 pid-file 之后、那堆 galera 注释之前，
+	// 不能漂到注释底下去让人以为是 galera 的配置
+	iPid := strings.Index(got, "pid-file=/run/mariadb/mariadb.pid")
+	iPool := strings.Index(got, "innodb_buffer_pool_size = 410M")
+	iGal := strings.Index(got, "# * Galera-related settings")
+	if !(iPid < iPool && iPool < iGal) {
+		t.Fatalf("新键位置不对（pid=%d pool=%d galera注释=%d）：\n%s", iPid, iPool, iGal, got)
+	}
+}
