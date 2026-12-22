@@ -586,13 +586,16 @@
               <tbody id="usage-tenant-rows"><tr><td class="text-muted" colspan="3">正在读…</td></tr></tbody>
             </table>
           </div>
-          <div class="mt-3 table-wrap">
+          <div class="mt-3 table-wrap log-scroll">
             <table class="table">
               <thead><tr><th>时间</th><th>谁</th><th>站点</th><th>动作</th><th>结果</th><th>慢不慢</th></tr></thead>
               <tbody id="audit-rows"><tr><td class="text-muted" colspan="6">正在读…</td></tr></tbody>
             </table>
           </div>
-          <button class="mt-3 btn btn-sm" onclick="loadAudit()">刷新一下</button>
+          <div class="row row-wrap mt-3">
+            <button class="btn btn-sm" onclick="loadAudit()">刷新一下</button>
+            <span class="sub">这页只看最近 20 条，更早的要用「读调用记录」那个接口按页翻</span>
+          </div>
         </div>
       </div>
     </div>
