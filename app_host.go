@@ -450,7 +450,7 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 			// 服务没装成，反代配置也别留着：留一半比两样都不留更难查
 			_ = unpublishNginx(appConfPrefix + a.Name)
 			_ = os.Remove(appLocalConf(a.Name))
-			failJSON(w, "反代配好了，但进程没管起来："+err.Error(), 1)
+			failJSON(w, "没建成，什么都没留下（反代已经撤回）："+err.Error(), 1)
 			return
 		}
 		// 没给上限的原因跟着建成功的消息一起回去，别让用户以为有人管着内存
