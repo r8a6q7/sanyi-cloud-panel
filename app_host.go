@@ -439,26 +439,33 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "配置没发出去："+err.Error(), 1)
 		return
 	}
+	memNote := ""
+	var limitMB int64
 	if run == appSvcRunService {
-		managed := 1
-		for _, o := range db.Apps {
-			if o.Run == appSvcRunService {
-				managed++
-			}
-		}
-		if err := appSvcInstall(a, managed); err != nil {
+		totalMB, _ := readMemInfo()
+		var limitNote string
+		limitMB, limitNote = appSvcMemPlan(int(totalMB), appSvcAllocatedMB())
+		if err := appSvcInstall(a, limitMB); err != nil {
 			// 服务没装成，反代配置也别留着：留一半比两样都不留更难查
 			_ = unpublishNginx(appConfPrefix + a.Name)
 			_ = os.Remove(appLocalConf(a.Name))
 			failJSON(w, "反代配好了，但进程没管起来："+err.Error(), 1)
 			return
 		}
+		// 没给上限的原因跟着建成功的消息一起回去，别让用户以为有人管着内存
+		memNote = limitNote
 	}
 	db.Apps = append(db.Apps, a)
 	db.logOp(sessionOf(r).Username, "新建应用", "反代应用 "+a.Name+" → "+a.Target)
 	msg := "建好了。记得这个程序要自己跑起来、只听 127.0.0.1，访客才能打开"
 	if run == appSvcRunService {
 		msg = "建好了，程序已经按你的命令起来了，开机也会自己起。崩了 3 秒内会自己拉回来"
+		if limitMB > 0 {
+			msg += "内存上限 " + mbText(limitMB) + "，超了会被系统收掉再自己起来"
+		}
+	}
+	if memNote != "" {
+		msg += "。" + memNote
 	}
 	okJSON(w, appPayload(a), msg)
 }

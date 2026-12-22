@@ -184,23 +184,74 @@ func appSvcValidateWorkDir(dir string) error {
 // 用内存账里"应用/常驻进程预留"那一份，按当前要管的应用条数均分。
 // 不做"每条单独配"是因为 2G 的小机器上用户根本算不动这个账，而内存账已经算过一次了。
 // 算不出来（读不到内存）就返回 0，调用方就不写 MemoryMax——宁可不管，也不能瞎给一个。
-func appSvcMemMB(managed int) int64 {
-	if managed <= 0 {
-		managed = 1
+// appSvcMemPlan 这条应用该给多少内存上限，0 表示不给。
+//
+// 三件事必须一起成立，缺一条就是记账不平：
+//
+//  1. 不能让每条各按 AppMB/当前条数 拿。第一版就是这么写的：8G 机器上建第 1 条
+//     拿 819M（应用预算全给它了），第 2 条再拿 409M，两条合计 1228M > 预算 819M。
+//     多出来的从数据库和 PHP 的账里挤——账面总和超过 100%，D-003 那条红线当场破掉。
+//  2. 所以改成"预算按最多 budgetAppSlots 条预先切好"，每条只拿自己那一份，
+//     再和"还剩多少没分出去"取小。这样任意条数下总和都 ≤ AppMB。
+//  3. 老应用的单元一律不重写。重写会做两件事：daemon-reload，以及把上限调小——
+//     正在跑的程序如果已经吃超了新上限，当场被 cgroup 杀掉。加一条应用把别人的
+//     服务搞死，这比账不平更糟。代价是"删了应用之后老的不自动放大"，这个可以忍：
+//     宁可少给，不能突然掐死。
+//
+// existing 是已经分出去的那几条的上限（读单元得来，不是重新算）。纯函数，喂假内存能测。
+func appSvcMemPlan(totalMB int, existing []int64) (int64, string) {
+	if totalMB <= 0 {
+		return 0, ""
 	}
-	total, _ := readMemInfo()
-	if total <= 0 {
-		return 0
-	}
-	b := splitMemoryBudget(total, true)
+	b := splitMemoryBudget(int64(totalMB), true)
 	if b.AppMB <= 0 {
-		return 0
+		return 0, "这台机器不到 2G，不给常驻进程留内存预算，所以没设上限——它能吃到别的程序的内存"
 	}
-	per := b.AppMB / int64(managed)
-	if per < appSvcMemFloorMB {
-		per = appSvcMemFloorMB
+	share := b.AppMB / budgetAppSlots
+	if share < appSvcMemFloorMB {
+		share = appSvcMemFloorMB
 	}
-	return per
+	var allocated int64
+	for _, v := range existing {
+		allocated += v
+	}
+	left := b.AppMB - allocated
+	if left < appSvcMemFloorMB {
+		return 0, "常驻进程的内存预算（" + mbText(b.AppMB) + "，按 " + itoa(budgetAppSlots) +
+			" 条分）已经分完了，这一条没设上限——它不受限，也可能挤到别的程序"
+	}
+	if share > left {
+		share = left
+	}
+	if share < appSvcMemFloorMB {
+		return 0, "常驻进程的内存预算（" + mbText(b.AppMB) + "）快分完了，这一条只剩 " +
+			mbText(left) + "，低于 " + mbText(appSvcMemFloorMB) + " 给了等于没给，所以没设上限"
+	}
+	return share, ""
+}
+
+// budgetAppSlots 应用预算按几条来分。
+//
+// 取 4 是个取舍：VPS 面板上挂 2~5 个常驻程序是常态，按 4 分能让每条拿到 1/4 的
+// 应用预算（8G 机上每条 204M，跑个 Node 够用）；按 1 分等于第一条就吃光，按 8 分
+// 小机器上每条都掉到地板附近，给了和没给一样。
+const budgetAppSlots = 4
+
+// appSvcAllocatedMB 这台机器上已经分出去多少内存上限：挨个儿读托管应用的单元。
+//
+// 为什么不重新算一遍每条的份额再加总：单元是系统实际执行的那份，账会随条数变，
+// 混着算必然对不上。读单元是唯一诚实的方式。
+func appSvcAllocatedMB() []int64 {
+	out := make([]int64, 0, len(db.Apps))
+	for _, a := range db.Apps {
+		if a.Run != appSvcRunService {
+			continue
+		}
+		if v := appSvcUnitMemLimit(a.Name); v > 0 {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // appSvcMemFloorMB 单条应用的下限。低于这个数，Node/Java 这类程序一起来就被 OOM 杀掉，
@@ -278,11 +329,11 @@ func appSvcRemoveUser(name string) {
 //
 // 为什么最后是 restart 而不是 start：重装（改命令、改目录）时服务可能已经在跑，
 // 光 start 不会重新读单元文件，用户会以为改了没生效。
-func appSvcInstall(a App, managed int) error {
+func appSvcInstall(a App, memLimitMB int64) error {
 	if !appSvcSystemdReady() {
 		return fmt.Errorf("这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。程序可以自己跑，反照样样能用")
 	}
-	body, err := appSvcRenderUnit(a, appSvcMemMB(managed))
+	body, err := appSvcRenderUnit(a, memLimitMB)
 	if err != nil {
 		return err
 	}

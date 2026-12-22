@@ -154,13 +154,74 @@ func TestAppSvcNames(t *testing.T) {
 	}
 }
 
-// 2G 小机器上，单条应用分到的内存不能低于地板值，否则起来就被 OOM 杀掉，
-// 用户会以为"面板给的太少所以老死"。
-func TestAppSvcMemMBFloor(t *testing.T) {
-	// 模拟很多条：均分下来会很小，但必须被地板兜住
-	got := appSvcMemMB(999)
-	if got != 0 && got < appSvcMemFloorMB {
-		t.Fatalf("分到 %dM，低于地板 %dM", got, appSvcMemFloorMB)
+// 单条分到的内存不许低于地板值，否则起来就被 OOM 杀掉，
+// 用户会以为"面板给的太少所以老死"。给不了地板就不给（返回 0，不写上限）。
+func TestAppSvcMemPlanFloor(t *testing.T) {
+	for _, total := range []int{2048, 4096, 512, 1963} {
+		for n := 0; n <= 12; n++ {
+			existing := make([]int64, n)
+			for i := range existing {
+				existing[i] = 2048
+			}
+			got, _ := appSvcMemPlan(total, existing)
+			if got != 0 && got < appSvcMemFloorMB {
+				t.Fatalf("总 %dM、已占 %d 条：分到 %dM，低于地板 %dM", total, n, got, appSvcMemFloorMB)
+			}
+		}
+	}
+}
+
+// 这是这轮最要紧的一条：任意条数下，所有应用的上限加起来不许超过应用预算。
+//
+// 第一版按 AppMB/当前条数 各拿各的，8G 机器上建第 1 条拿 819M、第 2 条拿 409M，
+// 合计 1228M > 预算 819M——多出来的从数据库和 PHP 的账里挤，账面总和破 100%。
+func TestAppSvcMemPlanNeverOverBudget(t *testing.T) {
+	for _, total := range []int{2048, 4096, 8192, 16384, 65536} {
+		b := splitMemoryBudget(int64(total), true)
+		if b.AppMB <= 0 {
+			continue
+		}
+		existing := []int64{}
+		var sum int64
+		for n := 0; n < 12; n++ {
+			got, _ := appSvcMemPlan(total, existing)
+			if got > 0 {
+				existing = append(existing, got)
+				sum += got
+			}
+			if sum > b.AppMB {
+				t.Fatalf("总 %dM：建到第 %d 条时合计 %dM 已超预算 %dM", total, n+1, sum, b.AppMB)
+			}
+		}
+		if len(existing) == 0 {
+			t.Fatalf("总 %dM 预算 %dM，一条都没分出去", total, b.AppMB)
+		}
+		if sum > b.AppMB {
+			t.Fatalf("总 %dM：合计 %dM 超预算 %dM", total, sum, b.AppMB)
+		}
+	}
+}
+
+// 2G 以下按 D-20261222-07 不给应用留预算，必须返回 0 并且带着原因，
+// 不能悄悄返回 0 让界面显示"运行中"了事。
+func TestAppSvcMemPlanSmallMachineSaysWhy(t *testing.T) {
+	for _, total := range []int{0, 512, 1024, 1963} {
+		got, note := appSvcMemPlan(total, nil)
+		if got != 0 {
+			t.Fatalf("总 %dM 不该给上限，却给了 %dM", total, got)
+		}
+		if total > 0 && note == "" {
+			t.Fatalf("总 %dM 没给上限，却没说明原因", total)
+		}
+	}
+}
+
+// 分满之后新来的那条要明确说"预算分完了"，不能返回 0 以外还嘴硬。
+func TestAppSvcMemPlanExhausted(t *testing.T) {
+	b := splitMemoryBudget(8192, true)
+	got, note := appSvcMemPlan(8192, []int64{b.AppMB})
+	if got != 0 || note == "" {
+		t.Fatalf("预算已占满应返回 0 并说明，得到 %d / %q", got, note)
 	}
 }
 
