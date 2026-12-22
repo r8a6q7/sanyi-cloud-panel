@@ -391,3 +391,27 @@ func TestAppSvcUninstallReportsStopFailure(t *testing.T) {
 		t.Fatal("停不掉时专用账号也该删掉")
 	}
 }
+
+// 工作目录对专用账号不可访问时必须当场拦住：不能让它建完再报"一起来就退"，
+// 那会把用户引到查命令、查依赖、查端口上去。
+func TestAppSvcCheckWorkDirRejects(t *testing.T) {
+	old := appSvcRun
+	defer func() { appSvcRun = old }()
+
+	appSvcRun = func(bin string, args ...string) (string, int, error) {
+		if bin == "runuser" {
+			for _, a := range args {
+				if a == "/www/locked" {
+					return "", 1, nil
+				}
+			}
+		}
+		return "", 0, nil
+	}
+	if err := appSvcCheckWorkDir("sanyi-app-a", "/www/locked"); err == nil {
+		t.Fatal("专用账号进不去的目录应当报错")
+	}
+	if err := appSvcCheckWorkDir("sanyi-app-a", "/www/ok"); err != nil {
+		t.Fatalf("能进去的目录不该报错：%v", err)
+	}
+}

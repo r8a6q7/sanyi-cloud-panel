@@ -373,6 +373,24 @@ func appSvcInstall(a App, memLimitMB int64) error {
 }
 
 // appSvcInstallInner 真正的安装步骤。拆出来只为了上面那层能在失败时统一回滚。
+// appSvcCheckWorkDir 用服务账号自己的身份探一下工作目录进不进得去。
+//
+// 为什么要单独这一步：工作目录属主是 root、权限 700 的时候，systemd 在启动
+// 阶段就 CHDIR 失败，然后按 Restart=always 一直重试——面板这边 systemctl
+// restart 拿到的是成功，用户看到的是"建好了、但一起来就退"，于是他去查命令、
+// 查依赖、查端口，就是想不到是目录权限。真机上就是这么撞见的：拿 root:700
+// 的目录当工作目录，/bin/sleep 60 建完照样报"起来了、又退了"。
+//
+// 用 runuser 以它的身份跑一下 test -x，不改目录权限，只检查。专用账号是
+// nologin 的，runuser 不需要 shell 也能切过去。
+func appSvcCheckWorkDir(user, wd string) error {
+	if _, code, err := appSvcRun("runuser", "-u", user, "--", "test", "-x", wd); err != nil || code != 0 {
+		return fmt.Errorf("专用账号 %s 进不去工作目录 %s：这个目录的属主或权限不对，它没法在里面启动程序。"+
+			"把目录放开再建（比如 chmod o+rx，或者把属主改成 %s）", user, wd, user)
+	}
+	return nil
+}
+
 func appSvcInstallInner(a App, memLimitMB int64) error {
 	if !appSvcSystemdReady() {
 		return fmt.Errorf("这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。程序可以自己跑，反照样样能用")
@@ -383,6 +401,11 @@ func appSvcInstallInner(a App, memLimitMB int64) error {
 	}
 	if err := appSvcEnsureUser(a.Name); err != nil {
 		return err
+	}
+	if a.WorkDir != "" {
+		if err := appSvcCheckWorkDir(appSvcUserName(a.Name), a.WorkDir); err != nil {
+			return err
+		}
 	}
 	path := appSvcUnitPathFn(a.Name)
 	if _, code, werr := runRootStdinText("tee", []string{path}, body, appSvcOpTimeout); werr != nil || code != 0 {
