@@ -873,6 +873,8 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::before { content: "▸"; color: var(--text-3); font-size: 11px; flex: none; }
 details.fold[open] > summary::before { content: "▾"; }
 details.fold > summary b { color: var(--text); font-weight: 600; }
+/* summary 里的「这一页怎么用」这类短标签整块不折行，否则手机上被拆成两行，看着像错位 */
+details.fold > summary .nowrap { white-space: nowrap; flex: none; }
 details.fold > summary:hover { background: rgba(127,127,127,.06); }
 details.fold .fold-body { padding: 0 12px 10px 30px; line-height: 1.85; }
 details.fold .fold-body div { margin-bottom: 2px; }
@@ -1008,6 +1010,60 @@ body.cmdk-open { overflow: hidden; }
 [data-theme="light"] .notice-info { background: #eef2ff; border-color: #c7d2fe; color: #2b3f8f; }
 [data-theme="light"] .notice-warn { background: #fff7ed; border-color: #fed7aa; color: #8a5300; }
 [data-theme="light"] .notice-err  { background: #fdecea; border-color: #f0a8a1; color: #8b1f16; }
+
+/* ---------- 工具类：只这一套，别再往模板里写 style ----------
+   页面里"这一行字小一点、灰一点、上面空 8 像素"这类事，以前每个模板各写一遍
+   style="font-size:12px;color:var(--text-2);margin-top:8px"，改一次配色要翻二十多个
+   文件。这里收成固定几个类，模板里只写类名。
+   加新类之前先问：能不能用现成的？能就别加。 */
+.text-muted { color: var(--text-2); }
+.text-dim   { color: var(--text-3); }
+.text-xs { font-size: var(--fs-xs); }
+.text-sm { font-size: var(--fs-sm); }
+/* 默认是暗色底，所以这两个值按暗底给；亮底另配一套 */
+.text-danger { color: #ff8f83; }
+.text-info   { color: #7db8ff; }
+.text-warn   { color: #eab308; }
+[data-theme="light"] .text-danger { color: #c2382a; }
+[data-theme="light"] .text-info   { color: #1d4ed8; }
+[data-theme="light"] .text-warn   { color: #a16207; }
+.mt-1 { margin-top: var(--sp-1); }
+.mt-2 { margin-top: var(--sp-2); }
+.mt-3 { margin-top: var(--sp-3); }
+.mt-4 { margin-top: var(--sp-4); }
+.grow { flex: 1 1 auto; min-width: 0; }
+.nowrap { white-space: nowrap; }
+.text-right { text-align: right; }
+.scroll-y { overflow: auto; }
+.lh-loose { line-height: 1.9; }
+.font-strong { font-weight: 600; }
+/* 宽一点的表单弹窗：域名、路径这些一行放得下，手机上 max-width:100% 会自己收 */
+.modal-wide { width: 820px; }
+/* 一行横排（按钮组、表单项并排）：gap 固定 8，别各自写 6/10/12 */
+.row { display: flex; gap: var(--sp-2); align-items: center; }
+.justify-end { justify-content: flex-end; }
+/* 代码/HTML 编辑框：等宽字、固定高度、行距松一点，别让模板里再写 font-family */
+.code-area {
+  height: 300px; font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: var(--fs-xs); line-height: 1.55; white-space: pre;
+}
+/* 提示块底下的说明文字：小一号、灰一点、行距松一点 */
+.help-text { margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: 1.7; color: var(--text-2); }
+.help-text.flat { margin-top: 0; }   /* 放在 .row 里跟按钮并排时用 */
+/* 长按钮在手机上换成短字：桌面「我要建一个网站」，手机「建站」 */
+.only-sm { display: none; }
+@media (max-width: 768px) {
+  .only-sm { display: inline; }
+  .only-lg { display: none; }
+}
+
+/* hint-box 的语义变体：以前在页面里手写 border-color/background 覆盖，颜色写死两套主题对不上 */
+.hint-box.hint-info { background: rgba(59, 130, 246, .10); border-color: rgba(59, 130, 246, .40); }
+.hint-box.hint-warn { background: rgba(239, 68, 68, .10); border-color: rgba(239, 68, 68, .40); }
+.hint-box.hint-ok   { background: rgba(34, 197, 94, .10); border-color: rgba(34, 197, 94, .40); }
+[data-theme="light"] .hint-box.hint-info { background: #eef5ff; border-color: #9ec5fe; }
+[data-theme="light"] .hint-box.hint-warn { background: #fdecea; border-color: #f0a8a1; }
+[data-theme="light"] .hint-box.hint-ok { background: #eefaf1; border-color: #a7e0b8; }
 
 /* ---------- 手机端顶栏：标题和按钮挤在一行，别让按钮掉到第二行 ---------- */
 @media (max-width: 768px) {

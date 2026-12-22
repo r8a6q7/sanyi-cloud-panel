@@ -4,6 +4,9 @@
 /api/alerts/scan
 /api/alerts/settings
 /api/alerts/test
+/api/apps
+/api/apps/{id}/delete
+/api/apps/{id}/republish
 /api/assistant/settings
 /api/assistant/test
 /api/audit
@@ -16,12 +19,19 @@
 /api/backups
 /api/backups/cleanup
 /api/backups/download/{id}
+/api/backups/encryption
+/api/backups/encryption/check
+/api/backups/encryption/code
+/api/backups/encryption/import
+/api/backups/encryption/toggle
 /api/backups/export
 /api/backups/{id}
+/api/backups/{id}/check
 /api/backups/{id}/restore
 /api/backups/import/run
 /api/backups/import/upload
 /api/backups/status
+/api/capacity/preview
 /api/cron
 /api/cron/{id}
 /api/cron/{id}/run
@@ -75,6 +85,7 @@
 /api/firewall/status
 /api/firewall/verify
 /api/guard/status
+/api/help
 /api/logs
 /api/logs/download
 /api/logs/read
@@ -102,6 +113,7 @@
 /api/php/install
 /api/php/settings
 /api/php/versions
+/api/quota
 /api/security/check
 /api/selfcheck
 /api/settings
@@ -154,6 +166,8 @@
 /api/system/monitor
 /api/system/overview
 /api/system/processes
+/api/todos/dismiss
+/api/todos/restore
 /api/tokens
 /api/tokens/{id}
 /api/tokens/{id}/revoke
