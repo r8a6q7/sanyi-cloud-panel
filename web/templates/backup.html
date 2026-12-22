@@ -14,7 +14,10 @@
     </div>
     <div id="st-areas"><div class="hint">正在统计…</div></div>
 
-    <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+    <details class="fold mt-3">
+      <summary><b>想限制备份占多大地方</b>能设上限，超了自动删最老的</summary>
+      <div class="fold-body">
+
       <div class="row-2">
         <div class="field">
           <label>整站备份最多占（MB）</label>
@@ -27,7 +30,7 @@
           <span class="hint">每个库至少留一份，不会被别的大库挤掉。默认 512 MB。</span>
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div class="row-btns">
         <button class="btn btn-primary" onclick="saveStorageCap(this)">保存上限</button>
         <button class="btn" onclick="cleanStorage(this,'all')">现在按上限清一次</button>
       </div>
@@ -35,7 +38,8 @@
         回收站那两样本来就有自己的寿命：删掉的库 30 天过期，删掉的文件按时间清。想立刻腾地方，去
         <a href="/trash">回收站</a> 手工清。
       </div>
-    </div>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -82,7 +86,7 @@
         </div>
         <div class="field">
           <label>&nbsp;</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div class="row-btns">
             <button class="btn btn-primary" onclick="showMigrationCode(this)">显示迁移码</button>
             <button class="btn" onclick="copyMigrationCode(this)">复制</button>
           </div>
@@ -154,12 +158,16 @@
 <div class="mt-4 card">
   <div class="card-head">
     <h3>备份存到别处</h3>
-    <span class="sub">
-      <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
-      <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
-    </span>
+    <span class="sub">现在只存本机；点开能指到别处</span>
   </div>
   <div class="card-body">
+    <details class="fold">
+      <summary><b>怎么把备份存到别处</b>支持另一台服务器或对象存储；能测通不通、能马上补送一份</summary>
+      <div class="fold-body">
+      <div class="row mb-3">
+        <button class="btn btn-sm" onclick="testMirror(this)">测试通不通</button>
+        <button class="btn btn-sm" onclick="pushMirror(this)">把最近一份马上送过去</button>
+      </div>
     <div class="mb-4 hint-box">
       <b>备份现在只在这台机器上。</b> 盘坏了、机器被人重装了、欠费被回收了，备份跟着一起没。
       在这儿指个地方，往后每次备份做完，自动多送一份过去。
@@ -278,6 +286,9 @@
       <button class="btn btn-primary" onclick="saveMirror(this)">保存</button>
     </div>
     <div class="hidden mt-3" id="mirror-status"></div>
+  
+      </div>
+    </details>
   </div>
 </div>
 

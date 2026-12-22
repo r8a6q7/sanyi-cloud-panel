@@ -1060,6 +1060,9 @@ body.cmdk-open { overflow: hidden; }
 .modal-sm { width: 560px; }
 /* 一行横排（按钮组、表单项并排）：gap 固定 8，别各自写 6/10/12 */
 .row { display: flex; gap: var(--sp-2); align-items: center; }
+/* 一排按钮，窄了自动折行。跟 .row 的区别是这里不设 align-items，
+   按钮高矮不一时保持各自原样，不会被拉成居中。 */
+.row-btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .justify-end { justify-content: flex-end; }
 .justify-center { justify-content: center; }
 /* 下面对齐：模板里写了上百次的几种写法，收成一处，改数值只改这里。
