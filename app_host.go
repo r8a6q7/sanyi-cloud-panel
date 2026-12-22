@@ -356,6 +356,30 @@ func apiAppList(w http.ResponseWriter, r *http.Request) {
 
 // apiAppCreate 建一条应用：先校验、再渲染、发布成功之后才记台账。
 // 顺序不能反：先记台账再发布，发布失败就留下一条"看着有、实际没配"的鬼记录。
+// appServiceFields 校验「让面板管着」要用的命令和工作目录，顺带规整一下。
+// 全部检查放在动系统之前：等建完用户、写完单元才发现命令写错，留下的是残渣。
+func appServiceFields(cmd, wd string) (string, string, error) {
+	cmd = strings.TrimSpace(cmd)
+	wd = strings.TrimSpace(wd)
+	if !appSvcSystemdReady() {
+		return "", "", fmt.Errorf("这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。改成「自己跑」照样能用反代")
+	}
+	argv, err := appSvcSplitCommand(cmd)
+	if err != nil {
+		return "", "", err
+	}
+	if st, serr := os.Stat(argv[0]); serr != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+		return "", "", fmt.Errorf("找不到可执行文件「%s」。第一个词要写程序的完整路径，且它得真的有执行权限", argv[0])
+	}
+	if err := appSvcValidateWorkDir(wd); err != nil {
+		return "", "", err
+	}
+	if st, serr := os.Stat(filepath.Clean(wd)); serr != nil || !st.IsDir() {
+		return "", "", fmt.Errorf("工作目录「%s」不存在。先把程序代码放上去，再回来挂", wd)
+	}
+	return cmd, wd, nil
+}
+
 func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	name := strings.ToLower(strings.TrimSpace(strVal(m, "name")))
@@ -403,28 +427,10 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	var cmd, wd string
 	if run == appSvcRunService {
-		cmd = strings.TrimSpace(strVal(m, "command"))
-		wd = strings.TrimSpace(strVal(m, "workdir"))
-		if !appSvcSystemdReady() {
-			failJSON(w, "这台机器没有在跑 systemd（比如是容器里），管不了常驻进程。改成「自己跑」照样能用反代", 1)
-			return
-		}
-		// 全部校验放在动系统之前：等建完用户、写完单元才发现命令写错，留下的是一堆残渣
-		argv, cerr := appSvcSplitCommand(cmd)
-		if cerr != nil {
-			failJSON(w, cerr.Error(), 1)
-			return
-		}
-		if st, serr := os.Stat(argv[0]); serr != nil || st.IsDir() || st.Mode()&0o111 == 0 {
-			failJSON(w, "找不到可执行文件「"+argv[0]+"」。第一个词要写程序的完整路径，且它得真的有执行权限", 1)
-			return
-		}
-		if werr := appSvcValidateWorkDir(wd); werr != nil {
-			failJSON(w, werr.Error(), 1)
-			return
-		}
-		if st, serr := os.Stat(filepath.Clean(wd)); serr != nil || !st.IsDir() {
-			failJSON(w, "工作目录「"+wd+"」不存在。先把程序代码放上去，再回来挂", 1)
+		var ferr error
+		cmd, wd, ferr = appServiceFields(strVal(m, "command"), strVal(m, "workdir"))
+		if ferr != nil {
+			failJSON(w, ferr.Error(), 1)
 			return
 		}
 	} else if run != appSvcRunManual {
@@ -464,6 +470,9 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	db.Apps = append(db.Apps, a)
+	// 显式落盘：这个文件里原来一处 save 都没有，全靠后面别的操作顺手把整份台账带走。
+	// 用户建完应用什么都没干就断电，那条就没了。
+	db.save()
 	db.logOp(sessionOf(r).Username, "新建应用", "反代应用 "+a.Name+" → "+a.Target)
 	msg := "建好了。记得这个程序要自己跑起来、只听 127.0.0.1，访客才能打开"
 	if run == appSvcRunService {
@@ -479,6 +488,126 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		msg += "。" + bootWarn
 	}
 	okJSON(w, appPayload(a), msg)
+}
+
+// apiAppUpdate 改一条已有的应用：域名、路径、目标端口、谁来管进程，都能改。
+//
+// 名字不给改：systemd 单元名、专用系统账号、nginx 配置文件名全绑在名字上，
+// 改名等于删了重建，那还不如直接删了重建。
+//
+// 顺序上先动系统、成功了才落台账：systemd 那边失败还留着旧台账，等于
+// 页面上说"面板管着呢"、机器上其实没有，下次开机谁也不知道该信哪个。
+func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+	idx := -1
+	for i, a := range db.Apps {
+		if a.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		failJSON(w, "没这个应用，刷新一下页面", 1)
+		return
+	}
+	old := db.Apps[idx]
+	m := jsonBody(r)
+
+	domain := strings.TrimSpace(strVal(m, "domain"))
+	if domain == "" {
+		failJSON(w, "域名不能空着，访客得知道从哪个地址进这个应用", 1)
+		return
+	}
+	if why := appDomainConflict(domain, id); why != "" {
+		failJSON(w, why, 1)
+		return
+	}
+	target, err := parseAppTarget(strVal(m, "target"))
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	path, err := normalizeAppPath(strVal(m, "path"))
+	if err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	run := strings.TrimSpace(strVal(m, "run"))
+	if run == "" {
+		run = appSvcRunManual
+	}
+	var cmd, wd string
+	if run == appSvcRunService {
+		var ferr error
+		cmd, wd, ferr = appServiceFields(strVal(m, "command"), strVal(m, "workdir"))
+		if ferr != nil {
+			failJSON(w, ferr.Error(), 1)
+			return
+		}
+	} else if run != appSvcRunManual {
+		failJSON(w, "不认识这种方式："+run, 1)
+		return
+	}
+
+	next := old
+	next.Domain, next.Path, next.Target = domain, path, target
+	next.Run, next.Command, next.WorkDir = run, cmd, wd
+
+	// 进程那边三种情况。只改域名、路径、目标端口的时候不碰 systemd——那三样跟单元没关系，
+	// 为改个域名去重启用户的程序，是没事找事。
+	var svcNote string
+	switch {
+	case run == appSvcRunService && old.Run != appSvcRunService:
+		totalMB, _ := readMemInfo()
+		limitMB, note := appSvcMemPlan(int(totalMB), appSvcAllocatedMBExcept(old.Name))
+		if err := appSvcInstall(next, limitMB); err != nil {
+			failJSON(w, "没改成，还按原来那样只做反代："+err.Error(), 1)
+			return
+		}
+		svcNote = "现在由面板管着了"
+		if limitMB > 0 {
+			svcNote += "，内存上限 " + mbText(limitMB)
+		}
+		if note != "" {
+			svcNote += "。" + note
+		}
+	case run == appSvcRunService && old.Run == appSvcRunService && (old.Command != cmd || old.WorkDir != wd):
+		totalMB, _ := readMemInfo()
+		limitMB, note := appSvcMemPlan(int(totalMB), appSvcAllocatedMBExcept(old.Name))
+		if err := appSvcInstall(next, limitMB); err != nil {
+			// install 失败会自己清干净，也就是说这个应用现在既没有服务、也不该再说
+			// 自己"由面板管着"。台账退回只管反代，别留个对不上的状态。
+			db.Apps[idx].Run = appSvcRunManual
+			db.Apps[idx].Command = ""
+			db.Apps[idx].WorkDir = ""
+			db.save()
+			failJSON(w, "新命令没起来，服务已经撤掉了，现在这个应用只做反代；把命令改对了再改一次。"+err.Error(), 1)
+			return
+		}
+		svcNote = "按新命令重发了，服务已经重起"
+		if note != "" {
+			svcNote += "。" + note
+		}
+	case run != appSvcRunService && old.Run == appSvcRunService:
+		if cerr := appSvcUninstall(old.Name); cerr != nil {
+			svcNote = "面板不管它的进程了，但没停干净：" + cerr.Error()
+		} else {
+			svcNote = "面板不管它的进程了，服务已经撤掉，程序文件没动"
+		}
+	}
+
+	if err := publishApp(next); err != nil {
+		failJSON(w, "系统里的反代配置没换成功："+err.Error(), 1)
+		return
+	}
+	db.Apps[idx] = next
+	db.save()
+	db.logOp(sessionOf(r).Username, "改应用", "反代应用 "+old.Name)
+	msg := "改好了：" + next.Domain + strings.TrimSuffix(next.Path, "/") + " → " + next.Target
+	if svcNote != "" {
+		msg += "。" + svcNote
+	}
+	okJSON(w, appPayload(next), msg)
 }
 
 // apiAppDelete 删一条应用：先摘系统配置，再删本地文件，最后删台账。
@@ -509,6 +638,7 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = os.Remove(appLocalConf(a.Name))
 	db.Apps = append(db.Apps[:idx], db.Apps[idx+1:]...)
+	db.save()
 	db.logOp(sessionOf(r).Username, "删除应用", "反代应用 "+a.Name)
 	msg := "删了。反代配置已经从 nginx 里摘掉，你的程序文件没动"
 	if cleanErr != nil {

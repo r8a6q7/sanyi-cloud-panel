@@ -27,14 +27,21 @@
 (function () {
   var root = document.getElementById("hosting-root");
 
+  // 正在改的那条应用；null 表示表单是"新建"状态
+  var editing = null;
+
   function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
 
   function render(d) {
     var apps = d.apps || [];
+    // 正在改的那条被别人删了（或者自己刚删掉），表单得退回新建，不然一点保存就是 404
+    if (editing && !apps.some(function (x) { return String(x.id) === String(editing.id); })) {
+      editing = null;
+    }
     var html = "";
 
     html += '<div class="mb-4 card">' +
-      '<div class="card-head"><h3>挂一个新应用</h3><span class="sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
+      '<div class="card-head"><h3 id="ap-form-title">挂一个新应用</h3><span class="sub" id="ap-form-sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
       '<div class="card-body">' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 18px">' +
       '<div class="field"><label>名字（小写字母、数字、短横线）</label>' +
@@ -66,6 +73,7 @@
       "</div>" +
       '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
       '<button class="btn btn-primary" id="ap-create">挂上去</button>' +
+      '<button class="btn btn-ghost" id="ap-cancel" hidden>不改了</button>' +
       '<span class="sub">只收 127.0.0.1，端口 1024 以上，避开 80/443 和面板端口</span>' +
       "</div></div></div>";
 
@@ -92,6 +100,7 @@
           '<br><span class="text-dim">访客地址：' + esc(url) + "</span>" +
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<button class="btn btn-sm" data-edit="' + a.id + '">改</button>' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
           '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
           "</div></div>" +
@@ -124,6 +133,12 @@
     root.querySelectorAll("[data-del]").forEach(function (b) {
       b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name")); };
     });
+    root.querySelectorAll("[data-edit]").forEach(function (b) {
+      b.onclick = function () { startEdit(b.getAttribute("data-edit")); };
+    });
+    var cancel = document.getElementById("ap-cancel");
+    if (cancel) cancel.onclick = cancelEdit;
+    if (editing) fillForm(editing);
     root.querySelectorAll("[data-republish]").forEach(function (b) {
       b.onclick = function () { republish(b.getAttribute("data-republish"), b); };
     });
@@ -137,25 +152,75 @@
     }
   }
 
+  // 表单顶上那块，两张卡：既然是同一批字段，改的时候就把它们填回来。
+  // 名字不许改——系统服务名、专用账号、nginx 配置文件名全绑在它上面。
+  function fillForm(a) {
+    var set = function (id, v) {
+      var el = document.getElementById(id);
+      if (el) el.value = v == null ? "" : v;
+    };
+    set("ap-name", a.name);
+    set("ap-domain", a.domain);
+    set("ap-path", a.path);
+    set("ap-target", String(a.target || "").replace(/^127\.0\.0\.1:/, ""));
+    var sel = document.getElementById("ap-run");
+    if (sel) sel.value = a.run === "service" ? "service" : "manual";
+    var svc = document.getElementById("ap-svc");
+    if (svc) svc.hidden = a.run !== "service";
+    set("ap-command", a.command || "");
+    set("ap-workdir", a.workdir || "");
+    var nm = document.getElementById("ap-name");
+    if (nm) nm.disabled = true;
+    var btn = document.getElementById("ap-create");
+    if (btn) btn.textContent = "保存修改";
+    var title = document.getElementById("ap-form-title");
+    if (title) title.textContent = "改「" + a.name + "」";
+    var sub = document.getElementById("ap-form-sub");
+    if (sub) sub.textContent = "名字不能改；改完点「保存修改」，面板会当场换配置";
+    var c = document.getElementById("ap-cancel");
+    if (c) c.hidden = false;
+  }
+
+  function startEdit(id) {
+    Sanyi.api("/api/apps").then(function (d) {
+      var a = (d.apps || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!a) {
+        Sanyi.toast("找不到这条应用，刷新一下页面", "error");
+        return;
+      }
+      editing = a;
+      render(d);
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* 老浏览器不支持就算了 */ }
+    }).catch(function (e) { Sanyi.toast(e.message, "error"); });
+  }
+
+  function cancelEdit() {
+    editing = null;
+    load();
+  }
+
   async function create() {
     var btn = document.getElementById("ap-create");
     var body = {
-      name: document.getElementById("ap-name").value,
       domain: document.getElementById("ap-domain").value,
       path: document.getElementById("ap-path").value,
       target: document.getElementById("ap-target").value,
       run: (document.getElementById("ap-run") || {}).value || "manual"
     };
+    if (!editing) body.name = document.getElementById("ap-name").value;
     if (body.run === "service") {
       body.command = document.getElementById("ap-command").value;
       body.workdir = document.getElementById("ap-workdir").value;
     }
+    var url = editing ? "/api/apps/" + editing.id + "/update" : "/api/apps";
+    var wasEdit = !!editing;
     btn.disabled = true;
     var old = btn.textContent;
     btn.textContent = "在发配置…";
     try {
-      var d = await Sanyi.api("/api/apps", "POST", body);
-      Sanyi.toast("挂好了：" + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
+      var d = await Sanyi.api(url, "POST", body);
+      editing = null;
+      Sanyi.toast((wasEdit ? "改好了：" : "挂好了：") + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
       await load();
     } catch (e) {
       Sanyi.toast(e.message, "error");

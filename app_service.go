@@ -242,9 +242,15 @@ const budgetAppSlots = 4
 // 为什么不重新算一遍每条的份额再加总：单元是系统实际执行的那份，账会随条数变，
 // 混着算必然对不上。读单元是唯一诚实的方式。
 func appSvcAllocatedMB() []int64 {
+	return appSvcAllocatedMBExcept("")
+}
+
+// appSvcAllocatedMBExcept 跟 appSvcAllocatedMB 一样，但把自己那条刨掉。
+// 重装自己的时候，它现在占着的那份上限要先腾出来，否则等于自己跟自己抢。
+func appSvcAllocatedMBExcept(skip string) []int64 {
 	out := make([]int64, 0, len(db.Apps))
 	for _, a := range db.Apps {
-		if a.Run != appSvcRunService {
+		if a.Run != appSvcRunService || a.Name == skip {
 			continue
 		}
 		if v := appSvcUnitMemLimit(a.Name); v > 0 {

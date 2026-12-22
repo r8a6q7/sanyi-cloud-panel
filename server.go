@@ -1051,6 +1051,7 @@ func newServer() *http.ServeMux {
 	// API - 网站
 	mux.HandleFunc("GET /api/apps", apiAuth(adminOnly(apiAppList)))
 	mux.HandleFunc("POST /api/apps", apiAuth(adminOnly(apiAppCreate)))
+	mux.HandleFunc("POST /api/apps/{id}/update", apiAuth(adminOnly(apiAppUpdate)))
 	mux.HandleFunc("POST /api/apps/{id}/delete", apiAuth(adminOnly(apiAppDelete)))
 	mux.HandleFunc("POST /api/apps/{id}/republish", apiAuth(adminOnly(apiAppRepublish)))
 	mux.HandleFunc("GET /api/apps/{id}/service", apiAuth(adminOnly(apiAppServiceState)))
