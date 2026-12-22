@@ -365,9 +365,10 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 		// 版本分池、算每池能开几个。页面上的"建议值"全部只认这一份，
 		// 不再有第二套按 1 核 1G 写死的口径。
 		if cap.TotalMB > 0 {
-			storeMu.Lock()
+			// 这条请求不是"自己管锁"的（见 pathSelfLocked），storeGuard 已经替它拿着读锁，
+			// 这里直接读就能保证一致。千万别在这儿 storeMu.Lock()：读锁还没放就去要写锁，
+			// 是自锁，整个面板连同 /login 一起卡死——2026-12-22 真踩过一次。
 			sites := append([]Site(nil), db.Sites...)
-			storeMu.Unlock()
 			// 每进程内存怎么来的要说实话：空载量出来 11M、真跑起来几十 M 的机器，
 			// measureCapacity 会按 php.ini 内存上限的一半垫一个下限。这种既不是纯
 			// 实测也不是纯估，含糊写成「实测」就是骗人。
