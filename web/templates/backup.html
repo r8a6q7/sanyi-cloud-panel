@@ -437,7 +437,7 @@ function renderS3List(d) {
   const rows = (arr, isDB) => (arr || []).map(o => `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border-soft)">
       <div style="min-width:0">
-        <div class="mono" style="word-break:break-all">${Sanyi.esc(o.name)}${isDB && o.db ? `　<span class="hint">（${Sanyi.esc(o.db)}）</span>` : ""}</div>
+        <div class="mono break-all">${Sanyi.esc(o.name)}${isDB && o.db ? `　<span class="hint">（${Sanyi.esc(o.db)}）</span>` : ""}</div>
         <div class="hint">${Sanyi.esc(o.size_str || "")}　${Sanyi.esc(o.at || "")}</div>
       </div>
       <span><button class="btn btn-sm" onclick="pullS3(this, '${Sanyi.esc(o.key)}')">拉回来</button></span>

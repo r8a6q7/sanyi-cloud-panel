@@ -1061,6 +1061,20 @@ body.cmdk-open { overflow: hidden; }
 /* 一行横排（按钮组、表单项并排）：gap 固定 8，别各自写 6/10/12 */
 .row { display: flex; gap: var(--sp-2); align-items: center; }
 .justify-end { justify-content: flex-end; }
+.justify-center { justify-content: center; }
+/* 下面对齐：模板里写了上百次的几种写法，收成一处，改数值只改这里。
+   字号不在这里做通用类：`.stat-card .value` 这类组件规则带两层选择器，
+   权重比单个工具类高，工具类压不住，写了也白写。字号归组件自己管。 */
+.text-center { text-align: center; }
+.break-all { word-break: break-all; }
+.text-body { color: var(--text); }
+.text-teal { color: #16a085; }
+.bg-blue { background: #3b82f6; }
+.bg-green { background: #22c55e; }
+.bg-yellow { background: #eab308; }
+/* 说明文字：12.5px 是历年页面里一直用的字号，比 --fs-xs(12) 大半号，保持原样免得字变 */
+.note { margin-top: 10px; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
+.note-lead { margin: 0 0 12px; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
 /* 代码/HTML 编辑框：等宽字、固定高度、行距松一点，别让模板里再写 font-family */
 .code-area {
   height: 300px; font-family: ui-monospace, Menlo, Consolas, monospace;

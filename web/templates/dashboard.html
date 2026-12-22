@@ -115,20 +115,20 @@
     <div class="extra" id="stat-cpu-extra">核心数 --</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#3b82f6"></span>内存使用</div>
+    <div class="label"><span class="dot bg-blue"></span>内存使用</div>
     <div class="value"><span id="stat-mem">--</span><small>%</small></div>
     <div class="progress" id="prog-mem"><i style="width:0%"></i></div>
     <div class="extra" id="stat-mem-extra">-- / -- MB</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#22c55e"></span>磁盘使用</div>
+    <div class="label"><span class="dot bg-green"></span>磁盘使用</div>
     <div class="value"><span id="stat-disk">--</span><small>%</small></div>
     <div class="progress" id="prog-disk"><i style="width:0%"></i></div>
     <div class="extra" id="stat-disk-extra">-- / -- GB</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#eab308"></span>运行时间</div>
-    <div class="value" style="font-size:20px" id="stat-uptime">--</div>
+    <div class="label"><span class="dot bg-yellow"></span>运行时间</div>
+    <div class="value" id="stat-uptime" style="font-size:20px">--</div>
     <div class="extra" id="stat-load">负载 --</div>
     <div class="extra" id="stat-time">--</div>
   </div>
@@ -147,7 +147,7 @@
 </details>
 
 <!-- ============ 实时曲线 ============ -->
-<div class="grid grid-2" style="margin-top:16px">
+<div class="grid grid-2 mt-4">
   <div class="card">
     <div class="card-head">
       <h3>最近的使用情况（折线图）</h3>
@@ -191,7 +191,7 @@
 
 <!-- ============ 进程 TOP（只有管理员能看：进程名、用户都是别人的事） ============ -->
 {{if .IsAdmin}}
-<details class="fold" style="margin-top:16px">
+<details class="fold mt-4">
   <summary><b>最费资源的 15 个程序</b>这只是看一眼，点不了，看不懂可以不管</summary>
   <div class="table-wrap" style="padding:0 6px 8px">
     <table class="table">
@@ -237,7 +237,7 @@ const COL = { cpu: "#2dd4bf", mem: "#3b82f6", rx: "#22c55e", tx: "#eab308" };
 
 const LIGHT_COLOR = { ok: "#22c55e", warn: "#eab308", error: "#ef4444" };
 const LIGHT_TEXT = { ok: "一切正常", warn: "有要注意的事", error: "有东西坏了" };
-const ROW_MARK = { ok: '<span style="color:#22c55e">●</span>', warn: '<span style="color:#eab308">●</span>', error: '<span style="color:#ef4444">●</span>' };
+const ROW_MARK = { ok: '<span class="text-ok">●</span>', warn: '<span style="color:#eab308">●</span>', error: '<span style="color:#ef4444">●</span>' };
 
 const IS_ADMIN = {{if .IsAdmin}}true{{else}}false{{end}};
 
@@ -255,7 +255,7 @@ async function loadSelfCheck() {
       return `<div style="padding:10px 0;border-top:1px solid var(--border)">
         <div style="display:flex;gap:8px;align-items:baseline">
           <span>${ROW_MARK[it.status] || "•"}</span><b>${Sanyi.esc(it.name)}</b>
-          <span style="color:var(--text-2)">${Sanyi.esc(it.msg)}</span>
+          <span class="text-muted">${Sanyi.esc(it.msg)}</span>
         </div>${action}
       </div>`;
     }).join("");

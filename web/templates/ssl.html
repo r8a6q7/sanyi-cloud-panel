@@ -43,7 +43,7 @@
 {{if .Certs}}
 <div class="mb-4 grid grid-3">
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#22c55e"></span>有效证书</div>
+    <div class="label"><span class="dot bg-green"></span>有效证书</div>
     <div class="value">{{.ValidCount}}</div>
     <div class="extra">状态正常</div>
   </div>
@@ -53,7 +53,7 @@
     <div class="extra">需尽快续期</div>
   </div>
   <div class="card stat-card">
-    <div class="label"><span class="dot" style="background:#3b82f6"></span>证书总数</div>
+    <div class="label"><span class="dot bg-blue"></span>证书总数</div>
     <div class="value">{{len .Certs}}</div>
     <div class="extra">已经在管的证书</div>
   </div>
@@ -211,7 +211,7 @@ function sslResultPaint(s) {
   if (s.ok === 1) {
     const host = s.last_domain || s.domain;
     const hostShow = s.last_domain_cn || s.domain_cn || host;
-    let h = '<div style="color:#22c55e"><b>签好了</b></div>';
+    let h = '<div class="text-ok"><b>签好了</b></div>';
     if (s.last_msg) h += "<div>" + Sanyi.esc(s.last_msg) + "</div>";
     h += "<div>";
     if (host) {
@@ -332,7 +332,7 @@ async function sslDnsCheck() {
       const el = document.getElementById("ssl-dns-st-" + i);
       if (!el) return;
       if (c.found) {
-        el.innerHTML = '<span style="color:#22c55e">已查到这条记录</span>' +
+        el.innerHTML = '<span class="text-ok">已查到这条记录</span>' +
           (c.seen > 1 ? '（这个名下现在共 ' + c.seen + " 条 TXT，值对上就行）" : "");
       } else if (c.err) {
         el.innerHTML = '<span style="color:#f59e0b">' + Sanyi.esc(c.err) + "</span>";

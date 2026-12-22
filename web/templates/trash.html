@@ -18,7 +18,7 @@
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>名称</th><th>原来的位置</th><th>大小</th><th>删除时间</th><th style="text-align:right">操作</th></tr>
+          <tr><th>名称</th><th>原来的位置</th><th>大小</th><th>删除时间</th><th class="text-right">操作</th></tr>
         </thead>
         <tbody id="trash-body"></tbody>
       </table>
@@ -49,10 +49,10 @@ async function loadTrash() {
         <button class="btn btn-sm btn-danger" data-act="purge" data-id="${id}">彻底删除</button>`;
       tbody.innerHTML += `<tr>
         <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}${t.site ? ` <span class="tag tag-yellow" title="这是删掉的网站。点「还原」会把文件和网站一起接回来，端口、域名、备注都照旧">网站：还原时一起建回来</span>` : ""}</td>
-        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.original_path)}</td>
+        <td class="mono text-muted">${Sanyi.esc(t.original_path)}</td>
         <td>${t.size_str}</td>
-        <td class="mono" style="color:var(--text-2)">${Sanyi.esc(t.deleted_at)}</td>
-        <td><div class="ops" style="justify-content:flex-end">${ops}</div></td>
+        <td class="mono text-muted">${Sanyi.esc(t.deleted_at)}</td>
+        <td><div class="ops justify-end">${ops}</div></td>
       </tr>`;
     });
   } catch (e) { Sanyi.toast(e.message, "error"); }

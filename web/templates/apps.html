@@ -40,11 +40,11 @@
           {{index . "tips"}}
         </div>
         {{if not (index . "implemented")}}
-          <button class="btn btn-ghost btn-sm" style="justify-content:center" disabled>预览中 · 请手动安装</button>
+          <button class="btn btn-ghost btn-sm justify-center" disabled>预览中 · 请手动安装</button>
         {{else if index . "installed"}}
-          <button class="btn btn-ghost btn-sm" style="justify-content:center" disabled>已就绪</button>
+          <button class="btn btn-ghost btn-sm justify-center" disabled>已就绪</button>
         {{else}}
-          <button class="btn btn-primary btn-sm" style="justify-content:center" onclick="installComp('{{index . "key"}}','{{index . "name"}}')">一键安装</button>
+          <button class="btn btn-primary btn-sm justify-center" onclick="installComp('{{index . "key"}}','{{index . "name"}}')">一键安装</button>
         {{end}}
       </div>
       {{end}}
