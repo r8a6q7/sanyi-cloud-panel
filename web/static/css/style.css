@@ -916,6 +916,25 @@ details.fold .fold-body { padding: 0 12px 10px 30px; line-height: 1.85; }
 details.fold .fold-body div { margin-bottom: 2px; }
 details.fold .fold-body b { color: var(--text); }
 
+/* 可选设置组：装的是能填的表单，所以字号和间距按正文来，不能套上面那套 12px 说明样式。
+   规矩：**配过的默认是展开的**，没配的才收起——收起不等于藏起来，别让人以为自己配的东西丢了。 */
+details.fold-panel {
+  border: 1px solid var(--border-soft); border-radius: var(--radius-s);
+  background: var(--panel-2); margin: 18px 0 0; overflow: hidden;
+}
+details.fold-panel > summary {
+  list-style: none; cursor: pointer; padding: 11px 14px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13.5px; line-height: 1.6;
+}
+details.fold-panel > summary::-webkit-details-marker { display: none; }
+details.fold-panel > summary::before { content: "▸"; color: var(--text-3); font-size: 11px; flex: none; }
+details.fold-panel[open] > summary::before { content: "▾"; }
+details.fold-panel > summary b { font-weight: 600; color: var(--text); }
+details.fold-panel > summary:hover { background: rgba(127,127,127,.05); }
+details.fold-panel > summary .sub { font-size: 12px; color: var(--text-3); }
+details.fold-panel .fold-panel-body { padding: 4px 14px 14px 30px; }
+
 /* 设置页顶部分页：一页只放一类事，别让人在十几里地长的页里找 */
 .tab-bar {
   display: flex; gap: 2px; margin: 16px 0 16px;
