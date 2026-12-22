@@ -24,7 +24,7 @@ var (
 	PanelName = "三亿控云"
 	// PanelCompany 没开白标时挂在页脚、登录页的出品方
 	PanelCompany     = "泗水县亿晨信息科技工作室"
-	PanelVersion     = "2.0.2"
+	PanelVersion     = "2.0.3"
 	DefaultAdminUser = "admin"
 
 	// 服务
