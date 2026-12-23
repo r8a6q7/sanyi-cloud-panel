@@ -49,7 +49,9 @@ func bodyCallsFunc(file, fn, want string) (bool, bool) {
 func TestRestorePathsSyncWordPressAddr(t *testing.T) {
 	cases := []struct{ file, fn string }{
 		{"trash.go", "rebuildSiteFromTrash"},
-		{"backup_import.go", "importOneSite"},
+		// 备份恢复补的是"整个流程末尾"，不是建站那一步：
+		// 站先建、库后导，建站时库还是空的，同步放在那儿必然读到"表不存在"（真机验出来的）。
+		{"backup_restore_inplace.go", "runRestoreSteps"},
 	}
 	for _, c := range cases {
 		hit, found := bodyCallsFunc(c.file, c.fn, "syncWordPressForSiteLocked")
@@ -60,5 +62,11 @@ func TestRestorePathsSyncWordPressAddr(t *testing.T) {
 			t.Errorf("%s 的 %s 没调 syncWordPressForSiteLocked：恢复出来的站端口/域名一变，"+
 				"WordPress 库里的地址就过期了，打开会被 301 甩回老地址", c.file, c.fn)
 		}
+	}
+	// 反过来钉住容易犯的错：别把同步挪回 importOneSite——那一步库还没导回来，
+	// 真机上直接报 "Table 'xxx.wp_options' doesn't exist"。
+	if hit, found := bodyCallsFunc("backup_import.go", "importOneSite", "syncWordPressForSiteLocked"); found && hit {
+		t.Errorf("importOneSite 里不该对 WordPress 地址：这一步只建站，库要等 importOneDB 才导回来，" +
+			"现在同步只会读到\"表不存在\"。放到 runRestoreSteps 末尾")
 	}
 }

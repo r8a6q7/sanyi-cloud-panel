@@ -525,20 +525,37 @@ func dumpDatabase(rec Database, dest string) error {
 }
 
 // importDatabase 把 SQL 文件通过标准输入导回对应库。
+// 失败时把 mariadb 那句真话带出来：只回一句"没导回去"，用户不知道该去哪儿修
+// （库被手删了、盘满了、还是 dump 坏了，处理方式完全不同）。
 func importDatabase(rec Database, sqlFile string) error {
 	base := []string{"--default-character-set=utf8mb4", rec.Name}
 	if os.Geteuid() != 0 {
 		// 非 root：用该库自己的账号导入，密码作为独立参数，SQL 走 stdin。
 		args := append([]string{"-u", rec.Account, "-p" + rec.Password, "-h", "127.0.0.1"}, base...)
-		if _, code, err := runArgsStdin("mariadb", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
-			return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+		out, code, err := runArgsStdin("mariadb", args, sqlFile, 3*time.Minute)
+		if err != nil || code != 0 {
+			return fmt.Errorf("数据库 %s 没导回去%s", rec.Name, dbErrTail(out))
 		}
 		return nil
 	}
 	// root：经 sudo 调 mariadb，SQL 走 stdin。
 	args := append([]string{"-n", "mariadb"}, base...)
-	if _, code, err := runArgsStdin("sudo", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
-		return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+	out, code, err := runArgsStdin("sudo", args, sqlFile, 3*time.Minute)
+	if err != nil || code != 0 {
+		return fmt.Errorf("数据库 %s 没导回去%s", rec.Name, dbErrTail(out))
 	}
 	return nil
+}
+
+// dbErrTail 从 mariadb 的输出里挑一句能看的，拼成"，报错是：xxx"。
+// 挑不到就不拼，别把一大段英文原样甩给用户。
+func dbErrTail(out string) string {
+	for _, ln := range strings.Split(out, "\n") {
+		ln = strings.TrimSpace(ln)
+		if strings.HasPrefix(ln, "ERROR") || strings.Contains(ln, "No space left") {
+			// 报错里不会带密码（密码走参数，SQL 走 stdin），但库名会露出来，本来也是自己的库
+			return "，报错是：" + ln
+		}
+	}
+	return ""
 }
