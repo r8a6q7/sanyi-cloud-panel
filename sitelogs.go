@@ -305,6 +305,20 @@ func logrotateConfText() string {
 		"    compress\n" +
 		"    delaycompress\n" +
 		"    copytruncate\n" +
+		"}\n" +
+		// 隔离站的 PHP 报错也是日志，也会长。一个死循环的插件能把 php-error.log
+		// 写到几个 G——同样是日志把盘撑满、数据库写不进、站全挂，凶手是自己。
+		// 单独一段：上限小一些（PHP 报错本来就不该多，多了是病），
+		// copytruncate 照旧：PHP 是 append 打开的，不能靠重启 php-fpm 换文件。
+		sisoLogRoot + "/*/php-error.log {\n" +
+		"    daily\n" +
+		"    maxsize 20M\n" +
+		"    rotate " + itoa(logrotateKeep) + "\n" +
+		"    missingok\n" +
+		"    notifempty\n" +
+		"    compress\n" +
+		"    delaycompress\n" +
+		"    copytruncate\n" +
 		"}\n"
 }
 

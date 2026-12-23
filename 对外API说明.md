@@ -210,7 +210,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/cron` | 定时任务列表 |
 | `GET /api/db-backups` | 数据库自动备份计划（带每个库已备份几份、占多大） |
 | `GET /api/db-backups/{id}/files` | 某个库已经导出来的 SQL 清单 |
-| `GET /api/storage` | 四类去处各占多大（`site`/`db`/`dbsite`/`trash`）+ 合计 + 这块盘用了多少 + 两个上限 + 备份占盘百分比 |
+| `GET /api/storage` | 六类去处各占多大（`site`/`db`/`dbsite`/`trash`/`logs`/`phplogs`）+ 合计 + 这块盘用了多少 + 两个上限 + 备份占盘百分比 |
 | `GET /api/ssl` | 证书列表（看得到到期时间） |
 | `GET /api/firewall` | 防火墙规则（只读，规则目前只是记账） |
 | `GET /api/docker` | 容器列表 |
