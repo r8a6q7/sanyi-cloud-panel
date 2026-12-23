@@ -333,10 +333,19 @@ func sisoMemLimitFor(ver string) int64 {
 	return parseIniSize(iniValue(raw, "memory_limit"))
 }
 
-// sisoChildren 本站该开几个（现算，供真正写池文件时用）。
-func sisoChildren(phpVer string) int {
+// sisoChildren 本站该开几个，以及"还开不开得下"。
+//
+// 预算分完了就明说开不下，不再拿地板硬塞：地板存在的意义是"别让一个站小到
+// 一忙就 502"，不是"不管账上还剩多少都先塞两个"。真机上撞过——预算 7 个，
+// 因为每个新站都按地板塞 2 个，塞到 4 个隔离站、合计 9 个，超了快三成。
+func sisoChildren(phpVer string) (int, error) {
+	budget := sisoPoolBudget(phpVer, 1)
 	allocated, existing := sisoAllocatedChildren()
-	return sisoChildrenPlan(sisoPoolBudget(phpVer, 1), allocated, existing)
+	if budget > 0 && allocated >= budget {
+		return 0, fmt.Errorf("这台机器按内存只养得起 %d 个 PHP 进程，现在独立身份的站已经把份额占满了（已占 %d 个）。"+
+			"这个站要么去掉「独立运行身份」再建一次，要么先删掉不用的独立站", budget, allocated)
+	}
+	return sisoChildrenPlan(budget, allocated, existing), nil
 }
 
 // sisoRenderPool 一个池的全文。
@@ -441,8 +450,12 @@ func sisoInstall(siteName, root, phpVer string) error {
 	if err := os.MkdirAll(poolDir, 0o755); err != nil {
 		return fmt.Errorf("建池目录失败：%v", err)
 	}
+	children, cerr := sisoChildren(phpVer)
+	if cerr != nil {
+		return cerr
+	}
 	body := sisoRenderPool(siteName, filepath.Join(sockDir, sisoPoolName(siteName)+".sock"),
-		root, nginxUser, nginxGroup, sisoChildren(phpVer))
+		root, nginxUser, nginxGroup, children)
 	path := filepath.Join(poolDir, sisoPoolName(siteName)+".conf")
 	// 先写临时文件再改名：php-fpm 的 master 会定时扫池目录，读到写了一半的
 	// 文件会当场报错，那时整台机器的 PHP 都受影响。

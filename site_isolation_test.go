@@ -64,7 +64,10 @@ func TestSisoRenderPool(t *testing.T) {
 // 单站份额：地板 2、天花板 10，中间按份额分。
 func TestSisoChildrenClamped(t *testing.T) {
 	// 这台机器没有 PHP 时，预算算不出来，只能落地板——但绝不能超过天花板
-	n := sisoChildren("8.3")
+	n, err := sisoChildren("8.3")
+	if err != nil {
+		t.Fatalf("本机没装 PHP 时不该报错：%v", err)
+	}
 	if n < sisoMinChildren || n > sisoMaxChildren {
 		t.Errorf("单站进程数 %d 超出 [%d,%d]", n, sisoMinChildren, sisoMaxChildren)
 	}
