@@ -475,7 +475,7 @@ func buildSite(d siteDraft) (err error) {
 	}
 	opts := nginxOpts{}
 	if d.isolated == 1 {
-		opts.Sock = sisoSockPath(name)
+		opts.Sock = sisoSockPath(name, phpVer)
 	}
 	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false, opts)
 	if cerr != nil {

@@ -30,8 +30,10 @@ import (
 const (
 	sisoUserPrefix = "sw_"
 	sisoPoolPrefix = "sanyi-"
-	sisoPoolDir    = "/etc/php-fpm.d"
-	// 站级 socket 单独放一个子目录，不能直接摊在 /run/php-fpm/ 里：
+	// 系统包（RHEL 系 / OpenCloudOS / Rocky 的 php-fpm 包）默认把池放这儿。
+	// 别的装法不在这儿，见 sisoPoolBaseFor。
+	sisoPoolDir = "/etc/php-fpm.d"
+	// 同一套装法下，站级 socket 单独放一个子目录，不能直接摊在 /run/php-fpm/ 里：
 	// 那块目录是"全局 PHP 的 socket 在哪"的探测范围，扫描逻辑取扫到的第一个 .sock
 	// 当整机 PHP 的 socket。站级 socket 混进去，会让所有没隔离的站被指到某个站的池上
 	// ——真机上就这么串过一次（plain 站的配置指到了 isotest 的 socket）。
@@ -42,13 +44,83 @@ const (
 	sisoMaxChildren = 10
 )
 
-// 测试时要能换掉，别真去写 /etc
+// 测试时要能换掉，别真去写 /etc。生产上就是下面两个探测函数。
 var (
-	sisoPoolDirFn = func() string { return sisoPoolDir }
-	sisoSockDirFn = func() string { return sisoSockDir }
-	sisoLookup    = user.Lookup
-	sisoTimeout   = 20 * time.Second
+	sisoPoolDirFn = sisoPoolBaseFor
+	sisoSockDirFn = sisoSockBaseFor
+	// 只拿到站名、不知道版本的场合（页面显示、属主判断、预算统计）要扫"所有装法"，
+	// 这个集合单独可换，测试里别去扫真机的 /etc。
+	sisoPoolBasesFn = sisoPoolBasesReal
+	sisoLookup      = user.Lookup
+	sisoTimeout     = 20 * time.Second
 )
+
+// sisoPoolBaseFor 这个版本的 PHP，池文件该写进哪个目录。
+//
+// 为什么不写死一个路径：PHP 有起码三种装法，池目录各不相同。
+//   - RHEL 系系统包：/etc/php-fpm.d（php-fpm.conf 里 include 的就是它）
+//   - Remi 源多版本：/etc/opt/remi/php83/php-fpm.d
+//   - Debian / Ubuntu：/etc/php/8.3/fpm/pool.d
+//
+// 写错的后果不是"没生效"这么轻：把池写进别的 master 也在扫的目录，
+// 那个 master 读到 user = sw_xxx 的池会当场启动失败，那台机器上它管的站全白屏。
+//
+// 判断依据用 socket，不用目录猜：socket 是这个版本真的在跑的证据。
+// 从它的路径能一眼看出是哪套装法，也就知道池该落哪。
+func sisoPoolBaseFor(ver string) string {
+	return sisoPoolBaseFromSock(phpSocketFor(ver), ver)
+}
+
+// sisoPoolBaseFromSock 判断逻辑单独拎出来：能不能认对装法，靠的就是这一个函数，
+// 而它只看 socket 路径，跟"本机到底装没装"无关，可以直接拿假路径测。
+func sisoPoolBaseFromSock(sock, ver string) string {
+	switch {
+	case sock == "":
+		return "" // 这个版本没在跑，别写池，写了也没人读
+	case strings.HasPrefix(sock, "/run/php/php") && strings.HasSuffix(sock, "-fpm.sock"):
+		// Debian 系的固定形状：/run/php/php8.3-fpm.sock
+		return "/etc/php/" + ver + "/fpm/pool.d"
+	case strings.HasPrefix(sock, "/var/opt/remi/php"):
+		return "/etc/opt/remi/php" + strings.ReplaceAll(ver, ".", "") + "/php-fpm.d"
+	default:
+		return sisoPoolDir
+	}
+}
+
+// sisoSockBaseFor 站级 socket 放哪个目录。
+//
+// 通用规律：放在"这个版本的全局 socket"旁边，再开一个 sanyi 子目录。
+// php-fpm 的 master 对自己 socket 所在目录一定有写权限，放这儿最稳，
+// 也自动跟着装法走（Debian 在 /run/php/sanyi，Remi 在自己的 run 目录下）。
+func sisoSockBaseFor(ver string) string {
+	return sisoSockBaseFromSock(phpSocketFor(ver))
+}
+
+func sisoSockBaseFromSock(sock string) string {
+	if sock == "" {
+		// 探不到也先给个默认位置：这个函数的结果会写进 nginx 配置，
+		// 返回空会让下游拿到一个空路径。真正的"能不能建池"由 sisoInstall 判。
+		return sisoSockDir
+	}
+	return filepath.Join(filepath.Dir(sock), "sanyi")
+}
+
+// sisoPoolBases 本机所有可能在用的池目录，用来"找这个站的池到底在哪"。
+//
+// 建池、删池要知道具体版本，走 sisoPoolDirFn(ver)；但页面显示、属主判断、
+// 预算统计这些只拿到站名的地方，得把每种装法都扫一遍——不然换了个 PHP 版本
+// 之后，旧池明明还在，页面却说"没隔离"。
+func sisoPoolBases() []string { return sisoPoolBasesFn() }
+
+func sisoPoolBasesReal() []string {
+	out := []string{}
+	for _, pat := range []string{"/etc/opt/remi/php*/php-fpm.d", "/etc/php/*/fpm/pool.d"} {
+		if m, _ := filepath.Glob(pat); len(m) > 0 {
+			out = append(out, m...)
+		}
+	}
+	return append(out, sisoPoolDir)
+}
 
 // sisoKey 把站名变成能当系统用户名和池名的样子。
 //
@@ -67,13 +139,36 @@ func sisoKey(siteName string) string {
 func sisoUserName(siteName string) string { return sisoUserPrefix + sisoKey(siteName) }
 func sisoPoolName(siteName string) string { return sisoPoolPrefix + sisoKey(siteName) }
 
-func sisoPoolPath(siteName string) string {
-	return filepath.Join(sisoPoolDirFn(), sisoPoolName(siteName)+".conf")
+// sisoPoolPath 这个站这个版本的池文件在哪。没探测到装法时返回空。
+func sisoPoolPath(siteName, phpVer string) string {
+	base := sisoPoolDirFn(phpVer)
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, sisoPoolName(siteName)+".conf")
 }
 
 // sisoSockPath 这个站的 PHP socket。nginx 的 fastcgi_pass 指的就是它。
-func sisoSockPath(siteName string) string {
-	return filepath.Join(sisoSockDirFn(), sisoPoolName(siteName)+".sock")
+func sisoSockPath(siteName, phpVer string) string {
+	dir := sisoSockDirFn(phpVer)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, sisoPoolName(siteName)+".sock")
+}
+
+// sisoFoundPools 盘上实际存在这个站的池文件，可能 0 个、也可能不止一个
+// （改过 PHP 版本或换过装法，旧目录里的没清干净）。
+func sisoFoundPools(siteName string) []string {
+	name := sisoPoolName(siteName) + ".conf"
+	var out []string
+	for _, base := range sisoPoolBases() {
+		p := filepath.Join(base, name)
+		if fileExists(p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // sisoChildrenPlan 单站进程份额。
@@ -112,22 +207,27 @@ func sisoChildrenPlan(suggestMax, allocated, existing int) int {
 //
 // 读的是池文件本身，不是台账：台账里的 Isolated 只说明"当初选了隔离"，
 // 池被手工删掉或没建成的时候，按台账算会把不存在的额度也算进去。
+//
+// 每种装法的目录都扫：同一台机器上可能既有系统包的 PHP，也有 Remi 装的另一个
+// 版本，它们吃的是同一块内存，预算必须合并算，不能各算各的。
 func sisoAllocatedChildren() (allocated, sites int) {
-	files, _ := filepath.Glob(filepath.Join(sisoPoolDirFn(), sisoPoolPrefix+"*.conf"))
-	for _, f := range files {
-		raw, err := os.ReadFile(f) // #nosec G304 -- 只读自己生成在池目录里的文件
-		if err != nil {
-			continue
-		}
-		sites++
-		for _, line := range strings.Split(string(raw), "\n") {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "pm.max_children") {
+	for _, base := range sisoPoolBases() {
+		files, _ := filepath.Glob(filepath.Join(base, sisoPoolPrefix+"*.conf"))
+		for _, f := range files {
+			raw, err := os.ReadFile(f) // #nosec G304 -- 只读自己生成在池目录里的文件
+			if err != nil {
 				continue
 			}
-			if i := strings.Index(line, "="); i > 0 {
-				if n, e := strconv.Atoi(strings.TrimSpace(line[i+1:])); e == nil {
-					allocated += n
+			sites++
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if !strings.HasPrefix(line, "pm.max_children") {
+					continue
+				}
+				if i := strings.Index(line, "="); i > 0 {
+					if n, e := strconv.Atoi(strings.TrimSpace(line[i+1:])); e == nil {
+						allocated += n
+					}
 				}
 			}
 		}
@@ -143,17 +243,18 @@ func sisoChildren() int {
 
 // sisoRenderPool 一个池的全文。
 //
+// sockPath 由调用方传：socket 在哪取决于这个版本的装法，函数自己推不出上下文。
 // owner/group 是 nginx 的用户组：socket 得让 nginx 连得上，所以 listen.owner
 // 必须给它，mode 0660 也只放给这个组。池自己跑的 user 是 sw_<站>，跟 nginx
 // 不是一个身份——这正是隔离的意义。
-func sisoRenderPool(siteName, root, nginxUser, nginxGroup string, children int) string {
+func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, children int) string {
 	key := sisoKey(siteName)
 	userName := sisoUserPrefix + key
 	return "; 由三亿控云面板生成，删站时会一起带走。别手改，改站点设置会覆盖它。\n" +
 		"[" + sisoPoolName(siteName) + "]\n" +
 		"user = " + userName + "\n" +
 		"group = " + userName + "\n" +
-		"listen = " + sisoSockPath(siteName) + "\n" +
+		"listen = " + sockPath + "\n" +
 		"listen.owner = " + nginxUser + "\n" +
 		"listen.group = " + nginxGroup + "\n" +
 		"listen.mode = 0660\n" +
@@ -215,6 +316,14 @@ func sisoInstall(siteName, root, phpVer string) error {
 	if !appSvcSystemdReady() {
 		return fmt.Errorf("这台机器没有在跑 systemd，管不了 php-fpm 的池")
 	}
+	poolDir := sisoPoolDirFn(phpVer)
+	sockDir := sisoSockDirFn(phpVer)
+	if poolDir == "" {
+		// 探测不到就不写。写错目录会让那个 master 启动失败，整机 PHP 一起完蛋，
+		// 比"这个站没隔离"严重得多。
+		return fmt.Errorf("这台机器的 PHP %s 面板认不出装在哪（找不到它的 socket），不敢往里放池文件。"+
+			"这个站先别勾「独立运行身份」再建一次", phpVer)
+	}
 	if err := sisoEnsureUser(siteName); err != nil {
 		return err
 	}
@@ -228,14 +337,15 @@ func sisoInstall(siteName, root, phpVer string) error {
 			nginxGroup = g.Name
 		}
 	}
-	if err := os.MkdirAll(sisoSockDirFn(), 0o755); err != nil {
+	if err := os.MkdirAll(sockDir, 0o755); err != nil {
 		return fmt.Errorf("建 socket 目录失败：%v", err)
 	}
-	if err := os.MkdirAll(sisoPoolDirFn(), 0o755); err != nil {
+	if err := os.MkdirAll(poolDir, 0o755); err != nil {
 		return fmt.Errorf("建池目录失败：%v", err)
 	}
-	body := sisoRenderPool(siteName, root, nginxUser, nginxGroup, sisoChildren())
-	path := sisoPoolPath(siteName)
+	body := sisoRenderPool(siteName, filepath.Join(sockDir, sisoPoolName(siteName)+".sock"),
+		root, nginxUser, nginxGroup, sisoChildren())
+	path := filepath.Join(poolDir, sisoPoolName(siteName)+".conf")
 	// 先写临时文件再改名：php-fpm 的 master 会定时扫池目录，读到写了一半的
 	// 文件会当场报错，那时整台机器的 PHP 都受影响。
 	tmp := path + ".tmp"
@@ -256,17 +366,31 @@ func sisoInstall(siteName, root, phpVer string) error {
 
 // sisoUninstall 删站时把池和用户一起撤掉。
 // 池文件先删、再 reload：reload 之后 php-fpm 才真的不管这个站了。
+//
+// 扫所有装法目录删，不只按当前版本算：改过 PHP 版本、换过装法之后，
+// 旧目录里可能还留着同名池，那是个没人管但还在吃预算的僵尸。
 func sisoUninstall(siteName, phpVer string) error {
 	var bad []string
-	path := sisoPoolPath(siteName)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		bad = append(bad, "池文件没删掉")
+	removed := false
+	for _, p := range sisoFoundPools(siteName) {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			bad = append(bad, "池文件没删掉")
+			continue
+		}
+		removed = true
 	}
-	if err := sisoReload(phpVer); err != nil {
-		bad = append(bad, err.Error())
+	if removed {
+		if err := sisoReload(phpVer); err != nil {
+			bad = append(bad, err.Error())
+		}
 	}
 	// socket 是 php-fpm 自己建的，池没了它会被收走；这里兜一下没走的
-	_ = os.Remove(sisoSockPath(siteName))
+	for _, base := range sisoPoolBases() {
+		_ = os.Remove(filepath.Join(base, sisoPoolName(siteName)+".sock"))
+	}
+	if sockDir := sisoSockDirFn(phpVer); sockDir != "" {
+		_ = os.Remove(filepath.Join(sockDir, sisoPoolName(siteName)+".sock"))
+	}
 	sisoRemoveUser(siteName)
 	if len(bad) > 0 {
 		return fmt.Errorf("%s", strings.Join(bad, "、"))
@@ -327,8 +451,7 @@ func sisoOwnTree(root, siteName string) error {
 
 // sisoInstalled 这个站的池现在在不在盘上。页面拿它显示"独立"还是"跟别人共用"。
 func sisoInstalled(siteName string) bool {
-	_, err := os.Stat(sisoPoolPath(siteName))
-	return err == nil
+	return len(sisoFoundPools(siteName)) > 0
 }
 
 // sitePHPSock 一个站该用哪个 PHP socket。
@@ -338,7 +461,9 @@ func sisoInstalled(siteName string) bool {
 // 页面上还写着"独立"，等于撒谎。
 func sitePHPSock(s Site) string {
 	if s.Isolated == 1 && s.PHPEnabled == 1 {
-		return sisoSockPath(s.Name)
+		if p := sisoSockPath(s.Name, s.PHPVersion); p != "" {
+			return p
+		}
 	}
 	return phpSocketFor(s.PHPVersion)
 }

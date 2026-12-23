@@ -33,13 +33,13 @@ func TestSisoKey(t *testing.T) {
 // 要么隔离没生效（还是共享身份），要么站直接 500（目录进不去）。
 func TestSisoRenderPool(t *testing.T) {
 	root := "/www/wwwroot/mysite"
-	body := sisoRenderPool("my.site", root, "nginx", "nginx", 6)
+	body := sisoRenderPool("my.site", "/run/php-fpm/sanyi/sanyi-my_site.sock", root, "nginx", "nginx", 6)
 
 	mustHave := []string{
 		"[sanyi-my_site]",
 		"user = sw_my_site",
 		"group = sw_my_site",
-		"listen = " + sisoSockPath("my.site"),
+		"listen = /run/php-fpm/sanyi/sanyi-my_site.sock",
 		"listen.owner = nginx",
 		"listen.group = nginx",
 		"listen.mode = 0660",
@@ -98,19 +98,29 @@ func TestSisoChildrenPlanSharesBudget(t *testing.T) {
 	}
 }
 
+// 只拿到站名的那些函数要扫"所有装法"，测试里把扫描范围钉在临时目录，
+// 别让它去翻真机的 /etc/php-fpm.d。
+func useTempPoolBases(t *testing.T, dir string) {
+	t.Helper()
+	old := sisoPoolBasesFn
+	sisoPoolBasesFn = func() []string { return []string{dir} }
+	t.Cleanup(func() { sisoPoolBasesFn = old })
+}
+
 // 已分配额度从池文件本身读：台账说隔离了、池其实被删了的时候，
 // 按台账算会把不存在的额度也算进去。
 func TestSisoAllocatedChildrenReadsPoolFiles(t *testing.T) {
 	dir := t.TempDir()
 	oldPool := sisoPoolDirFn
-	sisoPoolDirFn = func() string { return dir }
+	sisoPoolDirFn = func(string) string { return dir }
 	defer func() { sisoPoolDirFn = oldPool }()
+	useTempPoolBases(t, dir)
 
 	if a, n := sisoAllocatedChildren(); a != 0 || n != 0 {
 		t.Fatalf("空目录下应该是 0/0，实际 %d/%d", a, n)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "sanyi-a.conf"), []byte(sisoRenderPool("a", "/www/a", "nginx", "nginx", 3)), 0o644) // #nosec G306 -- 测试临时文件
-	_ = os.WriteFile(filepath.Join(dir, "sanyi-b.conf"), []byte(sisoRenderPool("b", "/www/b", "nginx", "nginx", 7)), 0o644) // #nosec G306 -- 测试临时文件
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-a.conf"), []byte(sisoRenderPool("a", "/run/a.sock", "/www/a", "nginx", "nginx", 3)), 0o644) // #nosec G306 -- 测试临时文件
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-b.conf"), []byte(sisoRenderPool("b", "/run/b.sock", "/www/b", "nginx", "nginx", 7)), 0o644) // #nosec G306 -- 测试临时文件
 	// 不是我们管的东西不能被算进去
 	_ = os.WriteFile(filepath.Join(dir, "www.conf"), []byte("[www]\npm.max_children = 50\n"), 0o644) // #nosec G306 -- 测试临时文件
 
@@ -124,19 +134,19 @@ func TestSisoAllocatedChildrenReadsPoolFiles(t *testing.T) {
 // 比不隔离更糟，因为用户以为已经安全了。
 func TestSitePHPSockPicksOwnSocket(t *testing.T) {
 	iso := Site{Name: "mysite", PHPEnabled: 1, PHPVersion: "8.3", Isolated: 1}
-	if got, want := sitePHPSock(iso), sisoSockPath("mysite"); got != want {
+	if got, want := sitePHPSock(iso), sisoSockPath("mysite", "8.3"); got != want {
 		t.Errorf("隔离站点拿到的是 %q，应该是它自己的 %q", got, want)
 	}
 	// 没隔离的站还是走全局那个（具体路径随机器变，只验"不是隔离 socket"）
 	plain := Site{Name: "other", PHPEnabled: 1, PHPVersion: "8.3"}
-	if got := sitePHPSock(plain); got == sisoSockPath("other") {
+	if got := sitePHPSock(plain); got == sisoSockPath("other", "8.3") {
 		t.Errorf("没隔离的站不该拿到隔离 socket，实际拿到 %q", got)
 	}
 }
 
 // 渲染配置时要认 opts.Sock：这是所有「重发配置」路径把站点钉回自己池子的唯一通道。
 func TestRenderNginxConfHonorsSock(t *testing.T) {
-	sock := sisoSockPath("mysite")
+	sock := sisoSockPath("mysite", "8.3")
 	conf, err := renderNginxConf("mysite", "a.example.com", "/www/wwwroot/mysite", 80, 1, "8.3", false,
 		nginxOpts{Sock: sock})
 	if err != nil {
@@ -159,15 +169,16 @@ func TestRenderNginxConfHonorsSock(t *testing.T) {
 func TestSisoPoolFileLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	oldPool, oldSock := sisoPoolDirFn, sisoSockDirFn
-	sisoPoolDirFn = func() string { return dir }
-	sisoSockDirFn = func() string { return dir }
+	sisoPoolDirFn = func(string) string { return dir }
+	sisoSockDirFn = func(string) string { return dir }
 	defer func() { sisoPoolDirFn, sisoSockDirFn = oldPool, oldSock }()
+	useTempPoolBases(t, dir)
 
 	if sisoInstalled("mysite") {
 		t.Fatal("还没写就报有池")
 	}
-	path := sisoPoolPath("mysite")
-	if err := os.WriteFile(path, []byte(sisoRenderPool("mysite", "/www/wwwroot/mysite", "nginx", "nginx", 4)), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+	path := sisoPoolPath("mysite", "8.3")
+	if err := os.WriteFile(path, []byte(sisoRenderPool("mysite", "/run/mysite.sock", "/www/wwwroot/mysite", "nginx", "nginx", 4)), 0o644); err != nil { // #nosec G306 -- 测试临时文件
 		t.Fatal(err)
 	}
 	if !sisoInstalled("mysite") {
@@ -185,7 +196,7 @@ func TestIsSiteScopedSock(t *testing.T) {
 	yes := []string{
 		"/run/php-fpm/sanyi-mysite.sock",
 		"/run/php-fpm/sanyi/mysite.sock",
-		sisoSockPath("any"),
+		sisoSockPath("any", "8.3"),
 	}
 	for _, p := range yes {
 		if !isSiteScopedSock(p) {
@@ -211,18 +222,53 @@ func TestIsSiteScopedSock(t *testing.T) {
 func TestSiteRunUserFollowsPoolPresence(t *testing.T) {
 	dir := t.TempDir()
 	oldPool := sisoPoolDirFn
-	sisoPoolDirFn = func() string { return dir }
+	sisoPoolDirFn = func(string) string { return dir }
 	defer func() { sisoPoolDirFn = oldPool }()
+	useTempPoolBases(t, dir)
 
 	// 没有池：跟以前一样，交给 web 用户
 	if got := siteRunUser("plain"); got == sisoUserName("plain") {
 		t.Errorf("没有池的站不该被当成隔离站，拿到 %q", got)
 	}
 	// 有池：就是这个站自己的用户
-	if err := os.WriteFile(sisoPoolPath("iso"), []byte("[x]\n"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+	if err := os.WriteFile(sisoPoolPath("iso", "8.3"), []byte("[x]\n"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
 		t.Fatal(err)
 	}
 	if got, want := siteRunUser("iso"), sisoUserName("iso"); got != want {
 		t.Errorf("有池的站应该用 %q，实际 %q", want, got)
+	}
+}
+
+// 池文件必须落进"这个版本的 master 真的会扫"的那个目录。
+// 写错地方不是没生效这么轻：那个 master 读到 user = sw_xxx 的池会启动失败，
+// 它管的所有站一起白屏。
+func TestSisoPoolBaseFollowsInstallFlavor(t *testing.T) {
+	cases := []struct {
+		name string
+		sock string
+		ver  string
+		want string
+	}{
+		{"RHEL 系统包", "/run/php-fpm/www.sock", "8.3", "/etc/php-fpm.d"},
+		{"Debian", "/run/php/php8.3-fpm.sock", "8.3", "/etc/php/8.3/fpm/pool.d"},
+		{"Remi", "/var/opt/remi/php83/run/php-fpm/www.sock", "8.3", "/etc/opt/remi/php83/php-fpm.d"},
+		{"这个版本没在跑", "", "8.3", ""},
+	}
+	for _, c := range cases {
+		if got := sisoPoolBaseFromSock(c.sock, c.ver); got != c.want {
+			t.Errorf("%s：socket 是 %q，池目录算成 %q，应该是 %q", c.name, c.sock, got, c.want)
+		}
+	}
+	// socket 目录跟着全局 socket 走，装法换了它自动跟着换
+	if got, want := sisoSockBaseFromSock("/run/php/php8.3-fpm.sock"), "/run/php/sanyi"; got != want {
+		t.Errorf("Debian 装的站级 socket 目录算成 %q，应该是 %q", got, want)
+	}
+	if got, want := sisoSockBaseFromSock("/var/opt/remi/php83/run/php-fpm/www.sock"),
+		"/var/opt/remi/php83/run/php-fpm/sanyi"; got != want {
+		t.Errorf("Remi 装的站级 socket 目录算成 %q，应该是 %q", got, want)
+	}
+	// 探不到也不能返回空：这个结果要写进 nginx 配置，空路径会让站点直接 502
+	if got := sisoSockBaseFromSock(""); got == "" {
+		t.Error("探不到 socket 时返回了空目录，会让下游拿到空路径")
 	}
 }
