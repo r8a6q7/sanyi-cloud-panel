@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,5 +31,22 @@ func TestSiteHasWPConfig(t *testing.T) {
 	}
 	if !siteHasWPConfig(dir) {
 		t.Error("有 wp-config.php 就算装过")
+	}
+}
+
+// 删站时台账里还挂着这个站名的库，要么点名、要么别提——不能一声不响地留着。
+func TestDbOrphanNote(t *testing.T) {
+	if got := dbOrphanNote(nil); got != "" {
+		t.Errorf("没有库就不该多说话，实际 %q", got)
+	}
+	got := dbOrphanNote([]string{"sanyi_isotmp"})
+	if !strings.Contains(got, "sanyi_isotmp") {
+		t.Errorf("要点出库名，实际 %q", got)
+	}
+	if !strings.Contains(got, "数据库") {
+		t.Errorf("要告诉人去哪儿处理，实际 %q", got)
+	}
+	if !strings.Contains(dbOrphanNote([]string{"a", "b"}), "a、b") {
+		t.Error("多个库要用顿号连起来")
 	}
 }

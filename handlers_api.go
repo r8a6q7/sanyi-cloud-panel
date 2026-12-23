@@ -684,6 +684,15 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 	if aiBackups > 0 {
 		db.logOp(sessionOf(r).Username, "清理AI发布旧版备份", "随站点删除清掉 "+itoa(aiBackups)+" 份")
 	}
+	// 站名底下可能挂着库（装 WordPress 时建的）。库里的数据是网站的内容，
+	// 不能跟着站一起删，但也不能一声不响地留着——用户删完站以为干净了，
+	// 过阵子磁盘满了、库里一堆没主的库，都不知道从哪儿来的。这里把名字点出来。
+	var orphanDBs []string
+	for i := range db.Dbs {
+		if db.Dbs[i].SiteName == site.Name {
+			orphanDBs = append(orphanDBs, db.Dbs[i].Name)
+		}
+	}
 	db.Sites = append(db.Sites[:idx], db.Sites[idx+1:]...)
 	// 绑定到这个站的令牌一并吊销：站点都没了，令牌留着只会是一串用不了的死令牌
 	revoked := revokeTokensForSite(id)
@@ -716,14 +725,14 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 		storeMu.Unlock()
 	}
 	if len(trouble) > 0 {
-		okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")
+		okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下"+dbOrphanNote(orphanDBs))
 		return
 	}
 	msg := "站点已删除，文件在回收站里"
 	if aiBackups > 0 {
 		msg += "（AI 发布留的 " + itoa(aiBackups) + " 份旧版备份也一并清了）"
 	}
-	okJSON(w, nil, msg)
+	okJSON(w, nil, msg+dbOrphanNote(orphanDBs))
 }
 
 // apiSitesToggle 启停站点。以前整段在全局写锁里：发布/摘配置、nginx -t、reload、
@@ -2145,4 +2154,13 @@ func dbBySiteName(name string) *Database {
 		}
 	}
 	return nil
+}
+
+// dbOrphanNote 删站后还有库留在台账里时说一句。库里的数据是网站的内容，
+// 跟着站一起删等于替用户做主删数据，所以只点出来、不替他删。
+func dbOrphanNote(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "。这个站的数据库 " + strings.Join(names, "、") + " 还留着（里头是网站数据）。要删去「数据库」页；要留，下次建同名站装 WordPress 会接着用它"
 }
