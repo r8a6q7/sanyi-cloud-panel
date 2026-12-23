@@ -443,9 +443,18 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 
 // buildSite 落盘建站：建目录、写配置、发布到系统 nginx。**不碰台账**，
 // 所以调用方可以把它放在全局锁外面——这就是建站不再冻住全站的关键。
-func buildSite(d siteDraft) error {
+func buildSite(d siteDraft) (err error) {
 	name, domain, root := d.name, d.domain, d.root
 	port, php, phpVer := d.port, d.php, d.phpVer
+	// 独立运行环境一旦装上，后面任何一步失败都得把它撤掉：
+	// 池文件留在 /etc/php-fpm.d/ 里、专用账号留在系统里，而站没建成，
+	// 用户既看不见也没入口去清，等于在机器上攒垃圾（而且那个 socket 一直没人用）。
+	isolatedDone := false
+	defer func() {
+		if err != nil && isolatedDone {
+			_ = sisoUninstall(name, phpVer)
+		}
+	}()
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("建不了网站目录：%v", err)
 	}
@@ -460,9 +469,9 @@ func buildSite(d siteDraft) error {
 		// 目录属主改成这个站的专用用户。失败就把池撤掉：不能留个"池在、
 		// 目录却还归 nginx"的状态，那种状态下 open_basedir 和属主全是错位的。
 		if err := sisoOwnTree(root, name); err != nil {
-			_ = sisoUninstall(name, phpVer)
 			return err
 		}
+		isolatedDone = true
 	}
 	opts := nginxOpts{}
 	if d.isolated == 1 {
