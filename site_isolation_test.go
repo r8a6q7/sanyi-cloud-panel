@@ -407,3 +407,51 @@ func TestSisoTmpDirIsPrivate(t *testing.T) {
 		t.Errorf("重复建同一个站的临时目录不该失败：%v", err)
 	}
 }
+
+// 站点目录必须带 setgid 位。不带的话，php-fpm（umask 027）在站点里建的文件
+// 属组是它自己的组，nginx 不在那个组里 —— 后台上传的图片当场 403，
+// 文件确实在、前台显示破图，从报错看不出是权限问题。真机上就是这么撞上的。
+func TestSisoOwnTreeMarksDirsSetgid(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "site")
+	if err := os.MkdirAll(filepath.Join(root, "wp-content", "uploads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "wp-content", "uploads", "a.txt"), []byte("x"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+		t.Fatal(err)
+	}
+	oldLookup := sisoLookup
+	sisoLookup = func(name string) (*user.User, error) {
+		return &user.User{Uid: strconv.Itoa(os.Getuid()), Gid: strconv.Itoa(os.Getgid())}, nil
+	}
+	defer func() { sisoLookup = oldLookup }()
+
+	// 非 root 跑测试时 chown 到别的属组会 EPERM，这是环境限制，不是代码错。
+	// 权限位那部分照做，所以只放过这一种错。
+	if err := sisoOwnTree(root, "somesite"); err != nil && !strings.Contains(err.Error(), "operation not permitted") {
+		t.Fatalf("改属主失败：%v", err)
+	}
+	for _, d := range []string{root, filepath.Join(root, "wp-content"), filepath.Join(root, "wp-content", "uploads")} {
+		fi, err := os.Stat(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode()&os.ModeSetgid == 0 {
+			t.Errorf("目录 %s 没有 setgid 位，权限是 %v", d, fi.Mode())
+		}
+		if fi.Mode().Perm() != 0o750 {
+			t.Errorf("目录 %s 权限应该是 750，实际 %#o", d, fi.Mode().Perm())
+		}
+	}
+	// 文件不能带 setgid（Linux 上文件带 setgid 是另一种语义，会让人困惑）
+	fi, err := os.Stat(filepath.Join(root, "wp-content", "uploads", "a.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSetgid != 0 {
+		t.Error("文件不该带 setgid")
+	}
+	if fi.Mode().Perm() != 0o640 {
+		t.Errorf("文件权限应该是 640，实际 %#o", fi.Mode().Perm())
+	}
+}

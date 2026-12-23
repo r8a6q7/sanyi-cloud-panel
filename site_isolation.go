@@ -607,7 +607,17 @@ func sisoOwnTree(root, siteName string) error {
 			if e := os.Lchown(p, uid, ngid); e != nil && firstErr == nil {
 				firstErr = e
 			}
-			if e := os.Chmod(p, 0o750); e != nil && firstErr == nil {
+			// 目录必须带 setgid 位（0o2750）。这不是讲究：php-fpm 的 umask 是 027，
+			// 它建出来的文件是 0640、目录是 0750，而属组是它自己的组。不带 setgid，
+			// 后台上传的图片属组就是 sw_站名，nginx 不在这个组里，图片当场 403——
+			// 文件确实传上去了，前台显示破图，报错里一点看不出是权限。
+			// 带 setgid 之后，PHP 在这棵树里建的文件和子目录属组自动是 nginx，
+			// 而 PHP 进程本身不在 nginx 组里，读不到别的站的 640 文件，隔离还在。
+			//
+			// 注意必须写成 0o750|os.ModeSetgid，不能写 0o2750：Go 的特殊位在
+			// FileMode 的高段，0o2750 那个 02000 会被 syscallMode 直接丢掉——
+			// 看着写了 setgid，实际一点没设。单测就是在这上面栽出来的。
+			if e := os.Chmod(p, 0o750|os.ModeSetgid); e != nil && firstErr == nil {
 				firstErr = e
 			}
 			return nil
