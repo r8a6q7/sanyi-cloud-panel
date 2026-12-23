@@ -61,12 +61,61 @@ func TestSisoRenderPool(t *testing.T) {
 	}
 }
 
-// 每个站点自己算进程数，但不能低于 2（WordPress 一有并发就 502），
-// 也不能高于 10（一个小站不该能把整机吃干）。
+// 单站份额：地板 2、天花板 10，中间按份额分。
 func TestSisoChildrenClamped(t *testing.T) {
 	n := sisoChildren()
 	if n < sisoMinChildren || n > sisoMaxChildren {
 		t.Errorf("单站进程数 %d 超出 [%d,%d]", n, sisoMinChildren, sisoMaxChildren)
+	}
+}
+
+// 这条是分账的核心：隔离站不能各拿各的整机预算。
+// 第一版每个站都拿 SuggestMax，10 个站就是 10 倍预算，一被同时刷整机换页。
+func TestSisoChildrenPlanSharesBudget(t *testing.T) {
+	const budget = 20
+	cases := []struct {
+		existing int
+		want     int
+	}{
+		{0, 10}, // 20/2 = 10，正好顶到天花板
+		{1, 6},  // 20/3 = 6
+		{3, 4},  // 20/5 = 4
+		{8, 2},  // 20/10 = 2
+		{18, 2}, // 20/20 = 1，但地板是 2
+	}
+	for _, c := range cases {
+		if got := sisoChildrenPlan(budget, 0, c.existing); got != c.want {
+			t.Errorf("预算 %d、已有 %d 个隔离站时给 %d，想要 %d", budget, c.existing, got, c.want)
+		}
+	}
+	// 已经分出去大半时，新站只能拿剩下的，不能又把份额拿满
+	if got := sisoChildrenPlan(budget, 17, 0); got != 2 {
+		t.Errorf("已分 17、预算 20，新站应该只拿到地板 2，实际 %d", got)
+	}
+	// 算不出预算时不乱给，落到地板
+	if got := sisoChildrenPlan(0, 0, 0); got != sisoMinChildren {
+		t.Errorf("预算为 0 时该给地板 %d，实际 %d", sisoMinChildren, got)
+	}
+}
+
+// 已分配额度从池文件本身读：台账说隔离了、池其实被删了的时候，
+// 按台账算会把不存在的额度也算进去。
+func TestSisoAllocatedChildrenReadsPoolFiles(t *testing.T) {
+	dir := t.TempDir()
+	oldPool := sisoPoolDirFn
+	sisoPoolDirFn = func() string { return dir }
+	defer func() { sisoPoolDirFn = oldPool }()
+
+	if a, n := sisoAllocatedChildren(); a != 0 || n != 0 {
+		t.Fatalf("空目录下应该是 0/0，实际 %d/%d", a, n)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-a.conf"), []byte(sisoRenderPool("a", "/www/a", "nginx", "nginx", 3)), 0o644) // #nosec G306 -- 测试临时文件
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-b.conf"), []byte(sisoRenderPool("b", "/www/b", "nginx", "nginx", 7)), 0o644) // #nosec G306 -- 测试临时文件
+	// 不是我们管的东西不能被算进去
+	_ = os.WriteFile(filepath.Join(dir, "www.conf"), []byte("[www]\npm.max_children = 50\n"), 0o644) // #nosec G306 -- 测试临时文件
+
+	if a, n := sisoAllocatedChildren(); a != 10 || n != 2 {
+		t.Errorf("应该读到 10 个进程、2 个池，实际 %d/%d", a, n)
 	}
 }
 
@@ -152,5 +201,28 @@ func TestIsSiteScopedSock(t *testing.T) {
 		if isSiteScopedSock(p) {
 			t.Errorf("%q 是整机 PHP 的 socket，不该被排掉", p)
 		}
+	}
+}
+
+// 装完 WordPress、恢复备份、体检修权限这些地方，都要把文件交给"这个站真正的
+// 运行身份"。判断依据是池文件在不在——池在就是隔离站，交给 sw_<站名>。
+// 一律交给 nginx 的话，隔离站的 PHP 从此写不了自己的目录，症状是后台传图报
+// "无法创建目录"，从报错看不出是权限的事。
+func TestSiteRunUserFollowsPoolPresence(t *testing.T) {
+	dir := t.TempDir()
+	oldPool := sisoPoolDirFn
+	sisoPoolDirFn = func() string { return dir }
+	defer func() { sisoPoolDirFn = oldPool }()
+
+	// 没有池：跟以前一样，交给 web 用户
+	if got := siteRunUser("plain"); got == sisoUserName("plain") {
+		t.Errorf("没有池的站不该被当成隔离站，拿到 %q", got)
+	}
+	// 有池：就是这个站自己的用户
+	if err := os.WriteFile(sisoPoolPath("iso"), []byte("[x]\n"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+		t.Fatal(err)
+	}
+	if got, want := siteRunUser("iso"), sisoUserName("iso"); got != want {
+		t.Errorf("有池的站应该用 %q，实际 %q", want, got)
 	}
 }

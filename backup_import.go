@@ -368,7 +368,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	// 拷过来的文件属主是跑面板的那个账号（root）。不改的话站能打开，
 	// 但后台传图、插件写缓存、缓存目录全没权限——用户过两天才发现"图传不上去"。
 	chownNote := ""
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(name, root); err != nil {
 		chownNote = "，但文件属主没改过来（" + err.Error() + "），后台传图、写缓存可能会失败"
 	}
 

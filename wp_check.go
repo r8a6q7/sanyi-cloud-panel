@@ -94,7 +94,7 @@ func checkSite(s Site, rec *Database) WPHealth {
 	}
 	items = append(items, healthPHPMem(s))
 	if isWP {
-		items = append(items, healthUploads(root))
+		items = append(items, healthUploads(s.Name, root))
 		items = append(items, healthDB(rec, root))
 	} else {
 		// 纯网页站不碰上传目录：这里查一次会顺手建出 wp-content/uploads，
@@ -481,7 +481,7 @@ func healthPHPMem(s Site) WPHealthItem {
 
 // healthUploads 上传目录在不在、PHP 那个用户能不能往里写。
 // 用网站运行身份去写一个探针文件，root 自己写永远是成功的，测不出真问题。
-func healthUploads(root string) WPHealthItem {
+func healthUploads(siteName, root string) WPHealthItem {
 	it := WPHealthItem{Key: "uploads", Label: "传图片的目录", Page: "/files"}
 	if root == "" {
 		it.Status = healthWarn
@@ -496,13 +496,11 @@ func healthUploads(root string) WPHealthItem {
 			it.Fix = "到「文件」里手动建一个 wp-content/uploads，权限 755。"
 			return it
 		}
-		chownWebTree(dir)
+		chownSiteTree(siteName, dir)
 	}
 	probe := filepath.Join(dir, ".sanyi-write-test")
-	user := ""
-	if a := webUserInfo(); a != nil {
-		user = a.Name
-	}
+	// 用这个站真正的运行身份试写：隔离站是 sw_<站名>，拿 nginx 去试会得出假结论
+	user := siteRunUser(siteName)
 	if user != "" {
 		// 用网站那个身份试写：root 能写不代表 PHP 能写
 		_, code, _ := runAs(user, "sh", []string{"-c", "printf 1 > " + shellQuote(probe) + " && rm -f " + shellQuote(probe)}, 10*time.Second)
@@ -713,7 +711,7 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, "建目录都失败了："+err.Error(), 1)
 			return
 		}
-		if err := chownWebTree(dir); err != nil {
+		if err := chownSiteTree(site.Name, dir); err != nil {
 			failJSON(w, "改权限失败："+err.Error(), 1)
 			return
 		}

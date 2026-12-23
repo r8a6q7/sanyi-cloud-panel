@@ -258,7 +258,7 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 		if werr := os.WriteFile(idx, []byte(wrapPastedHTML(pasteHTML)), 0o644); werr != nil {
 			pasteErr = fmt.Sprintf("网站已经建好了，但网页内容没写进去（%v）。去「网站文件」重新放一次 index.html 就行", werr)
 		} else {
-			chownWeb(idx)
+			chownSiteFile(d.name, idx)
 		}
 	}
 	storeMu.Lock()
@@ -496,7 +496,7 @@ func buildSite(d siteDraft) (err error) {
 	idx := filepath.Join(root, "index.html")
 	if _, err := os.Stat(idx); err != nil {
 		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
-		chownWeb(idx)
+		chownSiteFile(d.name, idx)
 	}
 	if err := publishNginx(name, localConf); err != nil {
 		// 发布失败：兜底恢复原样，别让机器停在"没人占默认位"的半吊子状态。
@@ -1061,7 +1061,7 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
 	opts := WordPressOptions{
-		SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
+		SiteName: name, SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
 		Title:      name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,

@@ -76,11 +76,29 @@ func sisoSockPath(siteName string) string {
 	return filepath.Join(sisoSockDirFn(), sisoPoolName(siteName)+".sock")
 }
 
-// sisoChildren 单站开几个进程。数从容量账来，不自己拍：
-// 拍大了等于一个站能把整机内存吃干，拍小了 WordPress 一有并发就 502。
-func sisoChildren() int {
-	c := measureCapacity(0)
-	n := c.SuggestMax
+// sisoChildrenPlan 单站进程份额。
+//
+// 口径跟应用内存那套一模一样（D-20261222-40）：**预算按槽位预先切，每站拿自己
+// 那份，再跟"还剩多少"取小**，不能各拿各的。第一版每个隔离站都直接拿整机的
+// SuggestMax 再夹到 10——10 个隔离站就是 100 个进程，而预算只够十几二十个，
+// 一被同时刷就整机换页。
+//
+//   - suggestMax 全机 PHP 进程预算（可用内存八成分给 PHP，除以每个 worker 的内存）
+//   - allocated 已经写在池文件里的进程数之和
+//   - existing  已经存在的隔离站个数
+//
+// slots 里 +2 是给"本站"和"共享池"各留一份，别把预算全切给隔离站。
+func sisoChildrenPlan(suggestMax, allocated, existing int) int {
+	if suggestMax <= 0 {
+		return sisoMinChildren
+	}
+	slots := existing + 2
+	share := suggestMax / slots
+	rest := suggestMax - allocated - 1 // 留 1 个给没隔离的站用的共享池
+	n := share
+	if rest < n {
+		n = rest
+	}
 	if n < sisoMinChildren {
 		n = sisoMinChildren
 	}
@@ -88,6 +106,39 @@ func sisoChildren() int {
 		n = sisoMaxChildren
 	}
 	return n
+}
+
+// sisoAllocatedChildren 盘上所有隔离池已经占了多少进程数、一共几个池。
+//
+// 读的是池文件本身，不是台账：台账里的 Isolated 只说明"当初选了隔离"，
+// 池被手工删掉或没建成的时候，按台账算会把不存在的额度也算进去。
+func sisoAllocatedChildren() (allocated, sites int) {
+	files, _ := filepath.Glob(filepath.Join(sisoPoolDirFn(), sisoPoolPrefix+"*.conf"))
+	for _, f := range files {
+		raw, err := os.ReadFile(f) // #nosec G304 -- 只读自己生成在池目录里的文件
+		if err != nil {
+			continue
+		}
+		sites++
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "pm.max_children") {
+				continue
+			}
+			if i := strings.Index(line, "="); i > 0 {
+				if n, e := strconv.Atoi(strings.TrimSpace(line[i+1:])); e == nil {
+					allocated += n
+				}
+			}
+		}
+	}
+	return allocated, sites
+}
+
+// sisoChildren 本站该开几个（现算，供真正写池文件时用）。
+func sisoChildren() int {
+	allocated, sites := sisoAllocatedChildren()
+	return sisoChildrenPlan(measureCapacity(0).SuggestMax, allocated, sites)
 }
 
 // sisoRenderPool 一个池的全文。
@@ -290,4 +341,54 @@ func sitePHPSock(s Site) string {
 		return sisoSockPath(s.Name)
 	}
 	return phpSocketFor(s.PHPVersion)
+}
+
+// chownSiteTree 把一棵树交给"这个站真正的运行身份"。
+//
+// 以前所有地方都直接调 chownWebTree，一律交给 nginx。隔离站 PHP 跑的是
+// sw_<站名>，被改回 nginx 之后 PHP 就读不了、也写不了自己的文件——
+// 症状是后台传图、装插件、更新主题全报"无法创建目录"，从报错完全看不出是权限。
+//
+// 判断依据用池文件在不在，不去查台账：池在 = 这个站真的隔离运行着。
+// 这样不用担心调用方有没有持锁、台账是不是最新。
+func chownSiteTree(siteName, root string) error {
+	if siteName != "" && sisoInstalled(siteName) {
+		return sisoOwnTree(root, siteName)
+	}
+	return chownWebTree(root)
+}
+
+// chownSiteFile 单个文件版，用在只写了 index.html 这种场景。
+func chownSiteFile(siteName, p string) {
+	if siteName != "" && sisoInstalled(siteName) {
+		if u, err := sisoLookup(sisoUserName(siteName)); err == nil && u != nil {
+			uid, e1 := strconv.Atoi(u.Uid)
+			gid, e2 := strconv.Atoi(u.Gid)
+			if e1 == nil && e2 == nil {
+				ngid := gid
+				if acc := webUserInfo(); acc != nil {
+					ngid = acc.GID
+				}
+				_ = os.Lchown(p, uid, ngid)
+				_ = os.Chmod(p, 0o640)
+				return
+			}
+		}
+	}
+	chownWeb(p)
+}
+
+// siteRunUser 这个站的 PHP 真实跑在哪个用户下。
+//
+// 隔离站是 sw_<站名>，其余是 nginx。凡是"用网站身份试一下能不能写/能不能读"
+// 的检查都必须用它——拿 nginx 去试一个隔离站，会得出"能写"的假结论，
+// 而用户后台上传照样报错。
+func siteRunUser(siteName string) string {
+	if siteName != "" && sisoInstalled(siteName) {
+		return sisoUserName(siteName)
+	}
+	if a := webUserInfo(); a != nil {
+		return a.Name
+	}
+	return ""
 }
