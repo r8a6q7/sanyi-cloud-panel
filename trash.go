@@ -456,6 +456,15 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 			return "", oerr
 		}
 	}
+	// 这个站要占 80 默认位的话，兜底页得先让位。建站、改站两条路都有这一步，
+	// 回收站恢复以前漏了：兜底还占着 default_server，这份新配置也带一个，
+	// nginx -t 当场失败、配置被撤回，结果文件回来了站却接不回来——
+	// 客户站被误删之后恢复不了，等于丢业务。这里必须补上。
+	if strings.TrimSpace(s.Domain) == "" && sitePortOf(s) == 80 && shouldBeDefault80(s.Name) {
+		if yerr := yieldDefaultServer(); yerr != nil {
+			return "", fmt.Errorf("兜底页让不出 80 的默认位：%v", yerr)
+		}
+	}
 	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 	if cerr != nil {
 		return "", cerr

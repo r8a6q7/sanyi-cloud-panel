@@ -130,7 +130,7 @@ func explainNginxReloadFail(tail string) string {
 		case strings.Contains(low, "unknown directive"):
 			return "这台机器的 nginx 版本太老，认不出配置里的写法，先把 nginx 升到 1.18 以上再试"
 		case strings.Contains(low, "duplicate default server"):
-			return "有两个站点在抢同一个 80 端口的默认位，多半是上一版留下的旧配置还占着，把 conf.d 里旧的 sanyi- 配置停掉再试"
+			return "有两份配置都抢着占 80 的默认位。面板自己的兜底页会自动让位，再试一次多半就过了；还不行就是机器上另有旧配置占着，把 conf.d 里 sanyi- 开头那份不认识的改名加 .off 停掉再试"
 		}
 	}
 	// 一条都对不上常见毛病，就把第一行的原文翻出来，总比"不知道哪里错了"强。
