@@ -31,7 +31,11 @@ const (
 	sisoUserPrefix = "sw_"
 	sisoPoolPrefix = "sanyi-"
 	sisoPoolDir    = "/etc/php-fpm.d"
-	sisoSockDir    = "/run/php-fpm"
+	// 站级 socket 单独放一个子目录，不能直接摊在 /run/php-fpm/ 里：
+	// 那块目录是"全局 PHP 的 socket 在哪"的探测范围，扫描逻辑取扫到的第一个 .sock
+	// 当整机 PHP 的 socket。站级 socket 混进去，会让所有没隔离的站被指到某个站的池上
+	// ——真机上就这么串过一次（plain 站的配置指到了 isotest 的 socket）。
+	sisoSockDir = "/run/php-fpm/sanyi"
 	// 单站的进程上限：ondemand 模式下这是天花板，闲着的时候一个都不留。
 	// 上下都夹一下——太小了 WordPress 稍微一忙就 502，太大了等于一个站能吃掉整机。
 	sisoMinChildren = 2

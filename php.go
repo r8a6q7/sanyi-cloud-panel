@@ -114,6 +114,11 @@ func scanPHPVersions() []phpVersion {
 		pick(cliVer, "cli")
 	}
 	for _, sock := range globAll("/run/php-fpm/*.sock") {
+		// 站级隔离池的 socket 也在这一层，这里必须排掉：
+		// 它们是"某个站专用的"，不是整机 PHP 的 socket，混进来自动兜底会串台。
+		if isSiteScopedSock(sock) {
+			continue
+		}
 		v := cliVer
 		if v == "" {
 			// 认不出版本就不瞎猜，跳过
@@ -161,6 +166,16 @@ func firstRunningPHPVersion() string {
 }
 
 // phpSocketFor 按版本号找 FPM socket。空 = 这个版本没有可用的 FPM。
+// isSiteScopedSock 这个 socket 是不是某个站点专用的（隔离池）。
+//
+// 必须能从路径上认出来，因为"整机 PHP 的 socket 在哪"要靠扫 /run/php-fpm/*.sock
+// 猜——扫到的第一个就当整机的。隔离池的 socket 一旦混进这个范围，
+// 所有没隔离的站重发配置时都会被指到那个站的池上（真机上串过一次）。
+func isSiteScopedSock(p string) bool {
+	base := filepath.Base(p)
+	return strings.HasPrefix(base, "sanyi-") || strings.Contains(filepath.ToSlash(p), "/sanyi/")
+}
+
 func phpSocketFor(ver string) string {
 	ver = strings.TrimSpace(ver)
 	if ver == "" {

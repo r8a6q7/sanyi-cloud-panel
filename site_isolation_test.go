@@ -128,3 +128,29 @@ func TestSisoPoolFileLifecycle(t *testing.T) {
 		t.Errorf("池文件名是 %q，应该是 sanyi-mysite.conf", base)
 	}
 }
+
+// 站级 socket 绝不能被当成"整机 PHP 的 socket"。
+// 这条是拿真机串台事故换来的：把站级 socket 摊在 /run/php-fpm/ 下，
+// 扫描取第一个 .sock，结果 plain 站（没开隔离）被指到了 isotest 的池上。
+func TestIsSiteScopedSock(t *testing.T) {
+	yes := []string{
+		"/run/php-fpm/sanyi-mysite.sock",
+		"/run/php-fpm/sanyi/mysite.sock",
+		sisoSockPath("any"),
+	}
+	for _, p := range yes {
+		if !isSiteScopedSock(p) {
+			t.Errorf("%q 应该认成站级 socket", p)
+		}
+	}
+	no := []string{
+		"/run/php-fpm/www.sock",
+		"/run/php/php8.3-fpm.sock",
+		"/var/opt/remi/php83/run/php-fpm/www.sock",
+	}
+	for _, p := range no {
+		if isSiteScopedSock(p) {
+			t.Errorf("%q 是整机 PHP 的 socket，不该被排掉", p)
+		}
+	}
+}
