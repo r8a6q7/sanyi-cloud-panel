@@ -502,14 +502,29 @@ func healthUploads(siteName, root string) WPHealthItem {
 	// 用这个站真正的运行身份试写：隔离站是 sw_<站名>，拿 nginx 去试会得出假结论
 	user := siteRunUser(siteName)
 	if user != "" {
+		// 试写的文件这里先不删：写完还要拿前台身份读一次，见下面。
+		defer func() { _, _, _ = runAs(user, "rm", []string{"-f", probe}, 5*time.Second) }()
 		// 用网站那个身份试写：root 能写不代表 PHP 能写
-		_, code, _ := runAs(user, "sh", []string{"-c", "printf 1 > " + shellQuote(probe) + " && rm -f " + shellQuote(probe)}, 10*time.Second)
+		_, code, _ := runAs(user, "sh", []string{"-c", "printf 1 > " + shellQuote(probe)}, 10*time.Second)
 		if code != 0 {
 			it.Status = healthBad
 			it.Detail = "PHP 那个用户（" + user + "）写不进上传目录，后台上传图片会报「无法创建目录」。"
 			it.Fix = "点下面「修一下权限」，面板会把上传目录交给 PHP 那个用户。"
 			it.Page = "/sites"
 			return it
+		}
+		// 写得进不等于访客读得到。php-fpm 的 umask 是 027，它写出来的文件是 0640、
+		// 属组是它自己的组，而 nginx 不在那个组里——后台显示上传成功、前台图片全是
+		// 破的，请求回来只有 403，从报错里一点看不出是权限。光验"PHP 能写"这一项
+		// 是过不了的，必须拿前台那个身份真读一次。
+		if wu := webUserInfo(); wu != nil && wu.Name != "" && wu.Name != user {
+			if _, rc, _ := runAs(wu.Name, "test", []string{"-r", probe}, 10*time.Second); rc != 0 {
+				it.Status = healthBad
+				it.Detail = "PHP（" + user + "）写得进去，但网站前台那个身份（" + wu.Name + "）读不到这里面的文件——后台上传会显示成功，前台图片一张都打不开。"
+				it.Fix = "点下面「修一下权限」，面板会给站点目录带上 setgid 位，已有的文件也一并交给前台那个身份。"
+				it.Page = "/sites"
+				return it
+			}
 		}
 	} else if err := os.WriteFile(probe, []byte("1"), 0o644); err != nil {
 		it.Status = healthBad
@@ -520,7 +535,7 @@ func healthUploads(siteName, root string) WPHealthItem {
 		_ = os.Remove(probe)
 	}
 	it.Status = healthOK
-	it.Detail = "目录在，PHP 能往里写。"
+	it.Detail = "目录在，PHP 能往里写，前台也读得到。"
 	return it
 }
 
