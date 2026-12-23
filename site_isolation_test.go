@@ -272,3 +272,54 @@ func TestSisoPoolBaseFollowsInstallFlavor(t *testing.T) {
 		t.Error("探不到 socket 时返回了空目录，会让下游拿到空路径")
 	}
 }
+
+// 页面上给的建议值必须扣掉独立身份的站占走的份额。
+// 不扣就是按两倍预算建议用户开进程：共享池按整版额度开满，
+// 隔离站再各占一份，机器一忙就换页。
+func TestReserveIsolatedTakesShareOffSuggest(t *testing.T) {
+	dir := t.TempDir()
+	oldPool := sisoPoolDirFn
+	sisoPoolDirFn = func(string) string { return dir }
+	defer func() { sisoPoolDirFn = oldPool }()
+	useTempPoolBases(t, dir)
+
+	// 两个隔离站，各 10 个和 9 个
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-a.conf"), []byte(sisoRenderPool("a", "/run/a.sock", "/www/a", "nginx", "nginx", 10)), 0o644) // #nosec G306 -- 测试临时文件
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-b.conf"), []byte(sisoRenderPool("b", "/run/b.sock", "/www/b", "nginx", "nginx", 9)), 0o644)  // #nosec G306 -- 测试临时文件
+
+	base := fpmCapacity{AvailableMB: 1000, BudgetMB: 900, PerWorkerMB: 32}
+	base.fillSuggest() // 建议 28 个
+	sites := []Site{{Name: "a", PHPEnabled: 1, PHPVersion: "8.3", Isolated: 1},
+		{Name: "b", PHPEnabled: 1, PHPVersion: "8.3", Isolated: 1}}
+
+	got := reserveIsolated(base, "8.3", sites)
+	if got.IsolatedChildren != 19 {
+		t.Errorf("应该认出 19 个进程被独立站占走，实际 %d", got.IsolatedChildren)
+	}
+	if got.PoolTotal != 28 {
+		t.Errorf("扣之前的池总数应该是 28，实际 %d", got.PoolTotal)
+	}
+	if want := 28 - 19; got.SuggestMax != want {
+		t.Errorf("共享池建议应该剩 %d 个，实际 %d", want, got.SuggestMax)
+	}
+	// 站名要能还原成人看得懂的那个，不是池名里的下划线版本
+	if len(got.IsolatedSites) != 2 || got.IsolatedSites[0].Name != "a" {
+		t.Errorf("独立站明细不对：%+v", got.IsolatedSites)
+	}
+
+	// 扣到不够时落地板：共享池不能因为被隔离站吃光就写成 0 个
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-c.conf"), []byte(sisoRenderPool("c", "/run/c.sock", "/www/c", "nginx", "nginx", 10)), 0o644) // #nosec G306 -- 测试临时文件
+	_ = os.WriteFile(filepath.Join(dir, "sanyi-d.conf"), []byte(sisoRenderPool("d", "/run/d.sock", "/www/d", "nginx", "nginx", 10)), 0o644) // #nosec G306 -- 测试临时文件
+	tight := reserveIsolated(base, "8.3", nil)
+	if tight.SuggestMax < sisoMinChildren {
+		t.Errorf("共享池被扣到 %d 个，低于地板 %d", tight.SuggestMax, sisoMinChildren)
+	}
+	// 没有隔离站时原样不动
+	blank := t.TempDir()
+	sisoPoolDirFn = func(string) string { return blank }
+	useTempPoolBases(t, blank)
+	empty := reserveIsolated(base, "8.3", nil)
+	if empty.SuggestMax != base.SuggestMax || empty.IsolatedChildren != 0 {
+		t.Errorf("没有隔离站时不该动建议值：%d（原 %d），隔离 %d", empty.SuggestMax, base.SuggestMax, empty.IsolatedChildren)
+	}
+}

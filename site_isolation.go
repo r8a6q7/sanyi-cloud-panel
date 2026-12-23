@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -233,6 +234,59 @@ func sisoAllocatedChildren() (allocated, sites int) {
 		}
 	}
 	return allocated, sites
+}
+
+// sisoSiteUsage 一个隔离站占了多少进程位。
+type sisoSiteUsage struct {
+	Name     string `json:"name"`
+	Children int    `json:"children"`
+}
+
+// sisoUsage 这个 PHP 版本下，独立身份的站已经占走的进程位合计。
+type sisoUsage struct {
+	Sites    []sisoSiteUsage `json:"sites"`
+	Children int             `json:"children"`
+}
+
+// sisoUsageFor 这个 PHP 版本下，独立身份的站已经占了多少进程位。
+//
+// 为什么必须扣：这些站各有一个自己的池，占的进程是真从同一块内存里出的。
+// 不扣的话，页面会把整版额度都建议给共享池，隔离站再各拿一份，等于按两倍
+// 预算在开进程，一被同时刷就整机换页。
+func sisoUsageFor(ver string, sites []Site) sisoUsage {
+	var u sisoUsage
+	base := sisoPoolDirFn(ver)
+	if base == "" {
+		return u
+	}
+	byKey := map[string]string{}
+	for _, s := range sites {
+		byKey[sisoKey(s.Name)] = s.Name
+	}
+	files, _ := filepath.Glob(filepath.Join(base, sisoPoolPrefix+"*.conf"))
+	sort.Strings(files)
+	for _, f := range files {
+		n := 0
+		if raw, err := os.ReadFile(f); err == nil { // #nosec G304 -- 只读自己生成在池目录里的文件
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if !strings.HasPrefix(line, "pm.max_children") {
+					continue
+				}
+				if i := strings.Index(line, "="); i > 0 {
+					n, _ = strconv.Atoi(strings.TrimSpace(line[i+1:]))
+				}
+			}
+		}
+		key := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), sisoPoolPrefix), ".conf")
+		name := byKey[key]
+		if name == "" {
+			name = key
+		}
+		u.Sites = append(u.Sites, sisoSiteUsage{Name: name, Children: n})
+		u.Children += n
+	}
+	return u
 }
 
 // sisoChildren 本站该开几个（现算，供真正写池文件时用）。

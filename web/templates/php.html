@@ -166,6 +166,20 @@
       var capLine = "";
       if (cap && cap.available_mb > 0) {
         var budgetMb = cap.budget_mb || Math.floor(cap.available_mb * 0.8);
+        // 独立身份的站各有自己的池，占的进程是从同一块内存里出的。
+        // 不把这件事说出来，用户看到"建议 9 个"会以为是机器只能养 9 个，
+        // 转头又去建几个独立站，把预算撑爆。
+        var isoLine = "";
+        if (cap.isolated_children > 0) {
+          var isoNames = (cap.isolated_sites || []).map(function (x) {
+            return x.name + " 占 " + x.children + " 个";
+          }).join("、");
+          isoLine = "<br>这一版 PHP 一共能给 <b>" + (cap.pool_total || 0) + " 个</b>进程位，" +
+            "其中独立身份的站（各跑各的池）" + isoNames + "，一共占走 <b>" +
+            cap.isolated_children + " 个</b>，所以共用的这个池只剩 <b>" +
+            cap.suggest_max + " 个</b>。<br>" +
+            "<b>这个数已经扣过了。</b>照着填就行，别再按总数填一遍，那样等于把预算花两回。";
+        }
         capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
           "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
           "按上面那本账分下来，能归 PHP 用的是 <b>" + budgetMb + "M</b>（系统、应急余量、数据库先各拿走自己那一份）。" +
@@ -175,12 +189,10 @@
                 ? "每个 PHP 进程空着占 " + cap.idle_mb + "M，真跑起网站按 <b>约 " + cap.per_worker_mb + "M</b> 算"
                 : "实测每个 PHP 进程吃 <b>约 " + cap.per_worker_mb + "M</b>") +
               (cap.workers ? "（现在开着 " + cap.workers + " 个）" : "")) + "。<br>" +
-          (d.budget && d.budget.pools && d.budget.pools.length === 1
-            ? "照上面那本账，「最多同时开」<b>建议 " + d.budget.pools[0].children + " 个</b>，" +
-              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。"
-            : "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
-              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。") +
+          "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
+          "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。" +
           "填太大页面会拦下来，不让这台机器被自己压死。" +
+          isoLine +
           "</div>";
       }
       html += '<div class="mb-4 card">' +

@@ -294,6 +294,37 @@ func phpExtensions(ver string) []phpExt {
 	return parsePHPModules(out)
 }
 
+// reserveIsolated 从"这个版本池能开几个"里扣掉独立身份的站占走的那份。
+//
+// 页面上给的建议值必须扣：独立站各有自己的池，占的进程是从同一块内存里出的。
+// 不扣就是按两倍预算建议用户开进程，机器一忙就换页。
+// PoolTotal 留着不扣，页面上要把总数和"谁占了多少"一起摊开给人看。
+func reserveIsolated(c fpmCapacity, ver string, sites []Site) fpmCapacity {
+	u := sisoUsageFor(ver, sites)
+	c.PoolTotal = c.SuggestMax
+	c.IsolatedChildren = u.Children
+	c.IsolatedSites = u.Sites
+	if u.Children <= 0 {
+		return c
+	}
+	left := c.SuggestMax - u.Children
+	if left < sisoMinChildren {
+		left = sisoMinChildren
+	}
+	c.SuggestMax = left
+	c.SuggestSpare = left / 4
+	if c.SuggestSpare > 10 {
+		c.SuggestSpare = 10
+	}
+	if c.SuggestSpare < 2 {
+		c.SuggestSpare = 2
+	}
+	if c.SuggestSpare > left {
+		c.SuggestSpare = left
+	}
+	return c
+}
+
 // apiPHPSettings 读一页设置。version 不传就用第一个在跑的版本。
 func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 	ver := strings.TrimSpace(r.URL.Query().Get("version"))
@@ -391,6 +422,9 @@ func apiPHPSettings(w http.ResponseWriter, r *http.Request) {
 					cap.PerWorkerMB = plan.PerProcMB
 				}
 				cap.fillSuggest()
+				// 独立身份的站各有自己的池，它们占的进程要从这一版里扣掉，
+				// 剩下的才是共享池能开的数——不然页面上会按两倍预算建议人开进程。
+				cap = reserveIsolated(cap, ver, sites)
 			}
 		}
 		resp["capacity"] = cap
@@ -549,6 +583,9 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 			// 建议值要按"覆盖后的额度"重算。不重算就会出现最气人的那种提示：
 			// 明明账本说这个池最多 7 个，拦下来那句却写"建议改成 18 以内"。
 			capNow.fillSuggest()
+			// 判定线必须跟页面上建议的是同一条：独立站占走的份额也得扣，
+			// 否则页面说 9、存的时候按 28 放行，等于没拦。
+			capNow = reserveIsolated(capNow, ver, sites)
 		}
 		if v := judgeFPM(nums.PM, nums.Children, nums.Start, nums.Spare, capNow); v.Level == "block" {
 			failJSON(w, v.Message+" 这次没保存，配置文件一个字节都没动。", 1)
