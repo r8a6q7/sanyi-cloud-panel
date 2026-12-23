@@ -230,6 +230,9 @@ type siteDraft struct {
 	port, php          int
 	phpVer, remark     string
 	owner              int
+	// isolated=1 表示这个站要跑在自己的系统用户和自己的 php-fpm 池里。
+	// 静态站（php=0）没意义，会被强制置 0——没有 PHP 代码可跑，隔离个空目录没用。
+	isolated int
 }
 
 // createSite 建站的全流程：校验表单 → 落盘建目录 → 发布 nginx → 记台账。
@@ -404,6 +407,14 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	} else {
 		phpVer = ""
 	}
+	// 独立运行环境：表单勾了才算。老路径（一键 WordPress、新机向导）不传这个 key，
+	// 一律走 0，行为跟以前完全一样——不能因为加了新功能把老流程悄悄变了样。
+	isolated := intFromAny(m["isolated"], 0)
+	if isolated > 0 && php == 1 {
+		isolated = 1
+	} else {
+		isolated = 0
+	}
 	remark := strVal(m, "remark")
 
 	owner := intFromAny(m["owner_id"], 0)
@@ -426,7 +437,7 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 
 	return siteDraft{
 		name: name, domain: domain, root: root, port: port,
-		php: php, phpVer: phpVer, remark: remark, owner: owner,
+		php: php, phpVer: phpVer, remark: remark, owner: owner, isolated: isolated,
 	}, true
 }
 
@@ -440,7 +451,24 @@ func buildSite(d siteDraft) error {
 	}
 	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
 	chownWeb(root)
-	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false)
+	// 独立运行环境要在渲染配置之前建好：配置里写的 socket 得是它自己的那个。
+	// 顺序要是反了，nginx 先挂上一个不存在的 socket，站点建完就是 502。
+	if d.isolated == 1 {
+		if err := sisoInstall(name, root, phpVer); err != nil {
+			return fmt.Errorf("独立运行环境没建起来：%v", err)
+		}
+		// 目录属主改成这个站的专用用户。失败就把池撤掉：不能留个"池在、
+		// 目录却还归 nginx"的状态，那种状态下 open_basedir 和属主全是错位的。
+		if err := sisoOwnTree(root, name); err != nil {
+			_ = sisoUninstall(name, phpVer)
+			return err
+		}
+	}
+	opts := nginxOpts{}
+	if d.isolated == 1 {
+		opts.Sock = sisoSockPath(name)
+	}
+	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false, opts)
 	if cerr != nil {
 		return cerr
 	}
@@ -480,7 +508,8 @@ func recordSite(d siteDraft) int {
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: d.name, Domain: d.domain, RootPath: d.root,
-		Port: d.port, PHPEnabled: d.php, PHPVersion: d.phpVer, Status: 1, Remark: d.remark,
+		Port: d.port, PHPEnabled: d.php, PHPVersion: d.phpVer, Isolated: d.isolated,
+		Status: 1, Remark: d.remark,
 		OwnerID: d.owner, CreatedAt: now(),
 	})
 	return id
@@ -652,6 +681,15 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 	db.save()
 	db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
 	storeMu.Unlock()
+
+	// 独立运行环境（专用系统用户 + 自己的 php-fpm 池）跟着站一起撤。
+	// 站都没了，池还指着已经不存在的目录，php-fpm 那边会一直报错。
+	// 这一步要 reload php-fpm（秒级），所以放在全局锁外面，不能占着锁做。
+	if site.Isolated == 1 {
+		if uerr := sisoUninstall(site.Name, site.PHPVersion); uerr != nil {
+			trouble = append(trouble, "独立运行环境没撤干净（"+uerr.Error()+"）")
+		}
+	}
 
 	// 删掉的可能是占 80 默认位的无域名站：兜底页要跟着复位，
 	// 否则 80 上没人接，IP 访问会串到别人的站。
@@ -982,16 +1020,20 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 	}
 	docRoot, port := "", 0
 	wpPort := 80
+	wpSock := ""
 	storeMu.RLock()
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			docRoot, port = siteDocRoot(db.Sites[i]), db.Sites[i].Port
 			wpPort = sitePortOf(db.Sites[i])
+			// 这个站可能建的时候勾了独立运行环境，那就还得用它自己的 socket，
+			// 不能因为装个 WordPress 就把它悄悄退回共享池
+			wpSock = sitePHPSock(db.Sites[i])
 			break
 		}
 	}
 	storeMu.RUnlock()
-	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name), nginxOpts{PreferWWW: preferWWWForSite(name)})
+	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name), nginxOpts{PreferWWW: preferWWWForSite(name), Sock: wpSock})
 	if cerr != nil {
 		return cerr
 	}
@@ -1387,7 +1429,7 @@ func publishSiteEdit(w http.ResponseWriter, next Site) bool {
 // 拆出来是因为 MCP 那边没有 http.ResponseWriter 可写，它需要一个能返回 error 的版本。
 func publishSiteEditErr(next Site) error {
 	conf, cerr := renderNginxConf(next.Name, next.Domain, siteDocRoot(next), sitePortOf(next),
-		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW})
+		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW, Sock: sitePHPSock(next)})
 	if cerr != nil {
 		return cerr
 	}
@@ -1564,6 +1606,9 @@ type nginxOpts struct {
 	// 以前只有 0/1 两种，用户填的是裸域名时没法"裸域为主"——一条龙要做到
 	// 填哪个就以哪个为准，所以这里扩成三态。
 	PreferWWW int
+	// Sock 这个站该用哪个 PHP socket。空 = 用全局那个（没隔离的站）。
+	// 隔离的站必须传自己的：不传就静悄悄退回共享池，页面上还写着"独立"。
+	Sock string
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
@@ -1583,10 +1628,20 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
 	fallback := "=404"
 	if php == 1 {
-		if why := checkPHPVersionUsable(phpVer); why != "" {
-			return "", fmt.Errorf("%s", why)
+		sock := ""
+		if len(opts) > 0 {
+			sock = opts[0].Sock
 		}
-		sock := phpSocketFor(phpVer)
+		// 传了自己的 socket 就不用再问本机有没有那个版本的 FPM：
+		// 那个 socket 是面板刚为这个站建的，机器上"现在"有没有它不该挡住建站。
+		// 反过来，池真没起来的时候，建站那一步 reload 就会失败并当场撤回，
+		// 不会留下一个"配置写着 socket、实际没人听"的站。
+		if sock == "" {
+			if why := checkPHPVersionUsable(phpVer); why != "" {
+				return "", fmt.Errorf("%s", why)
+			}
+			sock = phpSocketFor(phpVer)
+		}
 		fallback = "/index.php?$args"
 		phpBlock = `    location ~ \.php$ {
         fastcgi_pass unix:` + sock + `;

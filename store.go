@@ -42,7 +42,12 @@ type Site struct {
 	// PHPVersion 站点用哪个 PHP，例如 "8.3"。PHPEnabled=1 时必须有值，
 	// 空值一律当配置错误处理，不再回退到「随便找一个」。
 	PHPVersion string `json:"php_version"`
-	Status     int    `json:"status"`
+	// Isolated=1 表示这个站的 PHP 跑在自己的系统用户、自己的 php-fpm 池里
+	// （open_basedir 只放行它自己的目录）。0 表示跟以前一样，用全机共享的那个池。
+	// 只有建站时才会置 1，老站一律不动——改老站要改属主、换 socket、reload php-fpm，
+	// 做错一步那台机器上所有 PHP 站一起白屏。
+	Isolated int `json:"isolated,omitempty"`
+	Status   int `json:"status"`
 	// ForceHTTPS 只让 https 访问：80 上的请求 301 过去。
 	// 没证书的站这个开关不生效——硬跳过去只会给用户一串安全警告。
 	ForceHTTPS int `json:"force_https,omitempty"`

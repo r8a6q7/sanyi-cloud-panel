@@ -442,7 +442,21 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 		}
 	}
 	s.Status = 1
-	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
+	// 这个站当初勾了独立运行环境：删站时池和专用用户一起撤了，现在要建回来。
+	// 顺序是先用池、再归位目录属主、最后才渲染配置——反过来的话配置里写的
+	// socket 还不存在，站建回来就是 502。
+	// 注意：sisoInstall 会 reload php-fpm，跟重建站本身一样是要花时间的活，
+	// 别把这段挪到持全局锁的地方去。
+	if s.Isolated == 1 && s.PHPEnabled == 1 {
+		if ierr := sisoInstall(s.Name, siteDocRoot(s), s.PHPVersion); ierr != nil {
+			return "", fmt.Errorf("站能建回来，但它的独立运行环境没建起来：%v", ierr)
+		}
+		if oerr := sisoOwnTree(siteDocRoot(s), s.Name); oerr != nil {
+			_ = sisoUninstall(s.Name, s.PHPVersion)
+			return "", oerr
+		}
+	}
+	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 	if cerr != nil {
 		return "", cerr
 	}

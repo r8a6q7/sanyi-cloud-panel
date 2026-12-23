@@ -220,7 +220,7 @@ func regenerateSiteConf(site Site) error {
 		root = dr
 	}
 	conf, err := renderNginxConf(site.Name, site.Domain, root, site.Port,
-		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW})
+		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW, Sock: sitePHPSock(site)})
 	if err != nil {
 		return err
 	}
