@@ -431,6 +431,13 @@ func sisoInstall(siteName, root, phpVer string) error {
 		return fmt.Errorf("这台机器的 PHP %s 面板认不出装在哪（找不到它的 socket），不敢往里放池文件。"+
 			"这个站先别勾「独立运行身份」再建一次", phpVer)
 	}
+	// 先算账再动手：预算不够、目录认不出这些"会拒"的判断，全部放在
+	// 建账号之前。反过来的话账号已经建好了却被拒，机器上就多一个没人用的
+	// 系统账号——用户看不见，也不会去清。
+	children, cerr := sisoChildren(phpVer)
+	if cerr != nil {
+		return cerr
+	}
 	if err := sisoEnsureUser(siteName); err != nil {
 		return err
 	}
@@ -449,10 +456,6 @@ func sisoInstall(siteName, root, phpVer string) error {
 	}
 	if err := os.MkdirAll(poolDir, 0o755); err != nil {
 		return fmt.Errorf("建池目录失败：%v", err)
-	}
-	children, cerr := sisoChildren(phpVer)
-	if cerr != nil {
-		return cerr
 	}
 	body := sisoRenderPool(siteName, filepath.Join(sockDir, sisoPoolName(siteName)+".sock"),
 		root, nginxUser, nginxGroup, children)
