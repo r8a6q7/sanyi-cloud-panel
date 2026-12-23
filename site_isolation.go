@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -289,10 +290,53 @@ func sisoUsageFor(ver string, sites []Site) sisoUsage {
 	return u
 }
 
+// sisoPoolBudget 这一版 PHP 的池能开几个进程——跟 PHP 设置页是同一本账。
+//
+// 以前这里用 measureCapacity(0)，页面却按 php.ini 的内存上限算，两边能差好几倍。
+// 真机上就这么撞过：页面说这一版只能养 7 个，两个隔离站却各拿了 10 和 9，
+// 19 个进程乘 64M 就把 2G 的机器吃穿了。同一台机器上不许有两套账。
+//
+// extra 是"还没进台账、马上要建的那一个"：分池是按各版本的站点数加权的，
+// 少算它会让这一版多分到一点，建出来的池就偏大。
+func sisoPoolBudget(phpVer string, extra int) int {
+	storeMu.RLock()
+	var sites []Site
+	if db != nil { // 单测里没起存储，不能拿它当常态
+		sites = append([]Site(nil), db.Sites...)
+	}
+	storeMu.RUnlock()
+	for i := 0; i < extra; i++ {
+		sites = append(sites, Site{Name: "__pending" + strconv.Itoa(i), PHPEnabled: 1, PHPVersion: phpVer})
+	}
+	cap := measureCapacity(sisoMemLimitFor(phpVer))
+	if cap.TotalMB <= 0 {
+		return cap.SuggestMax
+	}
+	plan := buildCapacityPlan(cap.TotalMB, runtime.NumCPU(), cap.PerWorkerMB,
+		!cap.Estimated, "", poolDemandsFrom(sites, scanPHPVersions()), dockerInstalled())
+	if sh, ok := poolShareOf(plan.Pools, phpVer); ok && sh.Children > 0 {
+		return int(sh.Children)
+	}
+	return cap.SuggestMax
+}
+
+// sisoMemLimitFor 这个版本的 php.ini 里写着多少内存上限。读不到就当没上限。
+func sisoMemLimitFor(ver string) int64 {
+	p := phpIniPathOf(ver)
+	if p == "" {
+		return 0
+	}
+	raw, err := readTextFile(p)
+	if err != nil {
+		return 0
+	}
+	return parseIniSize(iniValue(raw, "memory_limit"))
+}
+
 // sisoChildren 本站该开几个（现算，供真正写池文件时用）。
-func sisoChildren() int {
-	allocated, sites := sisoAllocatedChildren()
-	return sisoChildrenPlan(measureCapacity(0).SuggestMax, allocated, sites)
+func sisoChildren(phpVer string) int {
+	allocated, existing := sisoAllocatedChildren()
+	return sisoChildrenPlan(sisoPoolBudget(phpVer, 1), allocated, existing)
 }
 
 // sisoRenderPool 一个池的全文。
@@ -398,7 +442,7 @@ func sisoInstall(siteName, root, phpVer string) error {
 		return fmt.Errorf("建池目录失败：%v", err)
 	}
 	body := sisoRenderPool(siteName, filepath.Join(sockDir, sisoPoolName(siteName)+".sock"),
-		root, nginxUser, nginxGroup, sisoChildren())
+		root, nginxUser, nginxGroup, sisoChildren(phpVer))
 	path := filepath.Join(poolDir, sisoPoolName(siteName)+".conf")
 	// 先写临时文件再改名：php-fpm 的 master 会定时扫池目录，读到写了一半的
 	// 文件会当场报错，那时整台机器的 PHP 都受影响。

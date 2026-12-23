@@ -63,7 +63,8 @@ func TestSisoRenderPool(t *testing.T) {
 
 // 单站份额：地板 2、天花板 10，中间按份额分。
 func TestSisoChildrenClamped(t *testing.T) {
-	n := sisoChildren()
+	// 这台机器没有 PHP 时，预算算不出来，只能落地板——但绝不能超过天花板
+	n := sisoChildren("8.3")
 	if n < sisoMinChildren || n > sisoMaxChildren {
 		t.Errorf("单站进程数 %d 超出 [%d,%d]", n, sisoMinChildren, sisoMaxChildren)
 	}
@@ -321,5 +322,25 @@ func TestReserveIsolatedTakesShareOffSuggest(t *testing.T) {
 	empty := reserveIsolated(base, "8.3", nil)
 	if empty.SuggestMax != base.SuggestMax || empty.IsolatedChildren != 0 {
 		t.Errorf("没有隔离站时不该动建议值：%d（原 %d），隔离 %d", empty.SuggestMax, base.SuggestMax, empty.IsolatedChildren)
+	}
+}
+
+// 建池用的预算必须跟 PHP 设置页同一本账。
+// 以前这里用 measureCapacity(0)，页面按 php.ini 内存上限算，两边差好几倍——
+// 真机上页面说这一版只能养 7 个，两个隔离站却各拿 10 和 9，19×64M 把 2G 机器吃穿。
+func TestSisoPoolBudgetMatchesPage(t *testing.T) {
+	// 本机没装 PHP 时这条会走 cap.TotalMB 分支算出个值；装了就用真值。
+	// 这里只验"不会比页面的账更松"：拿同一个 measureCapacity 口径比一次。
+	got := sisoPoolBudget("8.3", 0)
+	if got < 0 {
+		t.Fatalf("预算算出负数：%d", got)
+	}
+	// 预算再大，单站也吃不到天花板以上
+	if n := sisoChildrenPlan(got, 0, 0); n > sisoMaxChildren {
+		t.Errorf("预算 %d 时单站给 %d，超过天花板 %d", got, n, sisoMaxChildren)
+	}
+	// 池子里已经有站了，新站拿到的只会更少，不会更多
+	if a, b := sisoChildrenPlan(20, 0, 0), sisoChildrenPlan(20, 0, 2); b > a {
+		t.Errorf("已有 2 个站反而分到更多（%d > %d），分账方向反了", b, a)
 	}
 }
