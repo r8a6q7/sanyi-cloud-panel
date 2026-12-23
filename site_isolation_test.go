@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -35,6 +37,7 @@ func TestSisoRenderPool(t *testing.T) {
 	root := "/www/wwwroot/mysite"
 	body := sisoRenderPool("my.site", "/run/php-fpm/sanyi/sanyi-my_site.sock", root, "nginx", "nginx", 6)
 
+	tmp := sisoSiteTmpDir("my.site")
 	mustHave := []string{
 		"[sanyi-my_site]",
 		"user = sw_my_site",
@@ -44,12 +47,30 @@ func TestSisoRenderPool(t *testing.T) {
 		"listen.group = nginx",
 		"listen.mode = 0660",
 		"pm.max_children = 6",
-		"php_admin_value[open_basedir] = " + root + ":/tmp",
+		"php_admin_value[open_basedir] = " + root + ":" + tmp,
+		"php_admin_value[upload_tmp_dir] = " + tmp,
+		"php_admin_value[sys_temp_dir] = " + tmp,
+		"php_admin_value[session.save_path] = " + tmp,
 	}
 	for _, want := range mustHave {
 		if !strings.Contains(body, want) {
 			t.Errorf("池文件里少了「%s」\n实际内容：\n%s", want, body)
 		}
+	}
+	// 四个临时路径一个都不许再指向共用的 /tmp：那是"一半隔离"，
+	// 上传的临时文件落在大家都能列的目录里。
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, "tmp_dir]") || strings.Contains(line, "sys_temp_dir]") ||
+			strings.Contains(line, "save_path]") || strings.Contains(line, "open_basedir]") {
+			if strings.Contains(line, "=/tmp") || strings.Contains(line, "=/tmp\n") || strings.HasSuffix(strings.TrimSpace(line), ":/tmp") {
+				t.Errorf("临时路径还指着共用 /tmp：%s", line)
+			}
+		}
+	}
+	// 私有临时目录不能落在站点根里面：落在里面就得靠 nginx 逐站 deny，
+	// 漏一个这个目录就能被人下载。
+	if strings.HasPrefix(tmp, strings.TrimRight(root, "/")+"/") {
+		t.Errorf("私有临时目录 %s 落在站点根 %s 里面了", tmp, root)
 	}
 	// open_basedir 里绝不能出现别的站目录，也不能只写 /tmp 就完事
 	if strings.Contains(body, "/www/wwwroot/other") {
@@ -345,5 +366,44 @@ func TestSisoPoolBudgetMatchesPage(t *testing.T) {
 	// 池子里已经有站了，新站拿到的只会更少，不会更多
 	if a, b := sisoChildrenPlan(20, 0, 0), sisoChildrenPlan(20, 0, 2); b > a {
 		t.Errorf("已有 2 个站反而分到更多（%d > %d），分账方向反了", b, a)
+	}
+}
+
+// 私有临时目录：父目录"能进不能列"，子目录只有站自己进得去。
+// 父目录要是写成 0700，站点用户连自己的目录都进不去——上传、session、
+// 一切要临时文件的功能全失败，报错只说"临时目录不可写"，跟隔离一点关系看不出。
+func TestSisoTmpDirIsPrivate(t *testing.T) {
+	dir := t.TempDir()
+	oldRoot, oldLookup := sisoTmpRoot, sisoLookup
+	sisoTmpRoot = filepath.Join(dir, "sites-tmp")
+	sisoLookup = func(name string) (*user.User, error) {
+		return &user.User{Uid: strconv.Itoa(os.Getuid()), Gid: strconv.Itoa(os.Getgid())}, nil
+	}
+	defer func() { sisoTmpRoot, sisoLookup = oldRoot, oldLookup }()
+
+	if err := sisoMakeTmpDir("a.site"); err != nil {
+		t.Fatalf("建临时目录失败：%v", err)
+	}
+	fi, err := os.Stat(sisoTmpRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o711 {
+		t.Errorf("临时目录根应该是 0711（能进、不能列），实际 %#o", got)
+	}
+	fi, err = os.Stat(sisoSiteTmpDir("a.site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o700 {
+		t.Errorf("站点临时目录应该是 0700，实际 %#o", got)
+	}
+	// 两个站必须是两个目录，不能共用
+	if sisoSiteTmpDir("a.site") == sisoSiteTmpDir("b.site") {
+		t.Fatal("两个站拿到了同一个临时目录")
+	}
+	// 重复建（重发配置、改站点设置）不许报错
+	if err := sisoMakeTmpDir("a.site"); err != nil {
+		t.Errorf("重复建同一个站的临时目录不该失败：%v", err)
 	}
 }

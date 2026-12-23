@@ -46,6 +46,11 @@ const (
 	sisoMaxChildren = 10
 )
 
+// sisoSiteTmpDir 这个站的私有临时目录。跟站点根不是一棵树，所以不用跟着属主链走。
+func sisoSiteTmpDir(siteName string) string {
+	return filepath.Join(sisoTmpRoot, sisoKey(siteName))
+}
+
 // 测试时要能换掉，别真去写 /etc。生产上就是下面两个探测函数。
 var (
 	sisoPoolDirFn = sisoPoolBaseFor
@@ -55,6 +60,12 @@ var (
 	sisoPoolBasesFn = sisoPoolBasesReal
 	sisoLookup      = user.Lookup
 	sisoTimeout     = 20 * time.Second
+	// 每个隔离站一份自己的临时目录。不能所有站一起用 /tmp：
+	// /tmp 是 1777，谁都能列目录，能看到别人正在传什么名字的文件；
+	// 上传的临时文件也先落在 /tmp 再挪进站点，落在共用地上就是"靠随机文件名躲"；
+	// 而且 /tmp 会被系统定期清，正在传的大文件可能在半路被清掉。
+	// 放在 webroot 之外：放里面得让 nginx 逐站 deny，漏一个就是能下载的目录。
+	sisoTmpRoot = "/var/lib/sanyi-sites-tmp"
 )
 
 // sisoPoolBaseFor 这个版本的 PHP，池文件该写进哪个目录。
@@ -357,6 +368,7 @@ func sisoChildren(phpVer string) (int, error) {
 func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, children int) string {
 	key := sisoKey(siteName)
 	userName := sisoUserPrefix + key
+	tmpDir := sisoSiteTmpDir(siteName)
 	return "; 由三亿控云面板生成，删站时会一起带走。别手改，改站点设置会覆盖它。\n" +
 		"[" + sisoPoolName(siteName) + "]\n" +
 		"user = " + userName + "\n" +
@@ -371,12 +383,14 @@ func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, chil
 		"pm.max_children = " + strconv.Itoa(children) + "\n" +
 		"pm.process_idle_timeout = 10s\n" +
 		"pm.max_requests = 500\n" +
-		// 只能碰自己的目录和 /tmp。别的站目录压根不在白名单里，
+		// 只能碰自己的目录和自己的临时目录。别的站目录压根不在白名单里，
 		// 就算代码里写死 /www/wwwroot/别人站/wp-config.php 也读不出来。
-		"php_admin_value[open_basedir] = " + root + ":/tmp\n" +
-		"php_admin_value[upload_tmp_dir] = /tmp\n" +
-		"php_admin_value[sys_temp_dir] = /tmp\n" +
-		"php_admin_value[session.save_path] = /tmp\n" +
+		// 临时目录也各是各的：共用 /tmp 时上传的临时文件落在大家都能列的地方，
+		// 隔离只做了一半。
+		"php_admin_value[open_basedir] = " + root + ":" + tmpDir + "\n" +
+		"php_admin_value[upload_tmp_dir] = " + tmpDir + "\n" +
+		"php_admin_value[sys_temp_dir] = " + tmpDir + "\n" +
+		"php_admin_value[session.save_path] = " + tmpDir + "\n" +
 		"catch_workers_output = yes\n"
 }
 
@@ -441,6 +455,21 @@ func sisoInstall(siteName, root, phpVer string) error {
 	if err := sisoEnsureUser(siteName); err != nil {
 		return err
 	}
+	// 私有临时目录。父目录必须 0711："能进、不能列"——0710 会让别的站进不去
+	// 也算安全，但 0700 是灾难：父目录没有 x 位，站点用户连自己的子目录都进不去，
+	// 症状是上传、session、什么临时文件全失败，报错还只说"临时目录不可写"。
+	tmpDir := sisoSiteTmpDir(siteName)
+	if err := sisoMakeTmpDir(siteName); err != nil {
+		sisoRemoveUser(siteName)
+		return err
+	}
+	// 后面任何一步失败，这个目录跟着撤。留着就是个没人管、用户也看不见的目录。
+	tmpKeep := false
+	defer func() {
+		if !tmpKeep {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
 	acc := webUserInfo()
 	nginxUser, nginxGroup := "nginx", "nginx"
 	if acc != nil {
@@ -475,6 +504,39 @@ func sisoInstall(siteName, root, phpVer string) error {
 		sisoRemoveUser(siteName)
 		return err
 	}
+	tmpKeep = true
+	return nil
+}
+
+// sisoMakeTmpDir 给这个站建私有临时目录，交给它自己的身份，只有它自己能读写。
+func sisoMakeTmpDir(siteName string) error {
+	dir := sisoSiteTmpDir(siteName)
+	if err := os.MkdirAll(sisoTmpRoot, 0o711); err != nil {
+		return fmt.Errorf("建临时目录的根失败：%v", err)
+	}
+	// 根目录之前要是被建成 0700（老的、或者手工建的），这里顺手纠回来：
+	// 不改的话站点用户进不去自己的目录，一切都写不了。
+	if err := os.Chmod(sisoTmpRoot, 0o711); err != nil {
+		return fmt.Errorf("临时目录根的权限设不住：%v", err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("建站点临时目录失败：%v", err)
+	}
+	u, err := sisoLookup(sisoUserName(siteName))
+	if err != nil || u == nil {
+		return fmt.Errorf("找不到站点用户 %s", sisoUserName(siteName))
+	}
+	uid, e1 := strconv.Atoi(u.Uid)
+	gid, e2 := strconv.Atoi(u.Gid)
+	if e1 != nil || e2 != nil {
+		return fmt.Errorf("站点用户 %s 的 uid/gid 读不出来", sisoUserName(siteName))
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return fmt.Errorf("站点临时目录交不给 %s：%v", sisoUserName(siteName), err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("站点临时目录的权限设不住：%v", err)
+	}
 	return nil
 }
 
@@ -505,6 +567,8 @@ func sisoUninstall(siteName, phpVer string) error {
 	if sockDir := sisoSockDirFn(phpVer); sockDir != "" {
 		_ = os.Remove(filepath.Join(sockDir, sisoPoolName(siteName)+".sock"))
 	}
+	// 私有临时目录跟着站一起走。留着就是个没人认、也进不去的空目录。
+	_ = os.RemoveAll(sisoSiteTmpDir(siteName))
 	sisoRemoveUser(siteName)
 	if len(bad) > 0 {
 		return fmt.Errorf("%s", strings.Join(bad, "、"))
