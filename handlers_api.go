@@ -897,7 +897,11 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "站点不存在，先建一个网站", 1)
 		return
 	}
-	if installed {
+	// 光"台账里有这个站名的库"不算装过：装到一半面板被重启、被更新、机器被
+	// 重启，库已经建好、文件还没下来，这种情况照样拦住就变成死局——用户点一次
+	// 说"已经装过"，站里却是空的，还没地方能恢复。库里真装着 WordPress 的
+	// 标志是站点根下有 wp-config.php，以它为准。
+	if installed && siteHasWPConfig(root) {
 		failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
 		return
 	}
@@ -987,10 +991,19 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 		}
 		rec = ext
 	} else {
-		rec, err = provisionDatabase(name)
-		if err != nil {
-			db.logOp(user, "装WordPress失败", name)
-			return err
+		storeMu.RLock()
+		prev := dbBySiteName(name)
+		storeMu.RUnlock()
+		if prev != nil {
+			// 上次装到一半停了：库已经建好、文件没下来。接着用这个库，不再新建
+			// 一条台账记录——不然同一个站会有两条库记录，删站时带走一条、留一条僵尸。
+			rec = prev
+		} else {
+			rec, err = provisionDatabase(name)
+			if err != nil {
+				db.logOp(user, "装WordPress失败", name)
+				return err
+			}
 		}
 	}
 	// 2) 打开 PHP 并重写 nginx 配置
@@ -2107,4 +2120,29 @@ func intFromAny(v any, def int) int {
 		return n
 	}
 	return def
+}
+
+// siteHasWPConfig 这个站的根目录下有没有 WordPress 的配置文件。
+// 判断"装没装过 WordPress"只认这个：台账里的库记录建得比文件早，装到一半
+// 被打断时库在、文件不在，拿库记录当依据就会把用户锁在"已经装过"里。
+func siteHasWPConfig(root string) bool {
+	if strings.TrimSpace(root) == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(root, "wp-config.php"))
+	return err == nil && !fi.IsDir()
+}
+
+// dbBySiteName 台账里挂在这个站名下的库记录（外键是站名，不是站点 ID）。
+func dbBySiteName(name string) *Database {
+	if name == "" {
+		return nil
+	}
+	for i := range db.Dbs {
+		if db.Dbs[i].SiteName == name {
+			cp := db.Dbs[i]
+			return &cp
+		}
+	}
+	return nil
 }

@@ -1,0 +1,34 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// "装过 WordPress"只认站点根下的 wp-config.php，不认台账里的库记录：
+// 库建得比文件早，装到一半被打断时库在、文件不在，拿库记录当依据会把用户
+// 锁在"已经装过"里，站还是空的，也没有入口能恢复。
+func TestSiteHasWPConfig(t *testing.T) {
+	dir := t.TempDir()
+	if siteHasWPConfig(dir) {
+		t.Error("空目录不该算装过 WordPress")
+	}
+	if siteHasWPConfig("") {
+		t.Error("空路径不该算装过")
+	}
+	// 只有同名目录、没有文件：不算
+	if err := os.MkdirAll(filepath.Join(dir, "wp-config.php"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if siteHasWPConfig(dir) {
+		t.Error("wp-config.php 是个目录，不该算装过")
+	}
+	_ = os.Remove(filepath.Join(dir, "wp-config.php"))
+	if err := os.WriteFile(filepath.Join(dir, "wp-config.php"), []byte("<?php"), 0o640); err != nil { // #nosec G306 -- 测试临时文件
+		t.Fatal(err)
+	}
+	if !siteHasWPConfig(dir) {
+		t.Error("有 wp-config.php 就算装过")
+	}
+}
