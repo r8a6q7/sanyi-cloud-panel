@@ -385,7 +385,15 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	}
 	db.Sites = append(db.Sites, site)
 	db.save()
-	return &site, "网站已建好，文件已就位" + chownNote
+	// 从包里建回来的站，端口和域名未必还跟当初一样（80 被占会换端口、域名没解析过来），
+	// WordPress 库里记的地址就过期了：站能打开、一进来却被 301 甩回老地址。
+	// 这里在 storeGuard 的写锁里，只能用 Locked 那份。
+	_, addrNote := syncWordPressForSiteLocked(site)
+	msg := "网站已建好，文件已就位" + chownNote
+	if addrNote != "" {
+		msg += "。" + addrNote
+	}
+	return &site, msg
 }
 
 // importOneDB 建库建用户 → 灌数据 → 台账。账号密码沿用清单里的，

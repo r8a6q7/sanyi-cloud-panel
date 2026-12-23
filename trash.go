@@ -484,9 +484,16 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 	// 列表按编号排，插回原来的位置，看着不乱。
 	sort.SliceStable(db.Sites, func(i, j int) bool { return db.Sites[i].ID < db.Sites[j].ID })
 	db.save()
+	// 恢复出来的站，端口未必还是原来那个（80 被别的站占了会自动换），
+	// WordPress 库里记的地址也跟着过期——不同步的话，站回来了、一打开还是被 301 甩走。
+	// 这里在 storeGuard 的写锁里，只能用 Locked 那份。
+	_, addrNote := syncWordPressForSiteLocked(s)
 	msg := "站点「" + s.Name + "」也建回来了，打开 " + simpleAccessURL(s) + " 就能看"
 	if len(notes) > 0 {
 		msg += "（" + strings.Join(notes, "；") + "）"
+	}
+	if addrNote != "" {
+		msg += "。" + addrNote
 	}
 	return msg, nil
 }
