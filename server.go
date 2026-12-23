@@ -657,6 +657,12 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/files/unzip" {
 		return true
 	}
+	// 提上一层：跟解压同一类活（一次 rename 一整棵树），而且 handler 自己要拿
+	// 写锁记一条操作日志——外层再套写锁就是同一把锁重入，当场自锁死。
+	// 这条是真机上撞出来的：文件搬完了、响应回不来、之后所有请求全部等锁超时。
+	if method == http.MethodPost && path == "/api/files/lift" {
+		return true
+	}
 	// 导出备份（打包成 zip）：几份几百兆，边打边发；台账只在校验编号时读一眼、
 	// 最后记一条日志。占了全局锁就是"有人在下载备份，全站等它"。
 	if method == http.MethodGet && path == "/api/backups/export" {
