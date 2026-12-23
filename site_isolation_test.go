@@ -38,6 +38,8 @@ func TestSisoRenderPool(t *testing.T) {
 	body := sisoRenderPool("my.site", "/run/php-fpm/sanyi/sanyi-my_site.sock", root, "nginx", "nginx", 6)
 
 	tmp := sisoSiteTmpDir("my.site")
+	logDir := sisoSiteLogDir("my.site")
+	logFile := sisoSitePHPErrorLog("my.site")
 	mustHave := []string{
 		"[sanyi-my_site]",
 		"user = sw_my_site",
@@ -47,10 +49,14 @@ func TestSisoRenderPool(t *testing.T) {
 		"listen.group = nginx",
 		"listen.mode = 0660",
 		"pm.max_children = 6",
-		"php_admin_value[open_basedir] = " + root + ":" + tmp,
+		"php_admin_value[open_basedir] = " + root + ":" + tmp + ":" + logDir,
 		"php_admin_value[upload_tmp_dir] = " + tmp,
 		"php_admin_value[sys_temp_dir] = " + tmp,
 		"php_admin_value[session.save_path] = " + tmp,
+		// PHP 报错各记各的：不写这几行就全落进 php-fpm 那个全局文件，
+		// 站长在面板上看不到，想查白屏只能登服务器翻。
+		"php_admin_value[error_log] = " + logFile,
+		"php_admin_flag[log_errors] = on",
 	}
 	for _, want := range mustHave {
 		if !strings.Contains(body, want) {
@@ -71,6 +77,10 @@ func TestSisoRenderPool(t *testing.T) {
 	// 漏一个这个目录就能被人下载。
 	if strings.HasPrefix(tmp, strings.TrimRight(root, "/")+"/") {
 		t.Errorf("私有临时目录 %s 落在站点根 %s 里面了", tmp, root)
+	}
+	// 日志也不能落在站点根里：日志里有路径、表名，落在根里就是能被人下载的文件。
+	if strings.HasPrefix(logDir, strings.TrimRight(root, "/")+"/") {
+		t.Errorf("日志目录 %s 落在站点根 %s 里面了", logDir, root)
 	}
 	// open_basedir 里绝不能出现别的站目录，也不能只写 /tmp 就完事
 	if strings.Contains(body, "/www/wwwroot/other") {

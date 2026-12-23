@@ -51,6 +51,16 @@ func sisoSiteTmpDir(siteName string) string {
 	return filepath.Join(sisoTmpRoot, sisoKey(siteName))
 }
 
+// sisoSiteLogDir 这个站的日志目录（放 PHP 的错误日志）。
+func sisoSiteLogDir(siteName string) string {
+	return filepath.Join(sisoLogRoot, sisoKey(siteName))
+}
+
+// sisoSitePHPErrorLog 这个站的 PHP 错误日志文件。面板的「网站日志」页读它。
+func sisoSitePHPErrorLog(siteName string) string {
+	return filepath.Join(sisoSiteLogDir(siteName), "php-error.log")
+}
+
 // 测试时要能换掉，别真去写 /etc。生产上就是下面两个探测函数。
 var (
 	sisoPoolDirFn = sisoPoolBaseFor
@@ -66,6 +76,11 @@ var (
 	// 而且 /tmp 会被系统定期清，正在传的大文件可能在半路被清掉。
 	// 放在 webroot 之外：放里面得让 nginx 逐站 deny，漏一个就是能下载的目录。
 	sisoTmpRoot = "/var/lib/sanyi-sites-tmp"
+	// 每个隔离站一份自己的 PHP 错误日志。不写这行的话，池没有自己的 error_log，
+	// PHP 报错全落到 php-fpm 主配置那个全局文件里——所有站混在一起，站长在面板
+	// 上看不到，想查"为什么白屏"只能登服务器。
+	// 目录放在 webroot 之外：放里面就是能被下载的日志，里面还有路径和库名。
+	sisoLogRoot = "/var/lib/sanyi-sites-log"
 )
 
 // sisoPoolBaseFor 这个版本的 PHP，池文件该写进哪个目录。
@@ -369,6 +384,8 @@ func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, chil
 	key := sisoKey(siteName)
 	userName := sisoUserPrefix + key
 	tmpDir := sisoSiteTmpDir(siteName)
+	logDir := sisoSiteLogDir(siteName)
+	logFile := sisoSitePHPErrorLog(siteName)
 	return "; 由三亿控云面板生成，删站时会一起带走。别手改，改站点设置会覆盖它。\n" +
 		"[" + sisoPoolName(siteName) + "]\n" +
 		"user = " + userName + "\n" +
@@ -387,10 +404,16 @@ func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, chil
 		// 就算代码里写死 /www/wwwroot/别人站/wp-config.php 也读不出来。
 		// 临时目录也各是各的：共用 /tmp 时上传的临时文件落在大家都能列的地方，
 		// 隔离只做了一半。
-		"php_admin_value[open_basedir] = " + root + ":" + tmpDir + "\n" +
+		// 日志目录也要放行：open_basedir 管的是 PHP 的文件操作，error_log 写不进去
+		// 就等于没有日志。这个目录 0700、属主是站点自己，别的站进不来。
+		"php_admin_value[open_basedir] = " + root + ":" + tmpDir + ":" + logDir + "\n" +
 		"php_admin_value[upload_tmp_dir] = " + tmpDir + "\n" +
 		"php_admin_value[sys_temp_dir] = " + tmpDir + "\n" +
 		"php_admin_value[session.save_path] = " + tmpDir + "\n" +
+		// PHP 自己的报错（Fatal error、Warning）落到这个站自己的文件里，
+		// 面板「网站日志 → PHP 报错」直接能看，不用登服务器翻全局日志。
+		"php_admin_value[error_log] = " + logFile + "\n" +
+		"php_admin_flag[log_errors] = on\n" +
 		"catch_workers_output = yes\n"
 }
 
@@ -463,11 +486,18 @@ func sisoInstall(siteName, root, phpVer string) error {
 		sisoRemoveUser(siteName)
 		return err
 	}
-	// 后面任何一步失败，这个目录跟着撤。留着就是个没人管、用户也看不见的目录。
+	// 日志目录和临时目录一起撤：留着就是个没人管、用户也看不见的空目录。
+	if err := sisoMakeLogDir(siteName); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		sisoRemoveUser(siteName)
+		return err
+	}
+	// 后面任何一步失败，这两个目录跟着撤。
 	tmpKeep := false
 	defer func() {
 		if !tmpKeep {
 			_ = os.RemoveAll(tmpDir)
+			_ = os.RemoveAll(sisoSiteLogDir(siteName))
 		}
 	}()
 	acc := webUserInfo()
@@ -540,6 +570,38 @@ func sisoMakeTmpDir(siteName string) error {
 	return nil
 }
 
+// sisoMakeLogDir 建这个站的日志目录并交给站点用户。
+// 权限跟临时目录同一套口径：根 0711（能进、不能列），子目录 0700。
+// 日志里有文件路径、表名，让别的站列得出来也算泄露。
+func sisoMakeLogDir(siteName string) error {
+	dir := sisoSiteLogDir(siteName)
+	if err := os.MkdirAll(sisoLogRoot, 0o711); err != nil {
+		return fmt.Errorf("建日志目录的根失败：%v", err)
+	}
+	if err := os.Chmod(sisoLogRoot, 0o711); err != nil {
+		return fmt.Errorf("日志目录根的权限设不住：%v", err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("建站点日志目录失败：%v", err)
+	}
+	u, err := sisoLookup(sisoUserName(siteName))
+	if err != nil || u == nil {
+		return fmt.Errorf("找不到站点用户 %s", sisoUserName(siteName))
+	}
+	uid, e1 := strconv.Atoi(u.Uid)
+	gid, e2 := strconv.Atoi(u.Gid)
+	if e1 != nil || e2 != nil {
+		return fmt.Errorf("站点用户 %s 的 uid/gid 读不出来", sisoUserName(siteName))
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return fmt.Errorf("站点日志目录交不给 %s：%v", sisoUserName(siteName), err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("站点日志目录的权限设不住：%v", err)
+	}
+	return nil
+}
+
 // sisoUninstall 删站时把池和用户一起撤掉。
 // 池文件先删、再 reload：reload 之后 php-fpm 才真的不管这个站了。
 //
@@ -567,8 +629,9 @@ func sisoUninstall(siteName, phpVer string) error {
 	if sockDir := sisoSockDirFn(phpVer); sockDir != "" {
 		_ = os.Remove(filepath.Join(sockDir, sisoPoolName(siteName)+".sock"))
 	}
-	// 私有临时目录跟着站一起走。留着就是个没人认、也进不去的空目录。
+	// 私有临时目录、日志目录跟着站一起走。留着就是个没人认、也进不去的空目录。
 	_ = os.RemoveAll(sisoSiteTmpDir(siteName))
+	_ = os.RemoveAll(sisoSiteLogDir(siteName))
 	sisoRemoveUser(siteName)
 	if len(bad) > 0 {
 		return fmt.Errorf("%s", strings.Join(bad, "、"))
