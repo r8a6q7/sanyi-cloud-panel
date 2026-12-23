@@ -1162,6 +1162,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/files/rename", apiAuth(filesGate(apiFilesRename)))
 	mux.HandleFunc("POST /api/files/upload", apiAuth(filesGate(apiFilesUpload)))
 	mux.HandleFunc("POST /api/files/unzip", apiAuth(filesGate(apiFilesUnzip)))
+	mux.HandleFunc("POST /api/files/lift", apiAuth(filesGate(apiFilesLift)))
 	mux.HandleFunc("GET /api/files/download", apiAuth(filesGate(apiFilesDownload)))
 
 	// API - 回收站
