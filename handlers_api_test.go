@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,5 +50,40 @@ func TestDbOrphanNote(t *testing.T) {
 	}
 	if !strings.Contains(dbOrphanNote([]string{"a", "b"}), "a、b") {
 		t.Error("多个库要用顿号连起来")
+	}
+}
+
+// 整棵树属主对不对，是"文件明明在、网页打不开"这类故障的根。
+// 这里只验计数口径：全对是 0、混进一个就是 1。
+func TestCountNotOwnedBy(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"a.txt", "sub/b.txt"} {
+		p := filepath.Join(dir, n)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+			t.Fatal(err)
+		}
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Skip("拿不到当前用户，跳过")
+	}
+	uid, err := strconv.Atoi(me.Uid)
+	if err != nil {
+		t.Skip("当前用户编号读不出来，跳过")
+	}
+	missing, scanned, _ := countNotOwnedBy(dir, uid)
+	if missing != 0 {
+		t.Errorf("自己建的树不该有别人的文件，实际漏网 %d", missing)
+	}
+	if scanned < 3 { // 根 + 2 个文件
+		t.Errorf("扫得太少，只看了 %d 个", scanned)
+	}
+	// 换成一个肯定不是当前用户的编号（uid+1），全都该算漏网
+	missing2, _, _ := countNotOwnedBy(dir, uid+1)
+	if missing2 != scanned {
+		t.Errorf("换个编号应该全是别人的，实际 %d / %d", missing2, scanned)
 	}
 }

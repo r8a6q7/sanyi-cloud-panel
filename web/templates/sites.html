@@ -679,7 +679,9 @@ const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
 
 function healthRow(h, it) {
   const color = HEALTH_COLOR[it.status] || "#6b7280";
-  const canFix = it.key === "uploads" && it.status === "bad";
+  const fixAction = it.key === "owners" ? "own" : (it.key === "uploads" ? "perms" : "");
+  const canFix = !!fixAction && it.status === "bad";
+  const fixWord = it.key === "owners" ? "整站归一" : "修一下权限";
   return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
     <div class="grow">
@@ -689,19 +691,19 @@ function healthRow(h, it) {
       <div style="font-size:13px;color:var(--text-2);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
       ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
       <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
-        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixUploadPerms(${h.site_id}, this)">修一下权限</button>` : ""}
+        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixSitePerms(${h.site_id}, this, '${fixAction}')">${fixWord}</button>` : ""}
         ${it.status !== "ok" && !canFix && it.page ? `<a class="btn btn-sm" href="${it.page}">去处理</a>` : ""}
       </div>
     </div>
   </div>`;
 }
 
-async function fixUploadPerms(siteId, btn) {
+async function fixSitePerms(siteId, btn, action) {
   btn.disabled = true;
   btn.textContent = "正在改…";
   try {
     // 接口改完会直接回一份新体检，拿它重画，不用再求一次
-    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: "perms" });
+    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: action || "perms" });
     const list = document.getElementById("health-list");
     if (list && h && h.items) { renderHealth(h, list); } else {
       if (list) await loadHealth(siteId, list);

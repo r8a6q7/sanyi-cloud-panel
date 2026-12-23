@@ -17,13 +17,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	mysql "github.com/go-sql-driver/mysql"
@@ -68,6 +71,7 @@ func checkSite(s Site, rec *Database) WPHealth {
 	root := siteDocRoot(s)
 	var items []WPHealthItem
 	items = append(items, healthFiles(root))
+	items = append(items, healthOwners(s, root))
 	if s.Status == 0 {
 		items = append(items, WPHealthItem{
 			Key: "site_status", Label: "网站开关", Status: healthBad,
@@ -481,6 +485,87 @@ func healthPHPMem(s Site) WPHealthItem {
 
 // healthUploads 上传目录在不在、PHP 那个用户能不能往里写。
 // 用网站运行身份去写一个探针文件，root 自己写永远是成功的，测不出真问题。
+// ownerScanCap 一次最多看多少个文件。几万个的站遍历一遍要好几秒，
+// 体检是点一下就要出结果的东西，不能让人干等；到了上限就如实说"至少"。
+const ownerScanCap = 20000
+
+// healthOwners 整棵树的属主对不对。
+//
+// 为什么要单列这一项：从外面传进来、用别的工具 rsync 过来的文件，属主往往
+// 不是网站自己的身份。表现是"文件明明在、网页就是打不开"——一张图 403、
+// 整个后台白屏，报错里只说权限不够，看不出是哪一批文件进来的。
+// 装完 WordPress 那一刻树是对的，坏是后来坏的，所以这一项要能反复查。
+func healthOwners(s Site, root string) WPHealthItem {
+	it := WPHealthItem{Key: "owners", Label: "文件属主", Page: "/sites"}
+	if strings.TrimSpace(root) == "" {
+		it.Status = healthWarn
+		it.Detail = "根目录没设，没法查。"
+		return it
+	}
+	runUser := siteRunUser(s.Name)
+	if runUser == "" {
+		it.Status = healthWarn
+		it.Detail = "认不出这个站该用哪个身份跑，没法判属主。"
+		return it
+	}
+	u, err := user.Lookup(runUser)
+	if err != nil || u == nil {
+		it.Status = healthWarn
+		it.Detail = "系统里找不到 " + runUser + " 这个身份，没法判属主。"
+		return it
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		it.Status = healthWarn
+		it.Detail = "这个身份的编号读不出来，没法判属主。"
+		return it
+	}
+	missing, scanned, capped := countNotOwnedBy(root, uid)
+	if missing == 0 {
+		it.Status = healthOK
+		it.Detail = "看了 " + strconv.Itoa(scanned) + " 个文件，属主都对（" + runUser + "）。"
+		if capped {
+			it.Detail = "看了前 " + strconv.Itoa(scanned) + " 个文件，属主都对（" + runUser + "）。"
+		}
+		return it
+	}
+	it.Status = healthBad
+	head := "整站看了 " + strconv.Itoa(scanned) + " 个文件，有 " + strconv.Itoa(missing) + " 个属主不是 " + runUser + "。"
+	if capped {
+		head = "整站看了前 " + strconv.Itoa(scanned) + " 个文件，已经有 " + strconv.Itoa(missing) + " 个属主不是 " + runUser + "。"
+	}
+	it.Detail = head + "用别的工具传上来、从别处同步过来的文件会是这样——看着文件在，网页就是打不开、图片破图。"
+	it.Fix = "点下面「整站归一」，把这棵树交回给网站自己的身份（文件内容一个字都不动）。"
+	return it
+}
+
+// countNotOwnedBy 数这棵树里属主不是 uid 的有多少个。
+// 只认属主，不看权限位：权限位那一半由「传图片的目录」和建站时的归一管。
+// 符号链接不跟进去（Lstat 口径），免得被一个指向 / 的链接带到天涯海角。
+func countNotOwnedBy(root string, uid int) (missing, scanned int, capped bool) {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return nil
+		}
+		if scanned >= ownerScanCap {
+			capped = true
+			return fs.SkipAll
+		}
+		scanned++
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			if int(st.Uid) != uid {
+				missing++
+			}
+		}
+		return nil
+	})
+	return missing, scanned, capped
+}
+
 func healthUploads(siteName, root string) WPHealthItem {
 	it := WPHealthItem{Key: "uploads", Label: "传图片的目录", Page: "/files"}
 	if root == "" {
@@ -733,19 +818,39 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 		db.logOp(sessionOf(r).Username, "修上传目录权限", site.Name)
 		// 改完立刻复查一遍再回话：chown 报成功不代表 PHP 真能写了（可能还有 selinux、ACL）。
 		// 与其让用户看到"改好了"却还是红的，不如直接给一份新的体检结果。
-		var rec *Database
-		for i := range db.Dbs {
-			if db.Dbs[i].SiteName == site.Name {
-				d := db.Dbs[i]
-				rec = &d
-				break
-			}
-		}
+		rec := dbBySiteName(site.Name)
 		h := checkSite(*site, rec)
 		msg := "改好了"
 		for _, it := range h.Items {
 			if it.Key == "uploads" && it.Status != healthOK {
 				msg = "命令跑完了，但传图片的目录还是写不进——这台机器可能有更严的权限设置，看下面的说明"
+			}
+		}
+		okJSON(w, h, msg)
+	case "own":
+		// 整站属主归一。装完 WordPress 那一刻树是对的，坏是后来坏的：用别的工具
+		// 传上来、从别处 rsync 过来、恢复半截被打断，都会留下一批属主不对的文件。
+		// 表现是"文件明明在、网页就是打不开"，报错只说权限不够，看不出是哪批文件。
+		root := siteDocRoot(*site)
+		if strings.TrimSpace(root) == "" {
+			failJSON(w, "这个站没设根目录，不知道该归哪棵树", 1)
+			return
+		}
+		if _, err := os.Stat(root); err != nil {
+			failJSON(w, "站点目录不在了（"+root+"），先去「网站文件」看一眼", 1)
+			return
+		}
+		if err := chownSiteTree(site.Name, root); err != nil {
+			failJSON(w, "改属主失败："+err.Error(), 1)
+			return
+		}
+		db.logOp(sessionOf(r).Username, "整站属主归一", site.Name)
+		h := checkSite(*site, dbBySiteName(site.Name))
+		msg := "整站归好了，文件内容一个字没动"
+		for _, it := range h.Items {
+			if it.Key == "owners" && it.Status != healthOK {
+				msg = "命令跑完了，但还有文件的属主不对——可能有目录不让读、或者被别的东西锁着，看下面的说明"
+				break
 			}
 		}
 		okJSON(w, h, msg)
