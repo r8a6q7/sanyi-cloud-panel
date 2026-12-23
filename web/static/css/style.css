@@ -35,6 +35,9 @@
   --side-hover: rgba(255, 255, 255, .07);
   --side-badge: rgba(255, 255, 255, .18);
   --code-bg: rgba(0, 0, 0, .35);
+  /* accent 的半透明版：悬停底、引用块的左边线底色。两套主题通用，不必各写一份 */
+  --accent-soft: rgba(45, 212, 191, .12);
+  --accent-soft-2: rgba(45, 212, 191, .18);
 }
 
 /* ===== 亮色主题：内容区和侧边栏都是浅的 ===== */
@@ -54,6 +57,12 @@
   --accent-grad: linear-gradient(135deg, #14b8a6 0%, #0ea5e9 100%);
   --shadow: 0 4px 16px rgba(16, 32, 54, .07);
   --code-bg: #f1f5f9;
+  /* 四个语义色原来只在暗色主题里有定义，亮色下沿用 #22c55e 这类亮调，
+     放在白底上当文字色偏淡、当底色偏刺眼。这里给亮色一套深一档的。 */
+  --green: #15803d;
+  --red: #dc2626;
+  --yellow: #b45309;
+  --blue: #2563eb;
   /* 侧边栏：白底，字用正文那种深色 */
   --side-bg: #ffffff;
   --side-line: #e3eaf3;
@@ -256,6 +265,15 @@ a:hover { color: #5eead4; }
 }
 .field label.check-line { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 .field textarea { resize: vertical; min-height: 120px; font-family: var(--mono); }
+/* 散落在 .field 外面的输入框：模板里写 class="input" 就套这一套。
+   .field 里面的不用加，那边 input/select/textarea 已经由 .field 统一管；
+   这里故意不设 width，宽度由调用处自己定（w-auto、max-width）。 */
+.input {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-s); color: var(--text); padding: 9px 12px;
+  font-size: 13.5px; font-family: inherit; outline: none; transition: border-color .15s;
+}
+.input:focus { border-color: var(--accent); }
 .field .hint { font-size: 11.5px; color: var(--text-3); }
 .field .row-2 { display: flex; gap: 10px; }
 .field .row-2 > div { flex: 1; }
@@ -271,6 +289,20 @@ table.table { width: 100%; border-collapse: collapse; }
 .table tr:hover td { background: var(--panel-2); }
 .table tr:last-child td { border-bottom: none; }
 .table .mono { font-family: var(--mono); font-size: 12.5px; }
+
+/* 日志框：一次给 50 条，全铺出来就是三千多像素，整页一半是它。
+   卡头和「操作日志/登录日志」两个按钮留在原处，表体自己在框里滚，
+   表头钉在顶上，翻二十条也知道在看哪一列。
+   三个坑都试过：
+   ① sticky 写在 thead 上 Chrome 不认，得落在 th 上；
+   ② 容器自己有 padding，滚动的内容会画到表头上面去（看着像重影），所以 padding 归零，留白交给单元格；
+   ③ border-collapse 得换 separate，collapse 模式下 th 的背景压不住滚上来的行。 */
+.log-scroll { max-height: 420px; overflow: auto; padding: 0; }
+.log-scroll table.table { border-collapse: separate; border-spacing: 0; }
+.log-scroll thead th {
+  position: sticky; top: 0; z-index: 3;
+  background: var(--panel); box-shadow: inset 0 -1px 0 var(--border-soft);
+}
 
 /* 标签 */
 .tag {
@@ -884,6 +916,25 @@ details.fold .fold-body { padding: 0 12px 10px 30px; line-height: 1.85; }
 details.fold .fold-body div { margin-bottom: 2px; }
 details.fold .fold-body b { color: var(--text); }
 
+/* 可选设置组：装的是能填的表单，所以字号和间距按正文来，不能套上面那套 12px 说明样式。
+   规矩：**配过的默认是展开的**，没配的才收起——收起不等于藏起来，别让人以为自己配的东西丢了。 */
+details.fold-panel {
+  border: 1px solid var(--border-soft); border-radius: var(--radius-s);
+  background: var(--panel-2); margin: 18px 0 0; overflow: hidden;
+}
+details.fold-panel > summary {
+  list-style: none; cursor: pointer; padding: 11px 14px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13.5px; line-height: 1.6;
+}
+details.fold-panel > summary::-webkit-details-marker { display: none; }
+details.fold-panel > summary::before { content: "▸"; color: var(--text-3); font-size: 11px; flex: none; }
+details.fold-panel[open] > summary::before { content: "▾"; }
+details.fold-panel > summary b { font-weight: 600; color: var(--text); }
+details.fold-panel > summary:hover { background: rgba(127,127,127,.05); }
+details.fold-panel > summary .sub { font-size: 12px; color: var(--text-3); }
+details.fold-panel .fold-panel-body { padding: 4px 14px 14px 30px; }
+
 /* 设置页顶部分页：一页只放一类事，别让人在十几里地长的页里找 */
 .tab-bar {
   display: flex; gap: 2px; margin: 16px 0 16px;
@@ -902,8 +953,21 @@ details.fold .fold-body b { color: var(--text); }
 .tab-pane.on { display: block; }
 /* 手机上一行放不下四个，就换行摊开，别让人猜右边还有没有 */
 @media (max-width: 720px) {
-  .tab-bar { flex-wrap: wrap; overflow: visible; }
-  .tab-bar a { padding: 8px 10px; font-size: 13.5px; }
+  /* 摊成 3+1 时第二行孤零零一个，看着像坏了。四个正好铺成 2×2 四块，
+     整整齐齐一眼看全；手机上不拉横滑，也不靠下划线暗示，改成卡片块。 */
+  .tab-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    border-bottom: 0; margin: 14px 0;
+  }
+  .tab-bar a {
+    padding: 10px 6px; font-size: 13.5px; text-align: center;
+    border: 1px solid var(--border-soft); border-radius: var(--radius-s);
+    margin-bottom: 0; background: var(--panel);
+  }
+  .tab-bar a.on {
+    border-color: var(--accent); color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 /* 通知那一页就一张表单，拉满整屏反而难读，收一收宽度 */
@@ -1083,6 +1147,24 @@ body.cmdk-open { overflow: hidden; }
   height: 300px; font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: var(--fs-xs); line-height: 1.55; white-space: pre;
 }
+/* 给用户照着敲的命令块（docker 三处、PHP 加源一处，原来是三段一模一样的内联样式）。
+   桌面够宽不折行；手机上必须折——一条 dnf install 长命令被右边裁掉，
+   用户照着敲会缺一截，还不知道能横着滑。折行不改变复制出来的内容。 */
+.code-block {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: 8px;
+  background: var(--code-bg); border: 1px solid var(--border-soft);
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.65;
+  overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
+/* 应用托管：托管应用的进程状态那一行（状态标 + 内存 + 拉起次数 + 启停按钮） */
+.svc-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.svc-note { margin-top: 10px; font-size: var(--fs-sm); color: var(--text-3); }
+/* 数据库容量落地：账上算出一套、机器上跑着另一套，这块负责把两者的差摆出来 */
+.db-cap-box { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border-soft); font-size: var(--fs-sm); line-height: 1.85; color: var(--text-2); }
+.db-cap-box b { color: var(--text); }
+.db-cap-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: var(--sp-2); }
+.db-cap-note { margin-top: 4px; }
+.db-cap-box .warn-dot { color: #f59e0b; font-weight: 600; }
 /* 提示块底下的说明文字：小一号、灰一点、行距松一点 */
 .help-text { margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: 1.7; color: var(--text-2); }
 .help-text.flat { margin-top: 0; }   /* 放在 .row 里跟按钮并排时用 */
@@ -1194,3 +1276,79 @@ body.cmdk-open { overflow: hidden; }
   .todo-actions .btn { flex: 1 1 auto; justify-content: center; margin-top: 0; }
   .todo-actions .todo-skip { flex: 0 0 auto; margin: 0; padding: 6px 8px; }
 }
+
+/* ---------- 说明书页：帮助 / 客户说明书 ----------
+   这两页以前各在模板里塞一段 <style>，13 处和 9 处 var() 全带着写死的浅色兜底，
+   可那几个变量（--line/--card/--sub）从来没定义过，兜底值就等于实际值：
+   暗色主题下成了白底浅灰边的卡片贴在暗色页面上。现在样式只在这里，变量用主站这套。 */
+
+/* 帮助页 */
+.help-search { display: flex; gap: 8px; align-items: center; }
+  .help-search input { width: 210px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--panel); color: inherit; font-size: 13px; }
+  .help-wrap { display: grid; grid-template-columns: 258px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .help-toc { position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--panel); padding: 10px 8px; font-size: 13px; }
+  .help-toc .ch { display: block; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none; font-weight: 600; }
+  .help-toc .ch:hover { background: var(--accent-soft); }
+  .help-toc .ch.on { background: var(--accent-soft-2); }
+  .help-toc .sec { display: block; padding: 4px 8px 4px 20px; color: var(--text-2); text-decoration: none; border-radius: 6px; line-height: 1.5; }
+  .help-toc .sec:hover { background: var(--accent-soft); color: inherit; }
+  .help-body { border: 1px solid var(--border-soft); border-radius: 10px; background: var(--panel); padding: 18px 22px; line-height: 1.85; font-size: 14.5px; }
+  .help-body h2 { font-size: 20px; margin: 4px 0 14px; }
+  .help-body .help-h4 { font-size: 15px; margin: 18px 0 8px; }
+  .help-body p { margin: 10px 0; }
+  .help-body ul, .help-body ol { margin: 10px 0; padding-left: 22px; }
+  .help-body li { margin: 5px 0; }
+  .help-body blockquote { margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+  .help-body blockquote p { margin: 0; }
+  .help-body img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border-soft); margin: 10px 0; }
+  .help-body code { background: var(--panel-3); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .help-body .help-code { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow: auto; font-size: 12.5px; line-height: 1.6; }
+  .help-body .help-code code { background: none; color: inherit; padding: 0; }
+  .help-body .help-table { overflow: auto; margin: 12px 0; }
+  .help-body .help-table table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  .help-body .help-table th, .help-body .help-table td { border: 1px solid var(--border-soft); padding: 7px 10px; text-align: left; vertical-align: top; }
+  .help-body .help-table th { background: var(--accent-soft); font-weight: 600; }
+  .help-body hr { border: none; border-top: 1px solid var(--border-soft); margin: 20px 0; }
+  .help-hit { display: block; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; margin-bottom: 10px; color: inherit; text-decoration: none; }
+  .help-hit:hover { border-color: var(--accent); }
+  .help-hit b { display: block; margin-bottom: 4px; }
+  .help-hit span { color: var(--text-2); font-size: 13px; }
+  .help-empty { color: var(--text-2); }
+  @media (max-width: 860px) {
+    .help-wrap { grid-template-columns: 1fr; }
+    .help-toc { position: static; max-height: 240px; }
+    .help-search input { width: 130px; }
+  }
+
+/* 客户说明书 */
+.chelp-wrap { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .chelp-toc { position: sticky; top: 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--panel); padding: 10px 8px; font-size: 13px; }
+  .chelp-toc b { display: block; padding: 6px 8px 8px; font-size: 13.5px; }
+  .chelp-toc a { display: block; padding: 5px 8px 5px 18px; color: var(--text-2); text-decoration: none; border-radius: 6px; line-height: 1.5; }
+  .chelp-toc a:hover { background: var(--accent-soft); color: inherit; }
+  .chelp-body { border: 1px solid var(--border-soft); border-radius: 10px; background: var(--panel); padding: 16px 20px; line-height: 1.85; font-size: 14.5px; }
+  .chelp-body h2 { font-size: 19px; margin: 4px 0 14px; }
+  .chelp-body .chelp-sec { border-top: 1px solid var(--border-soft); padding-top: 6px; margin-top: 22px; }
+  .chelp-body .chelp-sec:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  .chelp-body h3 { font-size: 15.5px; margin: 6px 0 8px; scroll-margin-top: 14px; }
+  .chelp-body .help-h4 { font-size: 14.5px; margin: 16px 0 6px; }
+  .chelp-body p { margin: 9px 0; }
+  .chelp-body ul, .chelp-body ol { margin: 9px 0; padding-left: 22px; }
+  .chelp-body li { margin: 5px 0; }
+  .chelp-body blockquote { margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+  .chelp-body blockquote p { margin: 0; }
+  .chelp-body img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border-soft); margin: 10px 0; }
+  .chelp-body code { background: var(--panel-3); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .chelp-body .help-code { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow: auto; font-size: 12.5px; }
+  .chelp-body .help-code code { background: none; color: inherit; padding: 0; }
+  .chelp-body .help-table { overflow: auto; margin: 12px 0; }
+  .chelp-body .help-table table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  .chelp-body .help-table th, .chelp-body .help-table td { border: 1px solid var(--border-soft); padding: 7px 10px; text-align: left; vertical-align: top; }
+  .chelp-body .help-table th { background: var(--accent-soft); font-weight: 600; }
+  .chelp-body hr { border: none; border-top: 1px solid var(--border-soft); margin: 20px 0; }
+  .chelp-back { margin-top: 20px; font-size: 13.5px; }
+  .chelp-back a { color: var(--accent); }
+  @media (max-width: 820px) {
+    .chelp-wrap { grid-template-columns: 1fr; }
+    .chelp-toc { position: static; }
+  }

@@ -514,7 +514,26 @@ function openUnzip(rel, name) {
       modal.remove();
       goPath(curPath);
       if (d.hint) {
-        setTimeout(() => Sanyi.confirmDialog({ title: "解开了，但有个事要说", message: Sanyi.esc(d.hint), danger: false, okText: "知道了", hideCancel: true }), 300);
+        // 光提醒没用：文件管理页没有剪切粘贴，人看到"把里面的提上来"也做不到，
+        // 所以这里直接给一个动作。不点也不纠缠，点"就这样"就完事。
+        setTimeout(async () => {
+          const ok = await Sanyi.confirmDialog({
+            title: "解开了，但首页在里面的文件夹里",
+            message: Sanyi.esc(d.hint),
+            danger: false,
+            okText: d.lift_sub ? "帮我提上来" : "知道了",
+            cancelText: "就这样",
+            hideCancel: !d.lift_sub,
+          });
+          if (!ok || !d.lift_sub) return;
+          try {
+            await Sanyi.api(withSite("/api/files/lift"), "POST", { path: curPath, sub: d.lift_sub });
+            Sanyi.toast("提上来了，刷新一下网页就能打开");
+            goPath(curPath);
+          } catch (e) {
+            Sanyi.toast(e.message, "error");
+          }
+        }, 300);
       }
     } catch (e) {
       Sanyi.toast(e.message, "error");

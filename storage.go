@@ -187,6 +187,13 @@ func storageSnapshotNow() *storageSnapshot {
 			"30 天自动过期，也能手动彻底删", "删库时自动留的备份，过期就清"),
 		mk("trash", "删掉的文件（回收站）", trashRoot(), 0,
 			"按时间自动清，也能进回收站手动清", "删文件、删站时的退路"),
+		// 日志也算占用，而且是最容易悄悄长胖的那种：一个爬虫、一个死循环的插件，
+		// 几周就能把日志写到几个 G。不在这里列出来，磁盘满了用户根本想不到是它。
+		// 不设总量上限——轮转已经管了，这里只让人看见。
+		mk("logs", "网站日志", siteLogDirPath(), 0,
+			"按大小和每天自动轮转，留 7 份", "谁来过、哪出错了；突然变大通常是有爬虫或被人刷"),
+		mk("phplogs", "PHP 报错日志", sisoLogRoot, 0,
+			"按大小和每天自动轮转，留 7 份", "只有勾了「独立运行身份」的站才有，各站分开记"),
 	}
 	var total int64
 	for _, a := range areas {
@@ -198,7 +205,7 @@ func storageSnapshotNow() *storageSnapshot {
 
 // ---------- 接口 ----------
 
-// apiStorageGet 页面用：四类占用 + 盘还剩多少 + 两个上限。
+// apiStorageGet 页面用：各类占用（备份、库、回收站、日志）+ 盘还剩多少 + 两个上限。
 func apiStorageGet(w http.ResponseWriter, r *http.Request) {
 	snap := storageSnapshotNow()
 	total, used, free := diskUsageOf(DataDir)

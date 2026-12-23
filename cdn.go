@@ -274,7 +274,7 @@ func republishSiteConf(s Site) error {
 	}
 	port := sitePortOf(s)
 	conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion,
-		s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
+		s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 	if err != nil {
 		return err
 	}

@@ -434,6 +434,9 @@ func provisionDatabase(siteName string) (*Database, error) {
 
 // WordPressOptions 部署所需的人话参数，都有默认值，用户可以不填。
 type WordPressOptions struct {
+	// SiteName 站点名。装完要把文件交给这个站的运行身份——隔离站是 sw_<站名>，
+	// 一律交给 nginx 会让隔离站的 PHP 从此写不了自己的目录。
+	SiteName   string
 	SiteRoot   string
 	SiteDomain string
 	DB         *Database
@@ -503,7 +506,7 @@ func deployWordPress(opts WordPressOptions) error {
 	}
 	// 装完把整个站点目录交给 nginx/php 的运行用户，nginx 才能正常读写。
 	// 用户不是写死的 www-data：旧面板叫 www，OpenCloudOS 叫 nginx，写死就这一步必失败。
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(opts.SiteName, root); err != nil {
 		return fmt.Errorf("WordPress 装好了，但文件权限没改对：%v", err)
 	}
 	return nil

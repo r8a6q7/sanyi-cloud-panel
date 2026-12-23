@@ -249,7 +249,7 @@ func openAPISpec() map[string]any {
 			"get": oaOp("防火墙规则", "面板记账的规则清单。", []string{"防火墙"}, nil, nil, "规则数组", nil),
 		},
 		"/settings/logs": map[string]any{
-			"get": oaOp("登录与操作日志", "谁在什么时候干了什么。", []string{"日志"}, oaPaging, nil, "日志数组或分页信封", nil),
+			"get": oaOp("登录与操作日志", "谁在什么时候干了什么。固定返回最近 50 条，最新的在前。", []string{"日志"}, nil, nil, "日志数组", nil),
 		},
 		"/sites/{id}/ai/rules": map[string]any{
 			"get": oaOp("AI 发布规则", "给 AI 工具看的约束：包多大、只许动哪些目录、要不要人确认。",

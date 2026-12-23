@@ -22,11 +22,16 @@ func setupStorage(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	oldData, oldDB := DataDir, db
+	oldSisoLog := sisoLogRoot
 	DataDir = dir
 	db = &Store{Settings: map[string]string{}, Seq: map[string]int{}}
+	// 两类日志目录必须重定向到临时目录：留真机路径的话，测试读的是系统上真实日志，
+	// 合计字节数随机器状态变，这条测试就永远说不清"3072 才算对"。
+	t.Setenv("SANYI_SITE_LOG_DIR", filepath.Join(dir, "wwwlogs"))
+	sisoLogRoot = filepath.Join(dir, "sites-log")
 	invalidateStorageCache()
 	t.Cleanup(func() {
-		DataDir, db = oldData, oldDB
+		DataDir, db, sisoLogRoot = oldData, oldDB, oldSisoLog
 		invalidateStorageCache()
 	})
 }
@@ -267,17 +272,28 @@ func TestAPIStorageGet(t *testing.T) {
 	}
 	data, _ := out["data"].(map[string]any)
 	areas, _ := data["areas"].([]any)
-	if len(areas) != 4 {
-		t.Fatalf("要返回四类，实际 %d 类", len(areas))
+	if len(areas) != 6 {
+		t.Fatalf("要返回六类，实际 %d 类", len(areas))
 	}
+	// 六类缺一个都算错：只数个数不够，future 加一类忘了改断言就又漏过去
+	want := map[string]bool{"site": false, "db": false, "dbsite": false, "trash": false, "logs": false, "phplogs": false}
 	var siteBytes, dbBytes float64
 	for _, a := range areas {
 		m := a.(map[string]any)
-		switch m["key"] {
+		k, _ := m["key"].(string)
+		if _, ok := want[k]; ok {
+			want[k] = true
+		}
+		switch k {
 		case "site":
 			siteBytes, _ = m["bytes"].(float64)
 		case "db":
 			dbBytes, _ = m["bytes"].(float64)
+		}
+	}
+	for k, seen := range want {
+		if !seen {
+			t.Fatalf("六类里少了 %q", k)
 		}
 	}
 	if siteBytes != 2048 || dbBytes != 1024 {

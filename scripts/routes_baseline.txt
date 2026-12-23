@@ -70,6 +70,7 @@
 /api/files
 /api/files/delete
 /api/files/download
+/api/files/lift
 /api/files/mkdir
 /api/files/mkfile
 /api/files/read

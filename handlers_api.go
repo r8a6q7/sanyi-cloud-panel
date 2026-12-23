@@ -230,6 +230,9 @@ type siteDraft struct {
 	port, php          int
 	phpVer, remark     string
 	owner              int
+	// isolated=1 表示这个站要跑在自己的系统用户和自己的 php-fpm 池里。
+	// 静态站（php=0）没意义，会被强制置 0——没有 PHP 代码可跑，隔离个空目录没用。
+	isolated int
 }
 
 // createSite 建站的全流程：校验表单 → 落盘建目录 → 发布 nginx → 记台账。
@@ -255,7 +258,7 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 		if werr := os.WriteFile(idx, []byte(wrapPastedHTML(pasteHTML)), 0o644); werr != nil {
 			pasteErr = fmt.Sprintf("网站已经建好了，但网页内容没写进去（%v）。去「网站文件」重新放一次 index.html 就行", werr)
 		} else {
-			chownWeb(idx)
+			chownSiteFile(d.name, idx)
 		}
 	}
 	storeMu.Lock()
@@ -404,6 +407,14 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	} else {
 		phpVer = ""
 	}
+	// 独立运行环境：表单勾了才算。老路径（一键 WordPress、新机向导）不传这个 key，
+	// 一律走 0，行为跟以前完全一样——不能因为加了新功能把老流程悄悄变了样。
+	isolated := intFromAny(m["isolated"], 0)
+	if isolated > 0 && php == 1 {
+		isolated = 1
+	} else {
+		isolated = 0
+	}
 	remark := strVal(m, "remark")
 
 	owner := intFromAny(m["owner_id"], 0)
@@ -426,21 +437,47 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 
 	return siteDraft{
 		name: name, domain: domain, root: root, port: port,
-		php: php, phpVer: phpVer, remark: remark, owner: owner,
+		php: php, phpVer: phpVer, remark: remark, owner: owner, isolated: isolated,
 	}, true
 }
 
 // buildSite 落盘建站：建目录、写配置、发布到系统 nginx。**不碰台账**，
 // 所以调用方可以把它放在全局锁外面——这就是建站不再冻住全站的关键。
-func buildSite(d siteDraft) error {
+func buildSite(d siteDraft) (err error) {
 	name, domain, root := d.name, d.domain, d.root
 	port, php, phpVer := d.port, d.php, d.phpVer
+	// 独立运行环境一旦装上，后面任何一步失败都得把它撤掉：
+	// 池文件留在 /etc/php-fpm.d/ 里、专用账号留在系统里，而站没建成，
+	// 用户既看不见也没入口去清，等于在机器上攒垃圾（而且那个 socket 一直没人用）。
+	isolatedDone := false
+	defer func() {
+		if err != nil && isolatedDone {
+			_ = sisoUninstall(name, phpVer)
+		}
+	}()
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("建不了网站目录：%v", err)
 	}
 	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
 	chownWeb(root)
-	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false)
+	// 独立运行环境要在渲染配置之前建好：配置里写的 socket 得是它自己的那个。
+	// 顺序要是反了，nginx 先挂上一个不存在的 socket，站点建完就是 502。
+	if d.isolated == 1 {
+		if err := sisoInstall(name, root, phpVer); err != nil {
+			return fmt.Errorf("独立运行环境没建起来：%v", err)
+		}
+		// 目录属主改成这个站的专用用户。失败就把池撤掉：不能留个"池在、
+		// 目录却还归 nginx"的状态，那种状态下 open_basedir 和属主全是错位的。
+		if err := sisoOwnTree(root, name); err != nil {
+			return err
+		}
+		isolatedDone = true
+	}
+	opts := nginxOpts{}
+	if d.isolated == 1 {
+		opts.Sock = sisoSockPath(name, phpVer)
+	}
+	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false, opts)
 	if cerr != nil {
 		return cerr
 	}
@@ -459,7 +496,7 @@ func buildSite(d siteDraft) error {
 	idx := filepath.Join(root, "index.html")
 	if _, err := os.Stat(idx); err != nil {
 		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
-		chownWeb(idx)
+		chownSiteFile(d.name, idx)
 	}
 	if err := publishNginx(name, localConf); err != nil {
 		// 发布失败：兜底恢复原样，别让机器停在"没人占默认位"的半吊子状态。
@@ -480,7 +517,8 @@ func recordSite(d siteDraft) int {
 	id := db.next("sites")
 	db.Sites = append(db.Sites, Site{
 		ID: id, Name: d.name, Domain: d.domain, RootPath: d.root,
-		Port: d.port, PHPEnabled: d.php, PHPVersion: d.phpVer, Status: 1, Remark: d.remark,
+		Port: d.port, PHPEnabled: d.php, PHPVersion: d.phpVer, Isolated: d.isolated,
+		Status: 1, Remark: d.remark,
 		OwnerID: d.owner, CreatedAt: now(),
 	})
 	return id
@@ -646,12 +684,30 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 	if aiBackups > 0 {
 		db.logOp(sessionOf(r).Username, "清理AI发布旧版备份", "随站点删除清掉 "+itoa(aiBackups)+" 份")
 	}
+	// 站名底下可能挂着库（装 WordPress 时建的）。库里的数据是网站的内容，
+	// 不能跟着站一起删，但也不能一声不响地留着——用户删完站以为干净了，
+	// 过阵子磁盘满了、库里一堆没主的库，都不知道从哪儿来的。这里把名字点出来。
+	var orphanDBs []string
+	for i := range db.Dbs {
+		if db.Dbs[i].SiteName == site.Name {
+			orphanDBs = append(orphanDBs, db.Dbs[i].Name)
+		}
+	}
 	db.Sites = append(db.Sites[:idx], db.Sites[idx+1:]...)
 	// 绑定到这个站的令牌一并吊销：站点都没了，令牌留着只会是一串用不了的死令牌
 	revoked := revokeTokensForSite(id)
 	db.save()
 	db.logOp(sessionOf(r).Username, "删除站点", itoa(id))
 	storeMu.Unlock()
+
+	// 独立运行环境（专用系统用户 + 自己的 php-fpm 池）跟着站一起撤。
+	// 站都没了，池还指着已经不存在的目录，php-fpm 那边会一直报错。
+	// 这一步要 reload php-fpm（秒级），所以放在全局锁外面，不能占着锁做。
+	if site.Isolated == 1 {
+		if uerr := sisoUninstall(site.Name, site.PHPVersion); uerr != nil {
+			trouble = append(trouble, "独立运行环境没撤干净（"+uerr.Error()+"）")
+		}
+	}
 
 	// 删掉的可能是占 80 默认位的无域名站：兜底页要跟着复位，
 	// 否则 80 上没人接，IP 访问会串到别人的站。
@@ -669,14 +725,14 @@ func apiSitesDelete(w http.ResponseWriter, r *http.Request) {
 		storeMu.Unlock()
 	}
 	if len(trouble) > 0 {
-		okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下")
+		okJSON(w, nil, "站点已经从面板删掉了，但"+strings.Join(trouble, "；")+"。想彻底删干净，进去手工删一下"+dbOrphanNote(orphanDBs))
 		return
 	}
 	msg := "站点已删除，文件在回收站里"
 	if aiBackups > 0 {
 		msg += "（AI 发布留的 " + itoa(aiBackups) + " 份旧版备份也一并清了）"
 	}
-	okJSON(w, nil, msg)
+	okJSON(w, nil, msg+dbOrphanNote(orphanDBs))
 }
 
 // apiSitesToggle 启停站点。以前整段在全局写锁里：发布/摘配置、nginx -t、reload、
@@ -850,7 +906,11 @@ func apiWordPressDeploy(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "站点不存在，先建一个网站", 1)
 		return
 	}
-	if installed {
+	// 光"台账里有这个站名的库"不算装过：装到一半面板被重启、被更新、机器被
+	// 重启，库已经建好、文件还没下来，这种情况照样拦住就变成死局——用户点一次
+	// 说"已经装过"，站里却是空的，还没地方能恢复。库里真装着 WordPress 的
+	// 标志是站点根下有 wp-config.php，以它为准。
+	if installed && siteHasWPConfig(root) {
 		failJSON(w, "这个站已经装过 WordPress 了，别重复装", 1)
 		return
 	}
@@ -940,10 +1000,19 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 		}
 		rec = ext
 	} else {
-		rec, err = provisionDatabase(name)
-		if err != nil {
-			db.logOp(user, "装WordPress失败", name)
-			return err
+		storeMu.RLock()
+		prev := dbBySiteName(name)
+		storeMu.RUnlock()
+		if prev != nil {
+			// 上次装到一半停了：库已经建好、文件没下来。接着用这个库，不再新建
+			// 一条台账记录——不然同一个站会有两条库记录，删站时带走一条、留一条僵尸。
+			rec = prev
+		} else {
+			rec, err = provisionDatabase(name)
+			if err != nil {
+				db.logOp(user, "装WordPress失败", name)
+				return err
+			}
 		}
 	}
 	// 2) 打开 PHP 并重写 nginx 配置
@@ -982,16 +1051,20 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 	}
 	docRoot, port := "", 0
 	wpPort := 80
+	wpSock := ""
 	storeMu.RLock()
 	for i := range db.Sites {
 		if db.Sites[i].ID == id {
 			docRoot, port = siteDocRoot(db.Sites[i]), db.Sites[i].Port
 			wpPort = sitePortOf(db.Sites[i])
+			// 这个站可能建的时候勾了独立运行环境，那就还得用它自己的 socket，
+			// 不能因为装个 WordPress 就把它悄悄退回共享池
+			wpSock = sitePHPSock(db.Sites[i])
 			break
 		}
 	}
 	storeMu.RUnlock()
-	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name), nginxOpts{PreferWWW: preferWWWForSite(name)})
+	conf, cerr := renderNginxConf(name, domain, docRoot, port, 1, phpVer, forceHTTPSForSite(name), nginxOpts{PreferWWW: preferWWWForSite(name), Sock: wpSock})
 	if cerr != nil {
 		return cerr
 	}
@@ -1010,7 +1083,7 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
 	opts := WordPressOptions{
-		SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
+		SiteName: name, SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
 		Title:      name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,
@@ -1387,7 +1460,7 @@ func publishSiteEdit(w http.ResponseWriter, next Site) bool {
 // 拆出来是因为 MCP 那边没有 http.ResponseWriter 可写，它需要一个能返回 error 的版本。
 func publishSiteEditErr(next Site) error {
 	conf, cerr := renderNginxConf(next.Name, next.Domain, siteDocRoot(next), sitePortOf(next),
-		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW})
+		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW, Sock: sitePHPSock(next)})
 	if cerr != nil {
 		return cerr
 	}
@@ -1564,6 +1637,9 @@ type nginxOpts struct {
 	// 以前只有 0/1 两种，用户填的是裸域名时没法"裸域为主"——一条龙要做到
 	// 填哪个就以哪个为准，所以这里扩成三态。
 	PreferWWW int
+	// Sock 这个站该用哪个 PHP socket。空 = 用全局那个（没隔离的站）。
+	// 隔离的站必须传自己的：不传就静悄悄退回共享池，页面上还写着"独立"。
+	Sock string
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
@@ -1583,10 +1659,20 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
 	fallback := "=404"
 	if php == 1 {
-		if why := checkPHPVersionUsable(phpVer); why != "" {
-			return "", fmt.Errorf("%s", why)
+		sock := ""
+		if len(opts) > 0 {
+			sock = opts[0].Sock
 		}
-		sock := phpSocketFor(phpVer)
+		// 传了自己的 socket 就不用再问本机有没有那个版本的 FPM：
+		// 那个 socket 是面板刚为这个站建的，机器上"现在"有没有它不该挡住建站。
+		// 反过来，池真没起来的时候，建站那一步 reload 就会失败并当场撤回，
+		// 不会留下一个"配置写着 socket、实际没人听"的站。
+		if sock == "" {
+			if why := checkPHPVersionUsable(phpVer); why != "" {
+				return "", fmt.Errorf("%s", why)
+			}
+			sock = phpSocketFor(phpVer)
+		}
 		fallback = "/index.php?$args"
 		phpBlock = `    location ~ \.php$ {
         fastcgi_pass unix:` + sock + `;
@@ -2043,4 +2129,38 @@ func intFromAny(v any, def int) int {
 		return n
 	}
 	return def
+}
+
+// siteHasWPConfig 这个站的根目录下有没有 WordPress 的配置文件。
+// 判断"装没装过 WordPress"只认这个：台账里的库记录建得比文件早，装到一半
+// 被打断时库在、文件不在，拿库记录当依据就会把用户锁在"已经装过"里。
+func siteHasWPConfig(root string) bool {
+	if strings.TrimSpace(root) == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(root, "wp-config.php"))
+	return err == nil && !fi.IsDir()
+}
+
+// dbBySiteName 台账里挂在这个站名下的库记录（外键是站名，不是站点 ID）。
+func dbBySiteName(name string) *Database {
+	if name == "" {
+		return nil
+	}
+	for i := range db.Dbs {
+		if db.Dbs[i].SiteName == name {
+			cp := db.Dbs[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
+// dbOrphanNote 删站后还有库留在台账里时说一句。库里的数据是网站的内容，
+// 跟着站一起删等于替用户做主删数据，所以只点出来、不替他删。
+func dbOrphanNote(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "。这个站的数据库 " + strings.Join(names, "、") + " 还留着（里头是网站数据）。要删去「数据库」页；要留，下次建同名站装 WordPress 会接着用它"
 }

@@ -326,3 +326,77 @@ func TestAppTargetUp(t *testing.T) {
 		t.Fatal("关掉了还判成通")
 	}
 }
+
+// 改应用：只改域名/端口不碰 systemd；改成"面板管着"失败时台账不能变；
+// 从"面板管着"改回"自己跑"要把服务撤掉、台账跟着改。
+func TestAppUpdate(t *testing.T) {
+	appTestEnv(t)
+	db.Apps = append(db.Apps, App{ID: 1, Name: "blog", Domain: "blog.example.com", Path: "/",
+		Target: "127.0.0.1:3000", Status: 1, Run: appSvcRunManual})
+
+	put := func(body map[string]any) map[string]any {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, "/api/apps/1/update", strings.NewReader(string(raw)))
+		req.SetPathValue("id", "1")
+		req = withSession(req, &Session{UID: 1, Username: "admin", Role: RoleAdmin})
+		w := httptest.NewRecorder()
+		apiAppUpdate(w, req)
+		var resp map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		return resp
+	}
+
+	// 1) 只改域名和端口：台账、配置都要跟着换，systemd 一律不碰
+	r := put(map[string]any{"domain": "www.blog.example.com", "path": "/", "target": "3001", "run": "manual"})
+	if r["code"].(float64) != 0 {
+		t.Fatalf("改域名该成功：%v", r["msg"])
+	}
+	if db.Apps[0].Domain != "www.blog.example.com" || db.Apps[0].Target != "127.0.0.1:3001" {
+		t.Fatalf("台账没改对：%+v", db.Apps[0])
+	}
+	if raw, _ := os.ReadFile(appLocalConf("blog")); !strings.Contains(string(raw), "proxy_pass http://127.0.0.1:3001;") {
+		t.Fatalf("配置没跟着换：\n%s", raw)
+	}
+
+	// 2) 改成"面板管着"，但这台机器没有 systemd：必须失败，且台账原样不动
+	r = put(map[string]any{"domain": "www.blog.example.com", "path": "/", "target": "3001",
+		"run": "service", "command": "/usr/bin/python3 -m http.server 3001", "workdir": "/tmp"})
+	if r["code"].(float64) == 0 {
+		t.Fatal("没有 systemd 的机器上不该改成纳管")
+	}
+	if db.Apps[0].Run != appSvcRunManual {
+		t.Fatalf("失败了台账不能变：%+v", db.Apps[0])
+	}
+
+	// 3) 原本纳管着，改回"自己跑"：要真的去停服务，台账跟着退回 manual
+	oldSvc, oldRun, oldPath, oldReady := appSvcSystemctl, appSvcRun, appSvcUnitPathFn, appSvcSystemdReady
+	defer func() {
+		appSvcSystemctl, appSvcRun, appSvcUnitPathFn, appSvcSystemdReady = oldSvc, oldRun, oldPath, oldReady
+	}()
+	// 沙箱里没有 systemd，撤服务会直接返回；这一条要验的是"撤的动作有没有真去做"，
+	// 所以把它说成有 systemd，其余出口一个个顶掉
+	appSvcSystemdReady = func() bool { return true }
+	touched := 0
+	appSvcSystemctl = func(args ...string) (string, int, error) { touched++; return "", 0, nil }
+	appSvcRun = func(bin string, args ...string) (string, int, error) { return "", 0, nil }
+	appSvcUnitPathFn = func(name string) string { return filepath.Join(DataDir, "unit-"+name) }
+	db.Apps[0].Run = appSvcRunService
+	db.Apps[0].Command = "/usr/bin/sleep 60"
+	db.Apps[0].WorkDir = "/tmp"
+	if err := os.WriteFile(appSvcUnitPathFn("blog"), []byte("[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = put(map[string]any{"domain": "www.blog.example.com", "path": "/", "target": "3001", "run": "manual"})
+	if r["code"].(float64) != 0 {
+		t.Fatalf("改回自己跑该成功：%v", r["msg"])
+	}
+	if db.Apps[0].Run != appSvcRunManual || db.Apps[0].Command != "" {
+		t.Fatalf("台账该退回自己跑：%+v", db.Apps[0])
+	}
+	if touched == 0 {
+		t.Fatal("改回自己跑时要真去停服务")
+	}
+	if _, err := os.Stat(appSvcUnitPathFn("blog")); err == nil {
+		t.Fatal("单元文件该被删掉")
+	}
+}

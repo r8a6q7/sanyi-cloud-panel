@@ -42,7 +42,12 @@ type Site struct {
 	// PHPVersion 站点用哪个 PHP，例如 "8.3"。PHPEnabled=1 时必须有值，
 	// 空值一律当配置错误处理，不再回退到「随便找一个」。
 	PHPVersion string `json:"php_version"`
-	Status     int    `json:"status"`
+	// Isolated=1 表示这个站的 PHP 跑在自己的系统用户、自己的 php-fpm 池里
+	// （open_basedir 只放行它自己的目录）。0 表示跟以前一样，用全机共享的那个池。
+	// 只有建站时才会置 1，老站一律不动——改老站要改属主、换 socket、reload php-fpm，
+	// 做错一步那台机器上所有 PHP 站一起白屏。
+	Isolated int `json:"isolated,omitempty"`
+	Status   int `json:"status"`
 	// ForceHTTPS 只让 https 访问：80 上的请求 301 过去。
 	// 没证书的站这个开关不生效——硬跳过去只会给用户一串安全警告。
 	ForceHTTPS int `json:"force_https,omitempty"`
@@ -94,6 +99,15 @@ type App struct {
 	Target    string `json:"target"` // 127.0.0.1:端口
 	Status    int    `json:"status"`
 	CreatedAt string `json:"created_at"`
+
+	// 下面三项只在 Run == "service" 时有意义（Run 为空按 manual 算，兼容老台账）。
+	//   manual ：程序由用户自己起（nohup、screen、他自己的守护），面板只做反代。
+	//   service：面板生成一个 systemd 单元，负责开机自启、崩了自动拉起、能看日志能停。
+	// 分这两种是因为"我自己的程序我知道怎么起"和"你帮我管着别死"是两回事，
+	// 不能替用户拍板。
+	Run     string `json:"run,omitempty"`
+	Command string `json:"command,omitempty"` // 启动命令，第一个词必须是绝对路径
+	WorkDir string `json:"workdir,omitempty"` // 工作目录
 }
 
 type Database struct {

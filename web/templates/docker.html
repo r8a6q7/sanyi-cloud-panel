@@ -100,11 +100,11 @@
   <div class="text-muted card-body">
     <p style="margin:0 0 12px">面板能帮你<b>看、启动、停止、重启</b>。新建容器还得敲一条命令（就一条，复制粘贴改个名字），跑完回这页刷新，它就会出现在上面的列表里。</p>
     <p style="margin:0 0 6px"><b class="text-body">① 跑个 Nginx 网站试试</b>（浏览器开 你的IP:8080 能看到 Nginx 欢迎页）</p>
-    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mynginx -p 8080:80 nginx</pre>
+    <pre class="mono code-block">docker run -d --name mynginx -p 8080:80 nginx</pre>
     <p style="margin:14px 0 6px"><b class="text-body">② 跑个 Redis 缓存</b>（WordPress 装缓存插件时才用得上）</p>
-    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name myredis -p 6379:6379 redis</pre>
+    <pre class="mono code-block">docker run -d --name myredis -p 6379:6379 redis</pre>
     <p style="margin:14px 0 6px"><b class="text-body">③ 跑个 MySQL</b>（密码记得改，别直接用示例的）</p>
-    <pre class="mono" style="background:var(--code-bg);border:1px solid var(--border-soft);padding:10px;border-radius:8px;overflow:auto;font-size:13px">docker run -d --name mydb -e MYSQL_ROOT_PASSWORD=换成你的密码 -p 3307:3306 mysql:8</pre>
+    <pre class="mono code-block">docker run -d --name mydb -e MYSQL_ROOT_PASSWORD=换成你的密码 -p 3307:3306 mysql:8</pre>
     <p style="margin:12px 0 0;font-size:13px">这几个命令里：<b>--name</b> 是给盒子起名字，<b>-p 外面:里面</b> 是把端口露出来（写 8080 就访问 8080），<b>最后那个词</b> 是用哪个镜像。</p>
   </div>
 </div>

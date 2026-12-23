@@ -657,6 +657,12 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/files/unzip" {
 		return true
 	}
+	// 提上一层：跟解压同一类活（一次 rename 一整棵树），而且 handler 自己要拿
+	// 写锁记一条操作日志——外层再套写锁就是同一把锁重入，当场自锁死。
+	// 这条是真机上撞出来的：文件搬完了、响应回不来、之后所有请求全部等锁超时。
+	if method == http.MethodPost && path == "/api/files/lift" {
+		return true
+	}
 	// 导出备份（打包成 zip）：几份几百兆，边打边发；台账只在校验编号时读一眼、
 	// 最后记一条日志。占了全局锁就是"有人在下载备份，全站等它"。
 	if method == http.MethodGet && path == "/api/backups/export" {
@@ -1051,14 +1057,22 @@ func newServer() *http.ServeMux {
 	// API - 网站
 	mux.HandleFunc("GET /api/apps", apiAuth(adminOnly(apiAppList)))
 	mux.HandleFunc("POST /api/apps", apiAuth(adminOnly(apiAppCreate)))
+	mux.HandleFunc("POST /api/apps/{id}/update", apiAuth(adminOnly(apiAppUpdate)))
 	mux.HandleFunc("POST /api/apps/{id}/delete", apiAuth(adminOnly(apiAppDelete)))
 	mux.HandleFunc("POST /api/apps/{id}/republish", apiAuth(adminOnly(apiAppRepublish)))
+	mux.HandleFunc("GET /api/apps/{id}/service", apiAuth(adminOnly(apiAppServiceState)))
+	mux.HandleFunc("POST /api/apps/{id}/service/{action}", apiAuth(adminOnly(apiAppServiceAction)))
+	mux.HandleFunc("GET /api/apps/{id}/service/logs", apiAuth(adminOnly(apiAppServiceLogs)))
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
 	// PHP 设置页：读/改 php.ini 和进程池。改系统文件的活，只给管理员
 	mux.HandleFunc("GET /api/php/settings", apiAuth(adminOnly(apiPHPSettings)))
 	mux.HandleFunc("POST /api/php/settings", apiAuth(adminOnly(apiPHPSettingsSave)))
 	// 模拟一台机器：只算不回写。买机/迁机前先看看"32 核 64G 会配成什么样"
 	mux.HandleFunc("POST /api/capacity/preview", apiAuth(adminOnly(apiCapacityPreview)))
+	// 数据库容量：账上给多少 vs 实际跑着多少；写进配置；重启让它生效（重启要人点）
+	mux.HandleFunc("GET /api/capacity/db", apiAuth(adminOnly(apiDBCapacityStatus)))
+	mux.HandleFunc("POST /api/capacity/db/apply", apiAuth(adminOnly(apiDBCapacityApply)))
+	mux.HandleFunc("POST /api/capacity/db/restart", apiAuth(adminOnly(apiDBCapacityRestart)))
 	mux.HandleFunc("GET /api/php/extensions", apiAuth(adminOnly(apiPHPExtList)))
 	mux.HandleFunc("POST /api/php/extensions", apiAuth(adminOnly(apiPHPExtInstall)))
 	// 装一个新 PHP 版本：装系统包，只给管理员，并且受系统操作闸门管
@@ -1154,6 +1168,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/files/rename", apiAuth(filesGate(apiFilesRename)))
 	mux.HandleFunc("POST /api/files/upload", apiAuth(filesGate(apiFilesUpload)))
 	mux.HandleFunc("POST /api/files/unzip", apiAuth(filesGate(apiFilesUnzip)))
+	mux.HandleFunc("POST /api/files/lift", apiAuth(filesGate(apiFilesLift)))
 	mux.HandleFunc("GET /api/files/download", apiAuth(filesGate(apiFilesDownload)))
 
 	// API - 回收站

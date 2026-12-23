@@ -61,11 +61,22 @@ func publishNginx(name, localConf string) error {
 	}
 
 	// 2. 校验配置；失败就把原先那份放回去，保留 nginx 原状。
+	//    有一种失败能自己救：面板自己的兜底页正占着 80 默认位，而这份配置也要占
+	//    （无域名站靠 IP 直接访问）。兜底是面板生成的文件，让它让位就过了。
+	//    不能让用户去 conf.d 里给文件改名——他改完，面板下一次还会照样写回来，
+	//    于是每建一个 80 站、每恢复一个站都得再改一遍。
 	out, code, err := runRoot("nginx", []string{"-t"}, nginxOpTimeout)
 	if ok, _ := judgeNginxConf(out, err == nil && code == 0); !ok {
-		log.Printf("nginx -t 没通过（原始输出）：%s", firstLine(out))
-		undo()
-		return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", explainNginxErr(out))
+		if name != defaultConfName && isDuplicateDefaultServer(out) && panelDefaultHolds80() {
+			if _, yerr := writeDefaultConf(false); yerr == nil {
+				out, code, err = runRoot("nginx", []string{"-t"}, nginxOpTimeout)
+			}
+		}
+		if ok, _ := judgeNginxConf(out, err == nil && code == 0); !ok {
+			log.Printf("nginx -t 没通过（原始输出）：%s", firstLine(out))
+			undo()
+			return fmt.Errorf("nginx 配置校验没通过，已撤回改动：%s", explainNginxErr(out))
+		}
 	}
 
 	// 3. 平滑重载，并且验真：reload 的退出码只说明"信号送到了"，
@@ -140,6 +151,21 @@ func reloadNginxRaw() error {
 	return fmt.Errorf("配置已就位，但 nginx 没在运行，启动它：先执行 nginx 或 systemctl start nginx")
 }
 
+// isDuplicateDefaultServer nginx -t 的报错是不是"两份配置抢同一个默认位"。
+func isDuplicateDefaultServer(out string) bool {
+	return strings.Contains(strings.ToLower(out), "duplicate default server")
+}
+
+// panelDefaultHolds80 面板自己那份兜底配置现在正占着 80 的默认位。
+// 这种情况面板能自己让位，不该让用户去改文件名。
+func panelDefaultHolds80() bool {
+	b, err := os.ReadFile(systemNginxConf(defaultConfName)) // #nosec G304 -- 固定目录下的固定文件名
+	if err != nil {
+		return false
+	}
+	return confHasDefaultServer(string(b))
+}
+
 // explainNginxErr 把 nginx 那句英文翻成"出了什么事、怎么办"。
 // 直接甩 "a duplicate default server for 0.0.0.0:80 in /etc/nginx/conf.d/sanyi-mywp.conf"
 // 给用户，等于什么都没说——他既不知道这是什么，也不知道该删哪个文件。
@@ -147,7 +173,7 @@ func explainNginxErr(out string) string {
 	low := strings.ToLower(out)
 	switch {
 	case strings.Contains(low, "duplicate default server"):
-		return "有两个站点在抢同一个 80 端口的默认位。多半是上一版面板留下的旧配置还占着（/etc/nginx/conf.d/ 里 sanyi-开头那个），把它的文件名加个 .off 后缀停掉再试"
+		return "有两份配置都抢着占 80 的默认位（谁拿 IP 直接访问，就打开谁）。面板自己的兜底页会自动让位，再点一次多半就过了；要是还不过，就是机器上还有别处留下的旧配置占着——把 /etc/nginx/conf.d 里 sanyi- 开头的那份不认识的配置改名加个 .off 后缀停掉再试"
 	case strings.Contains(low, "cannot load certificate") || strings.Contains(low, "bio_new_file"):
 		return "有个站点配置引用的证书文件已经不在了（重装面板后最常见）。把那个旧配置停掉，或者重新申请一次证书"
 	case strings.Contains(low, "unknown directive"):
@@ -236,7 +262,7 @@ func refreshSiteConfsForDomain(domain string) error {
 		if port == 0 {
 			port = 80
 		}
-		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
+		conf, err := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -285,7 +311,7 @@ func syncSiteConfsWithCerts() (fixed int) {
 		if port == 0 {
 			port = 80
 		}
-		conf, rerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
+		conf, rerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), port, s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 		if rerr != nil {
 			continue
 		}

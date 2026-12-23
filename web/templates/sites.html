@@ -103,7 +103,7 @@
           </td>
           <td>
             <div class="mono text-xs">{{.RootPath}}</div>
-            <div class="text-xs text-muted mt-1">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span class="text-danger">PHP 版本没设</span>{{end}}{{else}}没开 PHP{{end}}</div>
+            <div class="text-xs text-muted mt-1">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span class="text-danger">PHP 版本没设</span>{{end}}{{if .Isolated}} · <span class="text-info">独立运行</span>{{end}}{{else}}没开 PHP{{end}}</div>
             {{if and (not .Domain) (ne .Port 80)}}<div class="text-warn text-xs mt-1" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
           </td>
           <td>
@@ -345,6 +345,9 @@ async function openAddSite() {
       { name: "php_enabled", label: "要不要 PHP", type: "select", value: "0", advanced: true, options: [{ value: "0", label: "不要，普通网页就够" }, { value: "1", label: "要（装 WordPress 这类程序才需要）" }] },
       { name: "php_version", label: "用哪个 PHP 版本", type: "select", value: phpDefault(), advanced: true,
         options: phpOptions(), hint: "上面选了「要」才生效。本机装了几个版本就列几个，没装的不会出现" },
+      { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: "1", advanced: true,
+        options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
+        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
       { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
     ].concat(ownerField),
     onSubmit: async (data) => {
@@ -676,29 +679,31 @@ const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
 
 function healthRow(h, it) {
   const color = HEALTH_COLOR[it.status] || "#6b7280";
-  const canFix = it.key === "uploads" && it.status === "bad";
-  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border,#e5e7eb)">
+  const fixAction = it.key === "owners" ? "own" : (it.key === "uploads" ? "perms" : "");
+  const canFix = !!fixAction && it.status === "bad";
+  const fixWord = it.key === "owners" ? "整站归一" : "修一下权限";
+  return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
     <div class="grow">
       <div style="font-weight:600;color:${color}">${Sanyi.esc(it.label)}
         <span style="font-weight:400;font-size:12px;color:#6b7280">· ${HEALTH_WORD[it.status] || ""}</span>
       </div>
-      <div style="font-size:13px;color:var(--text-2,#374151);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
+      <div style="font-size:13px;color:var(--text-2);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
       ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
       <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
-        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixUploadPerms(${h.site_id}, this)">修一下权限</button>` : ""}
+        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixSitePerms(${h.site_id}, this, '${fixAction}')">${fixWord}</button>` : ""}
         ${it.status !== "ok" && !canFix && it.page ? `<a class="btn btn-sm" href="${it.page}">去处理</a>` : ""}
       </div>
     </div>
   </div>`;
 }
 
-async function fixUploadPerms(siteId, btn) {
+async function fixSitePerms(siteId, btn, action) {
   btn.disabled = true;
   btn.textContent = "正在改…";
   try {
     // 接口改完会直接回一份新体检，拿它重画，不用再求一次
-    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: "perms" });
+    const h = await Sanyi.api(`/api/sites/${siteId}/health/fix`, "POST", { action: action || "perms" });
     const list = document.getElementById("health-list");
     if (list && h && h.items) { renderHealth(h, list); } else {
       if (list) await loadHealth(siteId, list);

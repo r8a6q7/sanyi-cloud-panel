@@ -286,6 +286,41 @@ if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
 	fi
 fi
 
+# ---------- 8. 变量：引用了就得有定义，不许靠兜底糊过去 ----------
+# 栽过一次：--text-1、--bg-2、--danger、--line 这些从没定义过，
+# 页面上写 var(--line, #e3e6ee) 看着没事，其实一直走那个写死的浅灰兜底，
+# 暗色主题下白底浅边贴在暗色页面上，很久没人发现。
+# 所以：引用必须对得上定义；带兜底的写法一律不许——兜底就是在掩盖变量缺失。
+if [ -f web/static/css/style.css ]; then
+	grep -o -- '--[a-zA-Z0-9_-]*:' web/static/css/style.css | tr -d ':' | sort -u > /tmp/doccheck_vars_def.txt
+	grep -roh -- 'var(--[a-zA-Z0-9_-]*' web/templates web/static/js web/static/css \
+		| sed 's/^var(//' | sort -u > /tmp/doccheck_vars_use.txt
+	undef=$(comm -23 /tmp/doccheck_vars_use.txt /tmp/doccheck_vars_def.txt)
+	if [ -n "$undef" ]; then
+		echo "✗ 这些变量在用，但 style.css 里从来没定义过："
+		echo "$undef" | sed 's/^/     /'
+		echo "  补法：在 :root（和亮色主题）里补定义，或者改用已有的变量。"
+		fail=1
+	fi
+	fb=$(grep -rn -- 'var(--[a-zA-Z0-9_-]*,' web/templates web/static/js web/static/css 2>/dev/null | head -5)
+	if [ -n "$fb" ]; then
+		echo "✗ 不许写 var(--x, 兜底值)：兜底会把变量不存在这件事盖住："
+		echo "$fb" | sed 's/^/     /'
+		echo "  补法：变量存在就别兜底；不存在就去补定义或换已有变量。"
+		fail=1
+	fi
+fi
+
+# ---------- 9. 样式只许在 style.css：模板里不许再出现 <style> ----------
+# 说明书两页曾各在模板里塞一段 <style> 自造 --line/--card/--sub，
+# 跟主站两套变量平行，切主题时只有主站跟着变，这两页还是白底浅灰边。
+inline_style=$(grep -l '<style' web/templates/*.html 2>/dev/null)
+if [ -n "$inline_style" ]; then
+	echo "✗ 模板里又出现 <style> 块了（样式只许写在 style.css）："
+	echo "$inline_style" | sed 's/^/     /'
+	fail=1
+fi
+
 # ---------- 生成基线 ----------
 if [ "${1:-}" = "--baseline" ]; then
 	cp /tmp/doccheck_routes_now.txt "$ROUTES_BASE"

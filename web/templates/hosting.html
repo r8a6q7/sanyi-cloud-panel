@@ -27,14 +27,21 @@
 (function () {
   var root = document.getElementById("hosting-root");
 
+  // 正在改的那条应用；null 表示表单是"新建"状态
+  var editing = null;
+
   function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
 
   function render(d) {
     var apps = d.apps || [];
+    // 正在改的那条被别人删了（或者自己刚删掉），表单得退回新建，不然一点保存就是 404
+    if (editing && !apps.some(function (x) { return String(x.id) === String(editing.id); })) {
+      editing = null;
+    }
     var html = "";
 
     html += '<div class="mb-4 card">' +
-      '<div class="card-head"><h3>挂一个新应用</h3><span class="sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
+      '<div class="card-head"><h3 id="ap-form-title">挂一个新应用</h3><span class="sub" id="ap-form-sub">填完点「挂上去」，面板会当场发配置并让 nginx 校验</span></div>' +
       '<div class="card-body">' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 18px">' +
       '<div class="field"><label>名字（小写字母、数字、短横线）</label>' +
@@ -49,9 +56,24 @@
       '<div class="field"><label>后端端口</label>' +
       '<input id="ap-target" placeholder="3000" autocomplete="off" spellcheck="false">' +
       '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1</div></div>' +
+      '<div class="field"><label>这个程序谁来起</label>' +
+      '<select id="ap-run">' +
+      '<option value="manual">我自己跑</option>' +
+      '<option value="service">让面板管着</option>' +
+      "</select>" +
+      '<div class="hint">选「我自己跑」，面板只做转发，机器重启了程序要你自己起。<br>选「让面板管着」，面板建一个系统服务，开机自启、崩了 3 秒自己拉回来，用专用账号跑——不是 root，出事碰不到系统和别人的站</div></div>' +
+      "</div>" +
+      '<div id="ap-svc" hidden>' +
+      '<div class="field"><label>启动命令</label>' +
+      '<input id="ap-command" placeholder="/usr/bin/node /www/myapp/app.js" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">第一个词写程序的完整路径（<code>/usr/bin/node</code>，不是 <code>node</code>）。不能有换行、<code>%</code>、<code>$</code>；要跑多条命令请自己写成脚本</div></div>' +
+      '<div class="field"><label>工作目录</label>' +
+      '<input id="ap-workdir" placeholder="/www/myapp" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">程序启动时所在的文件夹。只能放在 /www、/opt、/srv、/home 下面</div></div>' +
       "</div>" +
       '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px">' +
       '<button class="btn btn-primary" id="ap-create">挂上去</button>' +
+      '<button class="btn btn-ghost" id="ap-cancel" hidden>不改了</button>' +
       '<span class="sub">只收 127.0.0.1，端口 1024 以上，避开 80/443 和面板端口</span>' +
       "</div></div></div>";
 
@@ -78,10 +100,15 @@
           '<br><span class="text-dim">访客地址：' + esc(url) + "</span>" +
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<button class="btn btn-sm" data-edit="' + a.id + '">改</button>' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
           '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
           "</div></div>" +
           '<div style="font-size:12px;color:var(--text-3);margin-top:8px">' + esc(upHint) + "</div>" +
+          (a.run === "service"
+            ? '<div class="svc-line" data-svc="' + a.id + '">' +
+              '<span class="sub">正在问进程状态…</span></div>'
+            : '<div class="svc-note">进程由你自己起，面板不碰它</div>') +
           "</div></div>";
       }).join("");
     }
@@ -95,9 +122,23 @@
 
     var btn = document.getElementById("ap-create");
     if (btn) btn.onclick = create;
+    var selRun = document.getElementById("ap-run");
+    var svcBox = document.getElementById("ap-svc");
+    if (selRun && svcBox) {
+      selRun.onchange = function () { svcBox.hidden = selRun.value !== "service"; };
+    }
+    root.querySelectorAll("[data-svc]").forEach(function (box) {
+      loadSvc(box.getAttribute("data-svc"), box);
+    });
     root.querySelectorAll("[data-del]").forEach(function (b) {
       b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name")); };
     });
+    root.querySelectorAll("[data-edit]").forEach(function (b) {
+      b.onclick = function () { startEdit(b.getAttribute("data-edit")); };
+    });
+    var cancel = document.getElementById("ap-cancel");
+    if (cancel) cancel.onclick = cancelEdit;
+    if (editing) fillForm(editing);
     root.querySelectorAll("[data-republish]").forEach(function (b) {
       b.onclick = function () { republish(b.getAttribute("data-republish"), b); };
     });
@@ -111,26 +152,147 @@
     }
   }
 
+  // 表单顶上那块，两张卡：既然是同一批字段，改的时候就把它们填回来。
+  // 名字不许改——系统服务名、专用账号、nginx 配置文件名全绑在它上面。
+  function fillForm(a) {
+    var set = function (id, v) {
+      var el = document.getElementById(id);
+      if (el) el.value = v == null ? "" : v;
+    };
+    set("ap-name", a.name);
+    set("ap-domain", a.domain);
+    set("ap-path", a.path);
+    set("ap-target", String(a.target || "").replace(/^127\.0\.0\.1:/, ""));
+    var sel = document.getElementById("ap-run");
+    if (sel) sel.value = a.run === "service" ? "service" : "manual";
+    var svc = document.getElementById("ap-svc");
+    if (svc) svc.hidden = a.run !== "service";
+    set("ap-command", a.command || "");
+    set("ap-workdir", a.workdir || "");
+    var nm = document.getElementById("ap-name");
+    if (nm) nm.disabled = true;
+    var btn = document.getElementById("ap-create");
+    if (btn) btn.textContent = "保存修改";
+    var title = document.getElementById("ap-form-title");
+    if (title) title.textContent = "改「" + a.name + "」";
+    var sub = document.getElementById("ap-form-sub");
+    if (sub) sub.textContent = "名字不能改；改完点「保存修改」，面板会当场换配置";
+    var c = document.getElementById("ap-cancel");
+    if (c) c.hidden = false;
+  }
+
+  function startEdit(id) {
+    Sanyi.api("/api/apps").then(function (d) {
+      var a = (d.apps || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!a) {
+        Sanyi.toast("找不到这条应用，刷新一下页面", "error");
+        return;
+      }
+      editing = a;
+      render(d);
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* 老浏览器不支持就算了 */ }
+    }).catch(function (e) { Sanyi.toast(e.message, "error"); });
+  }
+
+  function cancelEdit() {
+    editing = null;
+    load();
+  }
+
   async function create() {
     var btn = document.getElementById("ap-create");
     var body = {
-      name: document.getElementById("ap-name").value,
       domain: document.getElementById("ap-domain").value,
       path: document.getElementById("ap-path").value,
-      target: document.getElementById("ap-target").value
+      target: document.getElementById("ap-target").value,
+      run: (document.getElementById("ap-run") || {}).value || "manual"
     };
+    if (!editing) body.name = document.getElementById("ap-name").value;
+    if (body.run === "service") {
+      body.command = document.getElementById("ap-command").value;
+      body.workdir = document.getElementById("ap-workdir").value;
+    }
+    var url = editing ? "/api/apps/" + editing.id + "/update" : "/api/apps";
+    var wasEdit = !!editing;
     btn.disabled = true;
     var old = btn.textContent;
     btn.textContent = "在发配置…";
     try {
-      var d = await Sanyi.api("/api/apps", "POST", body);
-      Sanyi.toast("挂好了：" + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
+      var d = await Sanyi.api(url, "POST", body);
+      editing = null;
+      Sanyi.toast((wasEdit ? "改好了：" : "挂好了：") + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
       await load();
     } catch (e) {
       Sanyi.toast(e.message, "error");
       btn.disabled = false;
       btn.textContent = old;
     }
+  }
+
+  // 一条托管应用的进程状态：活着没有、吃了多少、自己拉起过几次。
+  // 「拉起过几次」必须露出来——程序反复崩溃自动重启，只显示"运行中"等于瞒报。
+  async function loadSvc(id, box) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/service");
+    } catch (e) {
+      box.innerHTML = '<span class="sub">问不到进程状态：' + esc(e.message) + "</span>";
+      return;
+    }
+    var st = d.state || {};
+    // 配色用现成的 tag-* 类，不在这里拼颜色：页面上的颜色必须只有一套来源
+    var word = "已停止", cls = "tag-gray";
+    if (st.sub === "running") { word = "运行中"; cls = "tag-green"; }
+    else if (st.active === "failed") { word = "启动失败"; cls = "tag-red"; }
+    else if (st.active === "activating") { word = "正在起"; cls = "tag-yellow"; }
+    var bits = ['<span class="tag ' + cls + '">' + word + "</span>"];
+    if (st.pid) bits.push('<span class="sub">进程 ' + st.pid + "，占 " + (st.mem_mb || 0) + " MB</span>");
+    if (st.mem_limit_mb > 0) bits.push('<span class="sub">上限 ' + st.mem_limit_mb + " MB</span>");
+    if (st.restarts > 0) {
+      bits.push('<span class="tag tag-yellow" title="说明它崩过，面板自动把它拉回来了">自己拉起过 ' + st.restarts + " 次</span>");
+    }
+    bits.push('<button class="btn btn-sm" data-act="start" data-id="' + id + '">启动</button>');
+    bits.push('<button class="btn btn-sm" data-act="stop" data-id="' + id + '">停止</button>');
+    bits.push('<button class="btn btn-sm" data-act="restart" data-id="' + id + '">重启</button>');
+    bits.push('<button class="btn btn-sm" data-log="' + id + '">看日志</button>');
+    // 没设内存上限要明说，不能让人以为有东西管着它的内存
+    if (d.mem_limit_note) {
+      bits.push('<div class="svc-note">' + esc(d.mem_limit_note) + "</div>");
+    }
+    box.innerHTML = bits.join(" ");
+    box.querySelectorAll("[data-act]").forEach(function (b) {
+      b.onclick = function () { svcAct(b.getAttribute("data-id"), b.getAttribute("data-act"), b); };
+    });
+    var lb = box.querySelector("[data-log]");
+    if (lb) lb.onclick = function () { showLog(id); };
+  }
+
+  async function svcAct(id, act, btn) {
+    btn.disabled = true;
+    try {
+      var d = await Sanyi.api("/api/apps/" + id + "/service/" + act, "POST", {});
+      Sanyi.toast(d || "好了", "success");
+      await load();
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+    }
+  }
+
+  async function showLog(id) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/service/logs?lines=200");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    await Sanyi.confirmDialog({
+      title: "最近 200 行日志",
+      hideCancel: true,
+      okText: "知道了",
+      message: '<div class="code-block log-box">' + esc(d.log) + "</div>",
+    });
   }
 
   async function republish(id, btn) {
@@ -146,7 +308,7 @@
   }
 
   async function del(id, name) {
-    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n你的程序本身不受影响。")) return;
+    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n面板托管的，会先把这个进程停掉再摘配置。")) return;
     try {
       await Sanyi.api("/api/apps/" + id + "/delete", "POST", {});
       Sanyi.toast("删了", "success");

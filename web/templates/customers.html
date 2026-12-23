@@ -218,7 +218,7 @@ async function loadNotices() {
     if (n.starts_at && n.ends_at) when = n.starts_at + " 至 " + n.ends_at;
     else if (n.starts_at) when = n.starts_at + " 起，一直有效";
     else if (n.ends_at) when = "从现在起，到 " + n.ends_at + " 止";
-    return '<div style="padding:10px 0;border-bottom:1px solid var(--line,#eee)">' +
+    return '<div style="padding:10px 0;border-bottom:1px solid var(--border-soft)">' +
       '<div style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between">' +
       '<div class="flex-1"><span class="tag ' + st.cls + '">' + Sanyi.esc(st.text) + '</span> ' +
       '<span class="sub" style="margin-left:6px">' + Sanyi.esc(when) + '</span>' +

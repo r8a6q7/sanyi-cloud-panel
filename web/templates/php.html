@@ -114,6 +114,7 @@
       "全机照这么配，PHP 一共能同时开 <b>" + b.children + " 个</b>进程。</div>" +
       (notes ? '<details class="mt-3"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-2)">这些数是怎么算出来的</summary>' +
         '<ul style="font-size:12px;color:var(--text-2);line-height:1.85;margin:8px 0 0;padding-left:20px">' + notes + "</ul></details>" : "") +
+      '<div class="db-cap-box" id="db-cap"></div>' +
       '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)">' +
       '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">' +
       "想换机器、或者打算买一台？填进去算算它会怎么配（只是算，不动这台机器）：</div>" +
@@ -165,6 +166,20 @@
       var capLine = "";
       if (cap && cap.available_mb > 0) {
         var budgetMb = cap.budget_mb || Math.floor(cap.available_mb * 0.8);
+        // 独立身份的站各有自己的池，占的进程是从同一块内存里出的。
+        // 不把这件事说出来，用户看到"建议 9 个"会以为是机器只能养 9 个，
+        // 转头又去建几个独立站，把预算撑爆。
+        var isoLine = "";
+        if (cap.isolated_children > 0) {
+          var isoNames = (cap.isolated_sites || []).map(function (x) {
+            return x.name + " 占 " + x.children + " 个";
+          }).join("、");
+          isoLine = "<br>这一版 PHP 一共能给 <b>" + (cap.pool_total || 0) + " 个</b>进程位，" +
+            "其中独立身份的站（各跑各的池）" + isoNames + "，一共占走 <b>" +
+            cap.isolated_children + " 个</b>，所以共用的这个池只剩 <b>" +
+            cap.suggest_max + " 个</b>。<br>" +
+            "<b>这个数已经扣过了。</b>照着填就行，别再按总数填一遍，那样等于把预算花两回。";
+        }
         capLine = '<div class="hint-box" style="margin-bottom:12px;line-height:1.85">' +
           "这台机器一共 <b>" + cap.total_mb + "M</b>，眼下还能用 <b>" + cap.available_mb + "M</b>；" +
           "按上面那本账分下来，能归 PHP 用的是 <b>" + budgetMb + "M</b>（系统、应急余量、数据库先各拿走自己那一份）。" +
@@ -174,12 +189,10 @@
                 ? "每个 PHP 进程空着占 " + cap.idle_mb + "M，真跑起网站按 <b>约 " + cap.per_worker_mb + "M</b> 算"
                 : "实测每个 PHP 进程吃 <b>约 " + cap.per_worker_mb + "M</b>") +
               (cap.workers ? "（现在开着 " + cap.workers + " 个）" : "")) + "。<br>" +
-          (d.budget && d.budget.pools && d.budget.pools.length === 1
-            ? "照上面那本账，「最多同时开」<b>建议 " + d.budget.pools[0].children + " 个</b>，" +
-              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。"
-            : "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
-              "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。") +
+          "照这个算，「最多同时开」<b>建议不超过 " + cap.suggest_max + " 个</b>，" +
+          "「开始先开几个」放在 <b>" + cap.suggest_spare + " 个</b>左右最稳。" +
           "填太大页面会拦下来，不让这台机器被自己压死。" +
+          isoLine +
           "</div>";
       }
       html += '<div class="mb-4 card">' +
@@ -226,12 +239,16 @@
         }).join("") + "</div>";
     }
 
-    html += '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">已经装好的：</div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+    // 47 个已装模块一排排铺在卡底，是纯噪音：要装东西的人看的是上面「没装」那几个，
+    // 已经装好的只需要知道"有、够用"。收进折叠块，点开能看全清单，一个不少。
+    html += '<details class="fold"><summary><b class="nowrap">已经装好的 ' + have.length + ' 个模块</b>不用管，点开能看清单</summary>' +
+      '<div class="fold-body"><div style="display:flex;flex-wrap:wrap;gap:8px">' +
       have.map(function (e) { return '<span class="tag tag-green">' + esc(e.name) + "</span>"; }).join("") +
-      "</div></div></div>";
+      "</div></div></details></div></div>";
 
     root.innerHTML = html;
+
+    loadDBCap();
 
     var sel = document.getElementById("php-ver");
     if (sel) sel.onchange = function () { load(this.value); };
@@ -244,6 +261,99 @@
     root.querySelectorAll("[data-install]").forEach(function (b) {
       b.onclick = function () { installExt(b); };
     });
+  }
+
+  // ─────────── 数据库容量：账上的数下发了没有 ───────────
+  // 上面这本账早就在算"数据库 730M、其中 410M 做缓存"，但机器上很可能还跑着发行版
+  // 默认的 128M。账上说了不做，用户就以为配好了——这比不提更糟。所以这块专门
+  // 把"账上要多少 / 配置文件里写着多少 / 现在跑着多少"三个数摆在一起。
+  var dbCapSeq = 0;
+
+  async function loadDBCap() {
+    var box = document.getElementById("db-cap");
+    if (!box) return;
+    var my = ++dbCapSeq;   // 快速切版本时，只认最后一次的回包
+    var d;
+    try {
+      d = await Sanyi.api("/api/capacity/db");
+    } catch (e) {
+      if (my !== dbCapSeq) return;
+      box.innerHTML = '<div class="db-cap-note">数据库这块没查成：' + esc(e.message) + "</div>";
+      return;
+    }
+    if (my !== dbCapSeq) return;
+    box.innerHTML = dbCapHtml(d);
+    var a = document.getElementById("db-cap-apply");
+    if (a) a.onclick = function () { dbCapApply(a); };
+    var rr = document.getElementById("db-cap-restart");
+    if (rr) rr.onclick = function () { dbCapRestart(rr); };
+  }
+
+  function dbCapHtml(d) {
+    if (!d || d.installed === false) return "";
+    var h = '<div><b>数据库这块</b>：账上分给它 <b>' + esc(d.budget_str) + "</b>，其中 <b>" +
+      esc(d.pool_want_str) + "</b> 拿来做缓存（buffer pool），最多同时开 <b>" + d.conns_want + "</b> 个连接。</div>";
+
+    if (d.live_error) {
+      return h + '<div class="db-cap-note warn-dot">' + esc(d.live_error) + "。等它跑起来了再看这里。</div>";
+    }
+    if (d.applied) {
+      return h + '<div class="db-cap-note">已经照这本账配好了，现在跑着的就是 <b>' + esc(d.live_pool_str) +
+        "</b>、" + d.live_conns + " 个连接。不用再动。</div>";
+    }
+
+    h += '<div class="db-cap-note">机器上现在跑着的是 <b>' + esc(d.live_pool_str) + "</b>、" + d.live_conns + " 个连接";
+    if (d.file_pool_mb === d.pool_want) {
+      h += "，配置里已经改成新值了，就差重启一下让它生效。</div>";
+      h += '<div class="db-cap-row">' +
+        '<button class="btn btn-primary btn-sm" id="db-cap-restart">现在重启数据库</button>' +
+        '<span class="sub">重启会让所有网站断几秒钟，起不来自动还原</span></div>';
+    } else {
+      h += "。缓存配小了，数据库就得天天读盘——内存越大的机器，这一项差得越多。</div>";
+      h += '<div class="db-cap-row">' +
+        '<button class="btn btn-sm" id="db-cap-apply">按这本账写进配置</button>' +
+        '<span class="sub">只改配置文件，不动正在跑的数据库</span></div>';
+    }
+    return h;
+  }
+
+  async function dbCapApply(btn) {
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "写着…";
+    try {
+      var res = await Sanyi.api("/api/capacity/db/apply", "POST", {});
+      Sanyi.toast((res && res.message) || "写进去了", "success");
+      await loadDBCap();
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
+    }
+  }
+
+  async function dbCapRestart(btn) {
+    var go = await Sanyi.confirmDialog({
+      title: "现在重启数据库？",
+      danger: true,
+      okText: "重启",
+      cancelText: "先不动",
+      message: "这一下所有网站的数据库会断几秒钟，正在提交表单或付款的访客可能失败。最好挑没人用的时候点。<br><br>" +
+        "如果真的起不来，面板会自动把配置还原成原来那份、再起一次，不会让你拿着一个连不上的数据库。",
+    });
+    if (!go) return;
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "重启中…";
+    try {
+      var res = await Sanyi.api("/api/capacity/db/restart", "POST", {});
+      Sanyi.toast((res && res.message) || "重启好了", "success");
+      await loadDBCap();
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      Sanyi.toast(e.message, "error");
+    }
   }
 
   async function load(ver) {
@@ -450,7 +560,7 @@
     if (inst.source_hint) {
       html += '<div style="font-size:12px;color:var(--text-2);line-height:1.75;margin-bottom:10px">' +
         "<b>面板不会替你加第三方源。</b>加错源可能把系统默认的 PHP 换掉，连带这台机器上所有网站一起挂。" +
-        "想要源里没有的版本，加完源再回来刷新：<pre style=\"background:var(--panel-2);border:1px solid var(--border-soft);border-radius:6px;padding:10px 12px;margin:8px 0 0;overflow:auto;font-size:11.5px;line-height:1.6\">" +
+        "想要源里没有的版本，加完源再回来刷新：<pre class=\"code-block\">" +
         esc(inst.source_hint) + "</pre></div>";
     }
 

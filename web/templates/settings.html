@@ -246,7 +246,7 @@
       <button class="btn btn-sm" onclick="loadLogs('login')">登录日志</button>
     </div>
   </div>
-  <div class="card-body table-wrap">
+  <div class="card-body table-wrap log-scroll">
     <table class="table">
       <thead><tr><th style="width:150px">时间</th><th>用户</th><th>动作</th><th>详情</th></tr></thead>
       <tbody id="log-body"></tbody>
@@ -308,8 +308,9 @@
             <span class="sub" id="alert-quiet-state"></span>
           </div>
 
-          <div class="mt-4 settings-group">
-            <h3>推到群里（可选）</h3>
+          <details class="fold-panel" id="fold-hook">
+            <summary><b>推到群里</b><span class="sub" id="fold-hook-hint">还没配，配了群里能收到</span></summary>
+            <div class="fold-panel-body">
             <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
               在飞书 / 钉钉 / 企业微信的群里加一个「群机器人」，把它的网址粘到这里。哪个平台都能认。
             </p>
@@ -318,10 +319,12 @@
               <button class="btn btn-sm" onclick="testAlert('webhook')">发个测试</button>
               <span class="sub" id="alert-hook-state"></span>
             </div>
-          </div>
+            </div>
+          </details>
 
-          <div class="mt-4 settings-group">
-            <h3>发到邮箱（可选）</h3>
+          <details class="fold-panel" id="fold-mail">
+            <summary><b>发到邮箱</b><span class="sub" id="fold-mail-hint">还没配，配了邮箱能收到</span></summary>
+            <div class="fold-panel-body">
             <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 8px">
               国内邮箱（QQ、163、阿里企业邮）要填的是<b>授权码</b>，不是你平时登录的密码，到邮箱设置里开「SMTP 服务」时会给。端口一般 465（SSL）或 587。
             </p>
@@ -354,7 +357,8 @@
               <span class="hint">用的是上面这套邮箱，不用再填一遍。「发给谁」那格是给你自己收的：证书快过期、每天的巡检摘要、停站抄送都发那儿。</span>
             </div>
             <div class="mt-3" id="mail-log-box"></div>
-          </div>
+            </div>
+          </details>
 
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
             <button class="btn btn-primary" onclick="saveAlertSettings()">保存告警设置</button>
@@ -582,13 +586,16 @@
               <tbody id="usage-tenant-rows"><tr><td class="text-muted" colspan="3">正在读…</td></tr></tbody>
             </table>
           </div>
-          <div class="mt-3 table-wrap">
+          <div class="mt-3 table-wrap log-scroll">
             <table class="table">
               <thead><tr><th>时间</th><th>谁</th><th>站点</th><th>动作</th><th>结果</th><th>慢不慢</th></tr></thead>
               <tbody id="audit-rows"><tr><td class="text-muted" colspan="6">正在读…</td></tr></tbody>
             </table>
           </div>
-          <button class="mt-3 btn btn-sm" onclick="loadAudit()">刷新一下</button>
+          <div class="row row-wrap mt-3">
+            <button class="btn btn-sm" onclick="loadAudit()">刷新一下</button>
+            <span class="sub">这页只看最近 20 条，更早的要用「读调用记录」那个接口按页翻</span>
+          </div>
         </div>
       </div>
     </div>
@@ -1446,6 +1453,13 @@ async function loadAlertSettings() {
   const hook = document.getElementById("alert-hook");
   if (hook) hook.value = d.webhook || "";
   document.getElementById("alert-hook-state").textContent = d.webhook_on ? "已填好" : "还没填";
+  // 配过的默认摊开：收起来不等于藏起来，别让人以为自己配的群机器人丢了
+  const fh = document.getElementById("fold-hook");
+  if (fh) {
+    fh.open = !!d.webhook_on;
+    const hh = document.getElementById("fold-hook-hint");
+    if (hh) hh.textContent = d.webhook_on ? "已经配了，出事会发到群里" : "还没配，配了群里能收到";
+  }
   document.getElementById("alert-mail-server").value = d.mail_server || "";
   document.getElementById("alert-mail-port").value = d.mail_port || "";
   document.getElementById("alert-mail-mode").value = d.mail_mode || "";
@@ -1455,6 +1469,12 @@ async function loadAlertSettings() {
   document.getElementById("alert-mail-pass").placeholder = d.mail_pass_set ? "已经存了，不改就空着" : "填授权码";
   document.getElementById("alert-mail-state").textContent =
     d.mail_on ? ("配好了，会发到 " + d.mail_to) : "还没配全";
+  const fm = document.getElementById("fold-mail");
+  if (fm) {
+    fm.open = !!d.mail_on;
+    const mh = document.getElementById("fold-mail-hint");
+    if (mh) mh.textContent = d.mail_on ? ("已经配了，发到 " + (d.mail_to || "你填的邮箱")) : "还没配，配了邮箱能收到";
+  }
 
   const at = document.getElementById("alert-at");
   at.textContent = d.checked_at ? ("上次查：" + d.checked_at) : "还没查过";
@@ -1617,7 +1637,7 @@ async function loadAISettings() {
       document.getElementById("ai-url-hint").textContent = "实际会请求：" + d.url_hint;
     }
     badge.textContent = d.ready ? "已配" : "没配";
-    badge.style.color = d.ready ? "var(--ok,#0f766e)" : "";
+    badge.style.color = d.ready ? "var(--green)" : "";
     if (!d.ready) st.textContent = "不填也没关系，面板别的地方都能用";
   } catch (e) {
     badge.textContent = "读不出来";
@@ -1693,15 +1713,15 @@ function aiChatBubble(kind, text) {
   const body = document.createElement("div");
   body.style.cssText = "max-width:86%;white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13.5px;padding:8px 11px;border-radius:10px;";
   if (kind === "user") {
-    body.style.background = "var(--primary,#2563eb)";
+    body.style.background = "var(--accent-2)";
     body.style.color = "#fff";
   } else if (kind === "note") {
     body.style.cssText = "max-width:86%;font-size:11.5px;color:var(--text-2);line-height:1.6;padding:0 2px";
   } else if (kind === "error") {
     body.style.background = "rgba(220,38,38,.08)";
-    body.style.color = "var(--danger,#b91c1c)";
+    body.style.color = "var(--red)";
   } else {
-    body.style.background = "var(--bg-2,#f3f4f6)";
+    body.style.background = "var(--panel-2)";
     body.style.color = "inherit";
   }
   // 一律用 textContent：模型回什么都当文字摆出来，不能当 HTML 插
@@ -1739,8 +1759,8 @@ function openAIChat() {
       </div>
       <div class="modal-body" style="padding:0">
         <div id="ai-chat-list" style="height:min(48vh,400px);overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px"></div>
-        <div style="border-top:1px solid var(--line,#e5e7eb);padding:10px 12px;display:flex;gap:8px;align-items:flex-end">
-          <textarea id="ai-chat-in" rows="2" placeholder="问它点事，回车发送，Shift+回车换行" style="flex:1;resize:none;font:inherit;font-size:13.5px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#e5e7eb);background:var(--bg,#fff);color:inherit"></textarea>
+        <div style="border-top:1px solid var(--border-soft);padding:10px 12px;display:flex;gap:8px;align-items:flex-end">
+          <textarea id="ai-chat-in" rows="2" placeholder="问它点事，回车发送，Shift+回车换行" style="flex:1;resize:none;font:inherit;font-size:13.5px;line-height:1.6;padding:8px 10px;border-radius:8px;border:1px solid var(--border-soft);background:var(--panel);color:inherit"></textarea>
           <button class="btn btn-primary" id="ai-chat-send">发送</button>
         </div>
         <div style="padding:0 12px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">

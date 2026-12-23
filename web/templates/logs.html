@@ -24,6 +24,7 @@
       <div class="log-tabs">
         <button type="button" class="log-tab active" data-type="access">访问日志</button>
         <button type="button" class="log-tab" data-type="error">错误日志</button>
+        <button type="button" class="log-tab" data-type="php" title="PHP 自己的报错：网站白屏、插件崩了先看这里">PHP 报错</button>
       </div>
       <input id="log-q" placeholder="只看含某个词的行，比如 404、wp-admin">
       <select id="log-lines" title="看多少行">
@@ -62,8 +63,10 @@ async function loadSites() {
     d.sites.forEach((s) => {
       const opt = document.createElement("option");
       const label = s.name + (s.domain ? "（" + s.domain + "）" : "");
-      const size = logType === "access" ? s.access_size : s.error_size;
-      const has = logType === "access" ? s.has_access : s.has_error;
+      const sz = { access: s.access_size, error: s.error_size, php: s.php_size };
+      const hz = { access: s.has_access, error: s.has_error, php: s.has_php };
+      const size = sz[logType] || "";
+      const has = hz[logType];
       opt.value = s.name;
       opt.textContent = label + (has ? " · " + size : " · 还没日志");
       sel.appendChild(opt);

@@ -442,7 +442,30 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 		}
 	}
 	s.Status = 1
-	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW})
+	// 这个站当初勾了独立运行环境：删站时池和专用用户一起撤了，现在要建回来。
+	// 顺序是先用池、再归位目录属主、最后才渲染配置——反过来的话配置里写的
+	// socket 还不存在，站建回来就是 502。
+	// 注意：sisoInstall 会 reload php-fpm，跟重建站本身一样是要花时间的活，
+	// 别把这段挪到持全局锁的地方去。
+	if s.Isolated == 1 && s.PHPEnabled == 1 {
+		if ierr := sisoInstall(s.Name, siteDocRoot(s), s.PHPVersion); ierr != nil {
+			return "", fmt.Errorf("站能建回来，但它的独立运行环境没建起来：%v", ierr)
+		}
+		if oerr := sisoOwnTree(siteDocRoot(s), s.Name); oerr != nil {
+			_ = sisoUninstall(s.Name, s.PHPVersion)
+			return "", oerr
+		}
+	}
+	// 这个站要占 80 默认位的话，兜底页得先让位。建站、改站两条路都有这一步，
+	// 回收站恢复以前漏了：兜底还占着 default_server，这份新配置也带一个，
+	// nginx -t 当场失败、配置被撤回，结果文件回来了站却接不回来——
+	// 客户站被误删之后恢复不了，等于丢业务。这里必须补上。
+	if strings.TrimSpace(s.Domain) == "" && sitePortOf(s) == 80 && shouldBeDefault80(s.Name) {
+		if yerr := yieldDefaultServer(); yerr != nil {
+			return "", fmt.Errorf("兜底页让不出 80 的默认位：%v", yerr)
+		}
+	}
+	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
 	if cerr != nil {
 		return "", cerr
 	}

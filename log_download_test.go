@@ -38,6 +38,14 @@ func TestLogrotateConfText(t *testing.T) {
 	if !strings.Contains(txt, "missingok") || !strings.Contains(txt, "notifempty") {
 		t.Error("轮转规则应该带 missingok 和 notifempty")
 	}
+	// 隔离站的 PHP 报错日志也要轮转：它也是日志，一个死循环插件能写到几个 G，
+	// 一样会把盘撑满。漏了这一条，等于前面白防。
+	if !strings.Contains(txt, sisoLogRoot+"/*/php-error.log") {
+		t.Errorf("轮转规则里少了隔离站的 PHP 报错日志\n%s", txt)
+	}
+	if !strings.Contains(txt, "maxsize 20M") {
+		t.Errorf("PHP 报错日志的上限不对\n%s", txt)
+	}
 }
 
 func TestEnsureLogrotateConfWritesFile(t *testing.T) {

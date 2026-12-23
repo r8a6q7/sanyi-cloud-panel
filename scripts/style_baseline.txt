@@ -12,7 +12,7 @@ cron 1
 customers 9
 dashboard 20
 databases 18
-docker 14
+docker 11
 files 0
 firewall 18
 help 0
@@ -20,7 +20,7 @@ hosting 12
 login 0
 logs 0
 migrate 17
-php 57
+php 56
 settings 82
 sites 80
 ssl 31

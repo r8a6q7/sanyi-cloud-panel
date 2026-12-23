@@ -175,7 +175,7 @@ func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
 	if err := regenerateSiteConf(site); err != nil {
 		problems = append(problems, "配置没重新发布（"+err.Error()+"），去「网站」页点一下保存就能修好")
 	}
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(site.Name, root); err != nil {
 		problems = append(problems, "文件属主没改过来（"+err.Error()+"），后台传图、写缓存可能会失败")
 	}
 	base := fmt.Sprintf("文件已盖回（%d 项，%d 项旧的进了回收站）", moved, trashed)
@@ -220,7 +220,7 @@ func regenerateSiteConf(site Site) error {
 		root = dr
 	}
 	conf, err := renderNginxConf(site.Name, site.Domain, root, site.Port,
-		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW})
+		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW, Sock: sitePHPSock(site)})
 	if err != nil {
 		return err
 	}

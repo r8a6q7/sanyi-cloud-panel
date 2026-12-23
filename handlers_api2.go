@@ -1806,11 +1806,41 @@ func apiSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, nil, "密码修改成功，请重新登录")
 }
 
+// settingsLogRows 是设置页日志卡一次给多少条。卡头上写的就是「最近 50 条」，
+// 接口以前把整本台账全塞过去：测试机攒到 183 条，这一张卡就撑出十几屏，
+// 改个密码得先滚过一整墙日志，页面看着就乱。
+const settingsLogRows = 50
+
 func apiSettingsLogs(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("type")
+	storeMu.RLock()
 	if kind == "operation" {
-		okJSON(w, db.Ops, "ok")
+		rows := lastRowsDesc(db.Ops, settingsLogRows)
+		storeMu.RUnlock()
+		okJSON(w, rows, "ok")
 		return
 	}
-	okJSON(w, db.Logins, "ok")
+	rows := lastRowsDesc(db.Logins, settingsLogRows)
+	storeMu.RUnlock()
+	okJSON(w, rows, "ok")
+}
+
+// lastRowsDesc 取切片末尾 n 条，并按「最后发生的排最前」返回。
+// 日志是顺着发生顺序往后 append 的，原样给前端最旧的在最上面，
+// 想看刚才干了啥得一直滚到底。卡头写的是「最近」，那就把最近的放最上面。
+// 返回空切片而不是 nil：序列化成 [] 前端不会炸，null 会。
+func lastRowsDesc[T any](s []T, n int) []T {
+	out := []T{}
+	if n <= 0 || len(s) == 0 {
+		return out
+	}
+	start := len(s) - n
+	if start < 0 {
+		start = 0
+	}
+	out = make([]T, 0, len(s)-start)
+	for i := len(s) - 1; i >= start; i-- {
+		out = append(out, s[i])
+	}
+	return out
 }

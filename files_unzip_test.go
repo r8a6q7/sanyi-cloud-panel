@@ -513,6 +513,26 @@ func TestSiteHomeHint(t *testing.T) {
 	}
 }
 
+// 压缩包自己躺在解压目标里（上传完当场解压，zip 就在旁边），
+// 不能因为"目录里还有个文件"就把"首页藏在子目录"的提醒吞掉。
+func TestSiteHomeHintIgnoresArchiveFile(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(filepath.Join(dst, "官网"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dst, "官网", "index.html"), []byte("hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(dst, "官网.zip"), []byte("PK"), 0o644)
+	if h := siteHomeHint(dst); h == "" {
+		t.Fatal("压缩包在场时，首页藏在子目录里的提醒被吞了")
+	}
+	// 真有别的文件（不是压缩包）时仍然不唠叨，保持原来的严格
+	_ = os.WriteFile(filepath.Join(dst, "readme.txt"), []byte("x"), 0o644)
+	if h := siteHomeHint(dst); h != "" {
+		t.Fatalf("目录里还有别的文件，不该提醒：%q", h)
+	}
+}
+
 // 空包或只有空文件夹的包：新建出来的"同名文件夹"要收回去，不能留个空壳子。
 func TestUnzipEmptyPackageCleansNewFolder(t *testing.T) {
 	root := testSite(t)
@@ -554,5 +574,100 @@ func TestUnzipReportsFileCount(t *testing.T) {
 	}
 	if resp.Data.Files != 3 {
 		t.Fatalf("文件数报错了：想要 3，拿到 %d（%s）", resp.Data.Files, w.Body.String())
+	}
+}
+
+func liftReq(t *testing.T, body map[string]any) *http.Request {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	r := httptest.NewRequest("POST", "/api/files/lift", bytes.NewReader(b))
+	r.Header.Set("Content-Type", "application/json")
+	return withAdmin(r)
+}
+
+// 客户发来的包多套了一层文件夹：点「帮我提上来」，东西上来了，空壳也撤了。
+func TestFilesLiftMovesContentsUp(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(filepath.Join(dst, "官网", "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dst, "官网", "index.html"), []byte("hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(dst, "官网", "css", "a.css"), []byte("x"), 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesLift(w, liftReq(t, map[string]any{"path": "mysite", "sub": "官网"}))
+	if w.Code != 200 {
+		t.Fatalf("上提失败：%s", w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dst, "index.html")); err != nil {
+		t.Fatal("首页没提上来")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "css", "a.css")); err != nil {
+		t.Fatal("子目录没提上来")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "官网")); !os.IsNotExist(err) {
+		t.Fatal("搬空了该把壳撤掉")
+	}
+}
+
+// 名字里带斜杠、点点、隐藏名的，一律不认——这是唯一能靠名字往上走的地方。
+func TestFilesLiftRefusesBadNames(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(filepath.Join(dst, "官网"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dst, "官网", "index.html"), []byte("hi"), 0o644)
+	for _, bad := range []string{"..", "a/b", "a\\b", ".sanyi-unzip-x", ""} {
+		w := httptest.NewRecorder()
+		apiFilesLift(w, liftReq(t, map[string]any{"path": "mysite", "sub": bad}))
+		if !strings.Contains(w.Body.String(), "不对") {
+			t.Fatalf("名字 %q 该拒：%s", bad, w.Body.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dst, "官网", "index.html")); err != nil {
+		t.Fatal("被拒的时候不该动文件")
+	}
+}
+
+// 里面没有首页就别搬：搬上来照样打不开，先让人看清楚包里是什么。
+func TestFilesLiftRefusesNoHome(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(filepath.Join(dst, "资料"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dst, "资料", "a.txt"), []byte("x"), 0o644)
+	w := httptest.NewRecorder()
+	apiFilesLift(w, liftReq(t, map[string]any{"path": "mysite", "sub": "资料"}))
+	if !strings.Contains(w.Body.String(), "没找到首页") {
+		t.Fatalf("没有首页不该动：%s", w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dst, "资料", "a.txt")); err != nil {
+		t.Fatal("拒绝的时候不该动文件")
+	}
+}
+
+// 解压报提示的同时要告诉前端该提哪一层，不然按钮没法干活。
+func TestUnzipReturnsLiftSub(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pkg := makeZip(t, map[string]string{"官网/index.html": "hi"})
+	data, _ := os.ReadFile(pkg)
+	_ = os.WriteFile(filepath.Join(dst, "B.zip"), data, 0o644)
+
+	w := httptest.NewRecorder()
+	apiFilesUnzip(w, unzipReq(t, map[string]any{"path": "mysite/B.zip", "to": "mysite"}))
+	out := readJSON(t, w)
+	dataMap, _ := out["data"].(map[string]any)
+	if dataMap["lift_sub"] != "官网" {
+		t.Fatalf("没给出 lift_sub：%s", w.Body.String())
+	}
+	if _, ok := dataMap["hint"]; !ok {
+		t.Fatalf("光有 lift_sub 没 hint：%s", w.Body.String())
 	}
 }
