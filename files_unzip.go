@@ -319,7 +319,10 @@ func siteHomeHint(dstAbs string) string {
 	for _, e := range ents {
 		if e.IsDir() {
 			dirs = append(dirs, e.Name())
-		} else {
+		} else if archiveKind(e.Name()) == "" {
+			// 压缩包自己就躺在这个目录里（刚上传、刚解压），不能算"别的文件"。
+			// 算进去的话，"只有唯一一个子目录"这个条件永远不成立，
+			// 提示永远出不来——用户看到的是"解好了"，打开首页 403。
 			fileOnly++
 		}
 	}

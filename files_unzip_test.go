@@ -513,6 +513,26 @@ func TestSiteHomeHint(t *testing.T) {
 	}
 }
 
+// 压缩包自己躺在解压目标里（上传完当场解压，zip 就在旁边），
+// 不能因为"目录里还有个文件"就把"首页藏在子目录"的提醒吞掉。
+func TestSiteHomeHintIgnoresArchiveFile(t *testing.T) {
+	root := testSite(t)
+	dst := filepath.Join(root, "mysite")
+	if err := os.MkdirAll(filepath.Join(dst, "官网"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dst, "官网", "index.html"), []byte("hi"), 0o644)
+	_ = os.WriteFile(filepath.Join(dst, "官网.zip"), []byte("PK"), 0o644)
+	if h := siteHomeHint(dst); h == "" {
+		t.Fatal("压缩包在场时，首页藏在子目录里的提醒被吞了")
+	}
+	// 真有别的文件（不是压缩包）时仍然不唠叨，保持原来的严格
+	_ = os.WriteFile(filepath.Join(dst, "readme.txt"), []byte("x"), 0o644)
+	if h := siteHomeHint(dst); h != "" {
+		t.Fatalf("目录里还有别的文件，不该提醒：%q", h)
+	}
+}
+
 // 空包或只有空文件夹的包：新建出来的"同名文件夹"要收回去，不能留个空壳子。
 func TestUnzipEmptyPackageCleansNewFolder(t *testing.T) {
 	root := testSite(t)
