@@ -136,9 +136,7 @@ func runRestoreSteps(r *http.Request, xdir string, man *backupManifest) []import
 			// 台账里记着这个库、机器上其实已经没了（客户手删过、或者换了台机器恢复）。
 			// 不管的话就是往一个不存在的库里灌：一句"没导回去"，谁也看不出去哪儿修。
 			if !dbExistsOnServer(d.Name) {
-				if _, cerr := createDatabaseManual(createDatabaseInput{
-					Name: rec.Name, Account: rec.Account, Password: rec.Password, SiteName: rec.SiteName,
-				}); cerr != nil {
+				if cerr := recreateDatabaseFromRecord(*rec); cerr != nil {
 					steps = append(steps, importStep{"db", d.Name, false, "这台机器上已经没有这个库了，重建也没成：" + cerr.Error()})
 					continue
 				}

@@ -439,3 +439,35 @@ func apiDatabasesPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	okJSON(w, nil, msg)
 }
+
+// recreateDatabaseFromRecord 台账里记着这个库、机器上却已经没有它了（客户手删过、
+// 或者换了台机器恢复），按台账原来的账号密码重建一个空库，好让备份的数据灌回去。
+//
+// 不走 createDatabaseManual：那个函数见到同名就拒，是防用户手填重名用的；
+// 这里重名的正是它自己，必须放行。台账不改一个字段——库还是那个库，只是外壳重建。
+// 调用方可能已在 storeGuard 写锁里，所以这里不 save。
+func recreateDatabaseFromRecord(rec Database) error {
+	if err := ensureMariaDBOnly(); err != nil {
+		return err
+	}
+	stmts := []string{
+		fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", rec.Name),
+	}
+	// 老台账里可能没记账号（早期手工加的库），没账号就只建库，不碰用户
+	if strings.TrimSpace(rec.Account) != "" {
+		escPass := sqlEscape(rec.Password)
+		stmts = append(stmts,
+			fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';", rec.Account, escPass),
+			fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';", rec.Account, escPass),
+			fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';", rec.Name, rec.Account),
+			"FLUSH PRIVILEGES;",
+		)
+	}
+	for i, sql := range stmts {
+		if _, code, err := runRootStdinText("mariadb", []string{"--default-character-set", "utf8mb4"},
+			sql, acmeOtherTimeout); err != nil || code != 0 {
+			return fmt.Errorf("建库没成功（第 %d 步），请检查数据库服务是否正常", i+1)
+		}
+	}
+	return nil
+}
