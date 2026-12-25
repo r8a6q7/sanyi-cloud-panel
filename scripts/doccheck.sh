@@ -185,7 +185,9 @@ fi
 # ---------- 3. 页面 ↔ 左侧导航 一一对应 ----------
 # 页面加了、导航没加，用户就永远找不到它；导航里指到一个不存在的页面，点了就 404。
 # 这两头都靠这一条卡住，不靠谁记得去补。
-NO_NAV="login agree 404 500 base client_base client_sites client_renewals client_help"
+# customers：入口按 D-20261223-14 摘了（页面与接口封存，等有付费客户再开），
+# 它现在"页面在、菜单不在"是故意的，别当成漏配。
+NO_NAV="login agree 404 500 base client_base client_sites client_renewals client_help customers"
 grep -o 'href="/[a-z0-9_-]*" class="nav-item' web/templates/base.html \
 	| sed 's|href="/||; s|" class="nav-item$||' | sort -u > /tmp/doccheck_nav.txt
 

@@ -76,7 +76,7 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归属 · 到期</th>{{end}}<th class="text-right">操作</th></tr>
+        <tr><th>网站 / 域名</th><th>SSL 证书</th><th>放哪 · 端口 · PHP</th><th>现在</th>{{if .IsAdmin}}<th>归谁管 · 到期</th>{{end}}<th class="text-right">操作</th></tr>
       </thead>
       <tbody>
         {{range .Sites}}
@@ -117,7 +117,9 @@
           </td>
           {{if $.IsAdmin}}
           <td class="nowrap text-xs">
-            <div><b>{{customerName .CustomerID}}</b></div>
+            {{/* 客户名只在真挂了客户时才写（D-20261223-14）。绑定入口已摘，这条永远是「没挂客户」，
+                 摆在列表里只会让人以为功能坏了。 */}}
+            {{if .CustomerID}}<div><b>{{customerName .CustomerID}}</b></div>{{end}}
             {{if .ExpiresAt}}
               <div style="margin-top:2px;{{if eq .SuspendedBy "expired"}}color:#c0392b{{else}}color:var(--text-2){{end}}">到期 {{.ExpiresAt}}</div>
             {{else}}
@@ -138,8 +140,8 @@
               {{end}}
               <button class="btn btn-sm" title="AI 把做好的网页传上来，你点头才换到线上；换坏了还能退回上一版" onclick="aiDeployPanel({{.ID}}, this.dataset.name)" data-name="{{.Name}}">AI 发布</button>
               <button class="btn btn-sm" onclick="editSite({{.ID}})">设置</button>
-              <button class="btn btn-sm" title="把站点挂到客户名下，或解绑" onclick="bindCustomer({{.ID}}, {{.CustomerID}})">客户</button>
-              <button class="btn btn-sm" title="线下收了钱，在这儿登记一笔，到期自动后推" onclick="renewSite({{.ID}})">续费</button>
+              {{/* 「客户」「续费」两个按钮已摘（D-20261223-14）：见 base.html 同一处说明。
+                 函数 bindCustomer / renewSite 封存在本文件末尾，接口也在，只是不摆按钮。 */}}
               {{end}}
               <button class="btn btn-sm" onclick="toggleSite({{.ID}})">{{if .Status}}停用{{else}}启用{{end}}</button>
               {{if $.IsAdmin}}

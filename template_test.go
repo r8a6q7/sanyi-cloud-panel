@@ -56,14 +56,14 @@ func TestSitesPageDiffersByRole(t *testing.T) {
 	if !strings.Contains(adminHTML, "我要建一个网站") {
 		t.Error("管理员页面应出现建站入口")
 	}
-	if !strings.Contains(adminHTML, "<th>归属 · 到期</th>") {
-		t.Error("管理员页面应出现站点归属与到期列")
+	if !strings.Contains(adminHTML, "<th>归谁管 · 到期</th>") {
+		t.Error("管理员页面应出现「归谁管 · 到期」列")
 	}
 	if strings.Contains(siteHTML, "我要建一个网站") {
 		t.Error("站点管理员页面不该出现建站入口")
 	}
-	if strings.Contains(siteHTML, "<th>归属 · 到期</th>") {
-		t.Error("站点管理员页面不该出现归属与到期列")
+	if strings.Contains(siteHTML, "<th>归谁管 · 到期</th>") {
+		t.Error("站点管理员页面不该出现「归谁管 · 到期」列")
 	}
 	if !strings.Contains(siteHTML, "这里是你负责的网站") {
 		t.Error("站点管理员应看到对应自己身份的说明")
