@@ -2066,9 +2066,13 @@ async function saveFeedbackContact() {
 
 loadOldConfs();
 loadAISettings();
-loadMailNotify();
 loadFeedbackPanel();
-wlLoad();
+// 白标卡与「给客户发信」勾选已摘（D-20261223-14），这两样不再自动拉数据。
+// 摘卡片时漏了两行初始化：wlLoad() 是先发 /api/whitelabel 请求、再去找元素，
+// 卡片摘了元素必然找不到，但请求已经打出去了——每进一次设置页白打一次。
+// 以后要重开这两张卡，把下面两行放回来：
+// loadMailNotify();
+// wlLoad();
 
 // ---------- 网站里能放多大的文件 ----------
 // 只让管理员回答一个问题（月流量多少），剩下的限额由档位定，不给他一堆勾选框。
