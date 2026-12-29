@@ -1033,6 +1033,13 @@ async function openBackupDialog() {
       <span><b>${esc(d.name)}</b><span class="bkp-sub">${d.site_name ? "绑在 " + esc(d.site_name) : "没绑网站"}</span></span></label>`
   ).join("") || `<div class="bkp-empty">还没有接管的数据库</div>`;
 
+  const appRows = (opt.apps || []).map((a) => {
+    const bits = [`${a.domain} → ${a.target}`, a.run === "service" ? "面板管着进程" : "程序自己跑"];
+    bits.push(a.with_files ? "程序文件会一起带走" : "程序文件不在网站目录里，带不走");
+    return `<label class="bkp-row"><input type="checkbox" data-grp="apps" value="${escA(a.name)}"/>
+      <span><b>${esc(a.name)}</b><span class="bkp-sub">${esc(bits.join(" · "))}</span></span></label>`;
+  }).join("") || `<div class="bkp-empty">还没有托管的程序</div>`;
+
   const cronRows = opt.crons.map((j) => `<label class="bkp-row"><input type="checkbox" data-grp="crons" value="${escA(String(j.id))}"/>
       <span><b>${esc(j.name)}</b><span class="bkp-sub">${esc(j.timing)}</span></span></label>`
   ).join("") || `<div class="bkp-empty">还没有计划任务</div>`;
@@ -1044,9 +1051,10 @@ async function openBackupDialog() {
     <div class="modal-body">
       <div class="mb-3 hint-box"><ul style="margin:0;padding-left:18px">${notes}</ul></div>
       <label class="bkp-row" style="background:var(--panel-2);border-radius:8px;padding:10px 12px;margin-bottom:14px">
-        <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
+        <input type="checkbox" id="bkp-all"/><span><b>全量备份（整机搬家用）</b><span class="bkp-sub">含面板台账、全部网站、全部应用、全部库、全部配置和证书，恢复时整份台账会一起回去</span></span>
       </label>
       <div class="bkp-grp"><div class="bkp-grp-head"><b>网站</b><button class="btn btn-sm" data-all="sites">全选</button></div>${siteRows}</div>
+      <div class="bkp-grp"><div class="bkp-grp-head"><b>应用（托管的程序）</b><button class="btn btn-sm" data-all="apps">全选</button></div>${appRows}</div>
       <div class="bkp-grp"><div class="bkp-grp-head"><b>数据库</b><button class="btn btn-sm" data-all="dbs">全选</button></div>${dbRows}</div>
       <div class="bkp-grp"><div class="bkp-grp-head"><b>计划任务</b><button class="btn btn-sm" data-all="crons">全选</button></div>${cronRows}</div>
     </div>
@@ -1073,13 +1081,13 @@ async function openBackupDialog() {
   });
 
   mask.querySelector("[data-submit]").onclick = async () => {
-    const body = { all: allBox.checked ? "1" : "0", sites: [], dbs: [], crons: [] };
+    const body = { all: allBox.checked ? "1" : "0", sites: [], dbs: [], crons: [], apps: [] };
     if (!allBox.checked) {
       boxes().filter((b) => b.checked).forEach((b) => {
         if (b.dataset.grp === "crons") body.crons.push(Number(b.value));
         else body[b.dataset.grp].push(b.value);
       });
-      if (!body.sites.length && !body.dbs.length && !body.crons.length) {
+      if (!body.sites.length && !body.dbs.length && !body.crons.length && !body.apps.length) {
         Sanyi.toast("先勾上要备份的东西", "error"); return;
       }
     }

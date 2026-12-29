@@ -250,7 +250,7 @@ func TestAlertsSplitLocalAndExternalDBs(t *testing.T) {
 			// 1 号端口没人听：立刻拒绝，不用等超时
 			{ID: 2, Name: "cloud_blog", Account: "u", Host: "127.0.0.1", Port: 1, External: true},
 		}
-		_, _, dbCount, exts, _ := alertSnapshot()
+		_, _, dbCount, exts, _, _ := alertSnapshot()
 		if dbCount != 1 {
 			t.Fatalf("本机库该只数出 1 个，实际 %d", dbCount)
 		}

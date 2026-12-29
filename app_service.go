@@ -695,5 +695,7 @@ func apiAppServiceLogs(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(text) == "" {
 		text = "（还没有日志。程序刚起来、或者它自己什么都没输出，都可能这样）"
 	}
-	okJSON(w, map[string]any{"log": text}, "")
+	// 顺带把「系统日志总共有多大、上限多少」带回去：用户看日志时最关心
+	// 两件事——出了什么问题、这些日志会不会把盘吃满。后一件这里给答案。
+	okJSON(w, map[string]any{"log": text, "journal": journalUsageText()}, "")
 }

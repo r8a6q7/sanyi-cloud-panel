@@ -572,6 +572,35 @@ func domainTaken(domain string, selfID int) string {
 	if d == "" {
 		return ""
 	}
+	if ascii, err := domainToASCII(d); err == nil && ascii != "" {
+		d = ascii
+	}
+	// 应用占的不是一个名字，是两个：app_host 生成的 server_name 是
+	// "a.com www.a.com"，应用绑 a.com 就等于把 www.a.com 也占了。
+	// 所以这里要按两个名字比，不能只比完全相等。
+	// 真机复现过（2026-12-29）：先建应用绑 dup.t1.wq.cn，再建站填同一个域名，
+	// 站点照样建成功——两份 server 抢一个 server_name，nginx -t 还不报错，
+	// 最后谁生效看配置顺序，另一个静默失效。应用那边是双向查的，这里漏了。
+	names := []string{d}
+	if strings.HasPrefix(d, "www.") {
+		names = append(names, strings.TrimPrefix(d, "www."))
+	} else {
+		names = append(names, "www."+d)
+	}
+	for _, a := range db.Apps {
+		ad := strings.ToLower(strings.TrimSpace(a.Domain))
+		if ascii, err := domainToASCII(ad); err == nil && ascii != "" {
+			ad = ascii
+		}
+		if ad == "" {
+			continue
+		}
+		for _, n := range names {
+			if ad == n {
+				return "域名 " + domain + " 已经给应用「" + a.Name + "」用着了（应用会连 www 一起占）。同一个域名只能给一个地方用，不然两边互相抢，谁都打开不正常"
+			}
+		}
+	}
 	for _, site := range db.Sites {
 		if site.ID == selfID {
 			continue

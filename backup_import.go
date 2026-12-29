@@ -214,6 +214,9 @@ func precheckImport(man *backupManifest, xdir string) []importIssue {
 			fmt.Sprintf("包里带了 %d 张证书。证书和域名绑死，换了机器建议去「网站加密锁」重新申请，这里不会自动装", len(man.Certs))})
 	}
 
+	// 应用：名字、域名、端口、文件带没带
+	out = append(out, appPrecheck(man, false)...)
+
 	// 台账
 	if man.Kind == "full" {
 		out = append(out, importIssue{"warn",
@@ -292,6 +295,13 @@ func runImportSteps(r *http.Request, xdir string, man *backupManifest) []importS
 	for _, j := range man.Crons {
 		ok, msg := importOneCron(j)
 		steps = append(steps, importStep{"cron", j.Name, ok, msg})
+	}
+
+	// 应用放最后：它不依赖站点和库，但反代配置发布时会跑一次 nginx -t，
+	// 等前面都落定了再验，一次就能验全。
+	for _, a := range man.Apps {
+		st, msg := importOneApp(a, xdir)
+		steps = append(steps, importStep{"app", a.Name, st != nil, msg})
 	}
 	return steps
 }

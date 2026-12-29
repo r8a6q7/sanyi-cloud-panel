@@ -102,7 +102,7 @@ func (c alertConf) inQuiet(now time.Time) bool {
 	return quietContains(c.QuietS, c.QuietE, now.Hour()*60+now.Minute())
 }
 
-func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, exts []Database, conf alertConf) {
+func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, exts []Database, apps []App, conf alertConf) {
 	storeMu.RLock()
 	defer storeMu.RUnlock()
 	if db == nil {
@@ -110,6 +110,8 @@ func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, exts []Databas
 	} else {
 		sites = append([]Site(nil), db.Sites...)
 		certs = append([]SSLCert(nil), db.Certs...)
+		// 应用也拷一份出锁：探活要连 TCP，拿着锁不放会把建站、改设置一起憋住
+		apps = append([]App(nil), db.Apps...)
 		// dbCount 只数"在这台机器上的库"：它被用来判断本机数据库服务是不是该在。
 		// 把外部库数进来，一台只连云数据库的机器会天天被告知"数据库服务没起来"。
 		for _, d := range db.Dbs {
@@ -144,7 +146,7 @@ func alertSnapshot() (sites []Site, certs []SSLCert, dbCount int, exts []Databas
 
 func collectAlerts() []Alert {
 	var out []Alert
-	sites, certs, dbCount, exts, conf := alertSnapshot()
+	sites, certs, dbCount, exts, apps, conf := alertSnapshot()
 	out = append(out, alertPanelWrite()...)
 	out = append(out, alertDisks(conf.DiskPct)...)
 	out = append(out, alertSites(sites)...)
@@ -152,6 +154,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertCertRenew(certs)...)
 	out = append(out, alertDatabase(dbCount)...)
 	out = append(out, alertExternalDBs(exts)...)
+	out = append(out, alertApps(apps)...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -303,6 +306,59 @@ func alertSites(sites []Site) []Alert {
 			Detail: fmt.Sprintf("从本机访问这个站点%s。外面的人现在看到的也是打不开。", r.msg),
 			Action: "先停用再启用；PHP 站看下 PHP 版本有没有装；还不行生成诊断包。",
 			Page:   "/sites",
+		})
+	}
+	return out
+}
+
+// alertApps 应用的"后面那个程序还在不在"。
+//
+// 应用层以前完全不在巡检视野里：反代配置是通的、nginx 不报错，访客打开看到 502，
+// 面板首页却一片安静。只有当用户自己点进应用页，才发现端口早没人听了。
+//
+// 只探本机端口，和建应用时那个探活用的是同一个（700ms）：不准也不算漏报，
+// 但足够区分"程序在跑"和"压根没起"。
+func alertApps(apps []App) []Alert {
+	if len(apps) == 0 {
+		return nil
+	}
+	type res struct {
+		a  App
+		up bool
+	}
+	ch := make(chan res, len(apps))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for _, a := range apps {
+		wg.Add(1)
+		safeGo("应用探活", func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ch <- res{a, appTargetUp(a.Target)}
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+	}
+	close(ch) // 超时也关：已经探完的那几条照样报，没探完的下一轮再报
+
+	var out []Alert
+	for r := range ch {
+		if r.up {
+			continue
+		}
+		name := r.a.Name
+		host := r.a.Domain
+		out = append(out, Alert{
+			Key: "app:" + name, Level: stError, Kind: "app",
+			Title:  "应用「" + name + "」打不开：它后面的程序没在跑",
+			Detail: "访客打开 " + host + " 会看到「502 网关错误」。面板到本机 " + r.a.Target + " 连不上——那个程序没启动、崩了，或者换端口了。",
+			Action: "去「应用」页看它的状态：面板管着进程的点重启；自己跑的把程序起起来",
+			Page:   "/apps",
 		})
 	}
 	return out
@@ -580,7 +636,7 @@ func runAlertRoundForce(now time.Time, force bool) int {
 	cur := collectAlerts()
 	setAlertCache(cur, now)
 
-	_, _, _, _, conf := alertSnapshot()
+	_, _, _, _, _, conf := alertSnapshot()
 	if !conf.Enabled {
 		return 0
 	}

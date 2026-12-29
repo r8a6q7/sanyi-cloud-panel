@@ -21,6 +21,16 @@ import (
 )
 
 // findSiteByName 按站名找台账记录。
+func findAppByName(name string) *App {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for i := range db.Apps {
+		if db.Apps[i].Name == name {
+			return &db.Apps[i]
+		}
+	}
+	return nil
+}
+
 func findSiteByName(name string) *Site {
 	for i := range db.Sites {
 		if db.Sites[i].Name == name {
@@ -103,6 +113,9 @@ func precheckRestore(man *backupManifest, xdir string) []importIssue {
 		out = append(out, importIssue{"warn",
 			fmt.Sprintf("包里带了 %d 张证书。证书和域名绑死，换了机器建议去「网站加密锁」重新申请，这里不会自动装", len(man.Certs))})
 	}
+	// 应用：同名就地盖回，不同名按导入那套检查
+	out = append(out, appPrecheck(man, true)...)
+
 	return out
 }
 
@@ -161,6 +174,16 @@ func runRestoreSteps(r *http.Request, xdir string, man *backupManifest) []import
 	for _, j := range man.Crons {
 		ok, msg := importOneCron(j)
 		steps = append(steps, importStep{"cron", j.Name, ok, msg})
+	}
+
+	for _, m := range man.Apps {
+		if cur := findAppByName(m.Name); cur != nil {
+			ok, msg := restoreAppInPlace(*cur, m, xdir)
+			steps = append(steps, importStep{"app", m.Name, ok, msg})
+			continue
+		}
+		st, msg := importOneApp(m, xdir)
+		steps = append(steps, importStep{"app", m.Name, st != nil, msg})
 	}
 
 	// 站和库都落定了，最后统一对一遍 WordPress 地址。

@@ -20,6 +20,10 @@ type backupPlan struct {
 	Dbs   []Database
 	Crons []CronJob
 	Certs []SSLCert
+	// Apps 反代托管的应用。以前这里没有它——真机上验过：建了应用、做全量备份，
+	// 包检查结果只有站点，应用一点痕迹都没有。换台机器恢复，应用就全没了，
+	// 只能照着记忆一个个重建。应用带两样：清单里那一条台账，和它的程序目录。
+	Apps []App
 	// ExtSkipped 记下这个包故意没收的外部库。
 	// 外部库在别人的机器上，本机 dump 不出来——真塞进清单，
 	// mariadb-dump 会因为「本机没这个库」直接失败，整份备份跟着作废。
@@ -36,7 +40,30 @@ type backupManifest struct {
 	Databases    []manifestDB   `json:"databases"`
 	Crons        []manifestCron `json:"crons"`
 	Certs        []manifestCert `json:"certs"`
+	Apps         []manifestApp  `json:"apps,omitempty"`
 	Notes        []string       `json:"notes"`
+}
+
+// manifestApp 一条反代应用。只存"怎么重建"，不存 systemd 单元原文——
+// 单元里的内存上限是按本机内存和已有应用重新分摊算的，照抄过来就是错的。
+type manifestApp struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Domain  string `json:"domain"`
+	Path    string `json:"path"`
+	Target  string `json:"target"`
+	Run     string `json:"run,omitempty"`
+	Command string `json:"command,omitempty"`
+	// WorkDir 原机器上的工作目录，原样记。恢复时按本机网站目录重新定位，
+	// 定位不到（比如原机 /opt 下）就照这个路径建。
+	WorkDir string `json:"workdir,omitempty"`
+	// FilesSub 程序目录在包里的位置，空 = 包里没带文件（目录不在网站目录下，
+	// 或者目录本来就不存在）。带了的才用。
+	FilesSub string `json:"files_sub,omitempty"`
+	// HasFiles 冗余标记，方便人看清单就知道这个包带没带程序文件。
+	HasFiles bool `json:"has_files,omitempty"`
+	// WebSub 工作目录相对原机网站目录的那一段，恢复时用来在新机重新定位。
+	WebSub string `json:"web_sub,omitempty"`
 }
 
 type manifestSite struct {
@@ -108,15 +135,59 @@ func siteRoot(s Site) string {
 	return filepath.Join(NginxWebRoot, s.Name)
 }
 
+// appDir 应用的程序目录：台账里写了工作目录就用它，没写就按网站目录下的同名子目录算。
+// 后者是约定俗成的放法（建站/apps 页面上也是这么提示的），能对上就带上。
+func appDir(a App) string {
+	if strings.TrimSpace(a.WorkDir) != "" {
+		return a.WorkDir
+	}
+	return filepath.Join(NginxWebRoot, a.Name)
+}
+
+// appPackDir 应用目录在包里的名字。
+// 加 app- 前缀是因为站点目录在包里就叫站点名，不加前缀万一同名，解包时两份文件会往一处落。
+func appPackDir(name string) string { return appPrefixForPack + name }
+
+// appPrefixForPack 包内应用目录的前缀，单独提出来是因为恢复那边也要按它找目录。
+const appPrefixForPack = "app-"
+
+// appFilesSub 应用的程序目录要不要进包、进包叫什么、相对网站目录是哪一段。
+//
+// 只带落在网站目录里面的：那是面板自己管的地方。别的（/home /opt /srv）只记台账，
+// 目录留给用户自己拷——把家目录整个打进备份包，体积和隐私都不对。
+// webSub 是相对网站目录的段，恢复时按新机器自己的网站目录重新定位：
+// 存绝对路径跨机器就没用了。
+func appFilesSub(a App) (dir, sub, webSub string) {
+	dir = appDir(a)
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return dir, "", ""
+	}
+	base, err := filepath.Abs(NginxWebRoot)
+	if err != nil {
+		return dir, "", ""
+	}
+	ad, err := filepath.Abs(dir)
+	if err != nil {
+		return dir, "", ""
+	}
+	rel, err := filepath.Rel(base, ad)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return dir, "", ""
+	}
+	return dir, "files/" + appPackDir(a.Name), filepath.ToSlash(rel)
+}
+
 // parseBackupPlan 解析前端提交的选择。
 // 三个组都不传 = 全量，保持老行为，别让人点「备份」备份了个空包。
 func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 	siteNames := strList(m, "sites")
 	dbNames := strList(m, "dbs")
 	cronIDs := intList(m, "crons")
+	appNames := strList(m, "apps")
 
 	p := &backupPlan{}
-	if strVal(m, "all") == "1" || (len(siteNames) == 0 && len(dbNames) == 0 && len(cronIDs) == 0) {
+	if strVal(m, "all") == "1" || (len(siteNames) == 0 && len(dbNames) == 0 && len(cronIDs) == 0 && len(appNames) == 0) {
 		p.All = true
 		p.Sites = append([]Site(nil), db.Sites...)
 		for _, d := range db.Dbs {
@@ -129,6 +200,7 @@ func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 		}
 		p.Crons = append([]CronJob(nil), db.Crons...)
 		p.Certs = append([]SSLCert(nil), db.Certs...)
+		p.Apps = append([]App(nil), db.Apps...)
 		return p, ""
 	}
 
@@ -207,7 +279,29 @@ func parseBackupPlan(m map[string]any) (*backupPlan, string) {
 		}
 	}
 
-	if len(p.Sites) == 0 && len(p.Dbs) == 0 && len(p.Crons) == 0 {
+	// 应用：手选。不跟着站点自动带——站点和应用是两套东西，
+	// 自动带会让人以为"备份了站点就顺带备份了应用"，其实应用的程序目录
+	// 完全可能在别处，带不到就是假的安心。
+	appSeen := map[string]bool{}
+	for _, n := range appNames {
+		found := false
+		for _, a := range db.Apps {
+			if a.Name != n {
+				continue
+			}
+			found = true
+			if !appSeen[n] {
+				appSeen[n] = true
+				p.Apps = append(p.Apps, a)
+			}
+			break
+		}
+		if !found {
+			return nil, "选的应用「" + n + "」已经不在了，刷新页面重新选"
+		}
+	}
+
+	if len(p.Sites) == 0 && len(p.Dbs) == 0 && len(p.Crons) == 0 && len(p.Apps) == 0 {
 		return nil, "一个都没选，勾上要比备的东西再点备份"
 	}
 	return p, ""
@@ -224,17 +318,18 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		Databases:    []manifestDB{},
 		Crons:        []manifestCron{},
 		Certs:        []manifestCert{},
+		Apps:         []manifestApp{},
 	}
 	if p.All {
 		man.Kind = "full"
-		man.Notes = append(man.Notes, "全量备份：含面板台账、全部网站、全部库、全部站点配置和证书")
+		man.Notes = append(man.Notes, "全量备份：含面板台账、全部网站、全部应用、全部库、全部站点配置和证书")
 		if len(p.ExtSkipped) > 0 {
 			man.Notes = append(man.Notes, "外部数据库 "+strings.Join(p.ExtSkipped, "、")+
 				" 没进这个包——它们在你连的那台机器上，备份要去那边做")
 		}
 	} else {
 		man.Kind = "selective"
-		man.Notes = append(man.Notes, "自选备份：只含你勾选的内容，不含面板台账（导入时按清单补建；在本机恢复时站还在就就地盖回去）")
+		man.Notes = append(man.Notes, "自选备份：只含你勾选的内容，不含面板台账（导入时按清单补建；在本机恢复时站还在就就地盖回去，应用同此）")
 	}
 
 	seen := map[string]bool{}
@@ -263,7 +358,37 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		})
 	}
 
-	// 2) 数据库导出
+	// 2) 应用：程序目录（只带网站目录里的）+ 台账那一条
+	//
+	// 为什么不带 /home /opt /srv 里的程序目录：那是用户自己的地盘，
+	// 整个家目录可能好几个 G，还夹着 .ssh、.cache 这些不该出现在备份包里的东西。
+	// 这几种情况台账照记，包说明里写清楚"程序文件没带、在新机器上要自己拷"——
+	// 说清楚比假装带全了强。
+	//
+	// systemd 单元也不带：单元里的内存上限是按这台机器的内存和已有应用重新分摊算的，
+	// 照抄到新机器上是错的，恢复时按新机器重算重装。
+	appNoFiles := []string{}
+	for _, a := range p.Apps {
+		m := manifestApp{
+			Name: a.Name, Kind: a.Kind, Domain: a.Domain, Path: a.Path,
+			Target: a.Target, Run: a.Run, Command: a.Command, WorkDir: a.WorkDir,
+		}
+		if dir, sub, webSub := appFilesSub(a); sub != "" {
+			add(dir, sub)
+			m.FilesSub = sub
+			m.HasFiles = true
+			m.WebSub = webSub
+		} else if a.WorkDir != "" {
+			appNoFiles = append(appNoFiles, a.Name+"（"+a.WorkDir+"）")
+		}
+		man.Apps = append(man.Apps, m)
+	}
+	if len(appNoFiles) > 0 {
+		man.Notes = append(man.Notes, "这些应用的程序文件没进包，新机器上要自己拷过去："+
+			strings.Join(appNoFiles, "、")+"。台账（域名、端口、启动命令）在清单里，恢复时照样重建")
+	}
+
+	// 3) 数据库导出
 	if len(p.Dbs) > 0 {
 		sqlDir := filepath.Join(DataDir, "tmp-sql")
 		_ = os.RemoveAll(sqlDir)
@@ -341,6 +466,9 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 func (p *backupPlan) scopeDesc() string {
 	if p.All {
 		s := "全量：" + itoa(len(p.Sites)) + " 个网站、" + itoa(len(p.Dbs)) + " 个库"
+		if len(p.Apps) > 0 {
+			s += "、" + itoa(len(p.Apps)) + " 个应用"
+		}
 		if len(p.ExtSkipped) > 0 {
 			s += "（" + itoa(len(p.ExtSkipped)) + " 个外部库不在包里）"
 		}
@@ -355,6 +483,9 @@ func (p *backupPlan) scopeDesc() string {
 	}
 	if len(p.Crons) > 0 {
 		parts = append(parts, itoa(len(p.Crons))+" 个任务")
+	}
+	if len(p.Apps) > 0 {
+		parts = append(parts, itoa(len(p.Apps))+" 个应用")
 	}
 	return "自选：" + strings.Join(parts, "、")
 }
@@ -417,12 +548,21 @@ func apiBackupOptions(w http.ResponseWriter, r *http.Request) {
 			"command": j.Command, "status": j.Status,
 		})
 	}
+	apps := []map[string]any{}
+	for _, a := range db.Apps {
+		dir, sub, _ := appFilesSub(a)
+		apps = append(apps, map[string]any{
+			"name": a.Name, "domain": a.Domain, "target": a.Target,
+			"run": a.Run, "detail": dir, "with_files": sub != "",
+		})
+	}
 	sort.Slice(dbs, func(i, k int) bool { return dbs[i]["name"].(string) < dbs[k]["name"].(string) })
 	okJSON(w, map[string]any{
-		"sites": sites, "databases": dbs, "crons": crons,
+		"sites": sites, "databases": dbs, "crons": crons, "apps": apps,
 		"notes": []string{
 			"勾了网站，它自己的库、证书、站点配置、跑它目录的计划任务会自动带上，不用再勾一遍",
 			"只勾库或只勾任务也可以：那就是只想搬数据、只搬跑批",
+			"勾了应用会带上它的域名、端口、启动命令和程序目录（程序放在网站目录里的才带得走）；守护服务的配置恢复时按新机器重算",
 			"备份包里会有证书私钥和库密码，别放网盘、别发群里",
 		},
 	}, "")

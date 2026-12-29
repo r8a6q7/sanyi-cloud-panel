@@ -105,6 +105,15 @@ func repairSiteConfsOnBoot() {
 		log.Printf("启动自检：重发了 %d 份应用反代配置，%d 份没发成", afixed, afail)
 		db.logOp("系统", "重发应用配置", fmt.Sprintf("重发 %d 份，失败 %d 份", afixed, afail))
 	}
+	// 有应用在跑，日志就全进 journald；journald 默认不限总量，程序崩了狂刷日志
+	// 能把整台机器的盘吃满。给它加个上限（drop-in，不动系统原配置）。
+	if len(db.Apps) > 0 {
+		if size, wrote := ensureJournalCap(); wrote {
+			log.Printf("启动自检：给系统日志加了总大小上限 %s（原来不限）", size)
+			db.logOp("系统", "限制日志总量", "系统日志（journald）加了总大小上限 "+size+"，防止日志把盘吃满")
+		}
+	}
+
 	made, mfail := ensureSiteConfs()
 	if made > 0 || mfail > 0 {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)

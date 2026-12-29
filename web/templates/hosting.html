@@ -287,11 +287,15 @@
       Sanyi.toast(e.message, "error");
       return;
     }
+    var note = d.journal
+      ? '<div class="text-dim text-xs mt-2">' + esc(d.journal) +
+        "。日志到了上限会自己挤掉最老的，不会把盘吃满。</div>"
+      : "";
     await Sanyi.confirmDialog({
       title: "最近 200 行日志",
       hideCancel: true,
       okText: "知道了",
-      message: '<div class="code-block log-box">' + esc(d.log) + "</div>",
+      message: '<div class="code-block log-box">' + esc(d.log) + "</div>" + note,
     });
   }
 
