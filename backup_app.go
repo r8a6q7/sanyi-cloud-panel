@@ -216,8 +216,17 @@ func importOneApp(m manifestApp, xdir string) (*App, string) {
 		notes = append(notes, "程序文件没在包里，"+wd+" 是空目录，要把程序自己拷进去")
 	}
 
+	// 清单里记的库，只在这台机器台账里真有这个库时才挂上。
+	// 库的数据在 sql/ 那份 dump 里，恢复顺序上库可能还没导回来；
+	// 没挂上就把话说清楚，别让人以为应用连库这事自己会好。
+	dbName := strings.TrimSpace(m.Db)
+	if dbName != "" && appDbRecord(dbName) == nil {
+		notes = append(notes, "它原来连的库「"+dbName+"」在这台机器上还没有，先把库恢复出来，再点「改」挑一次")
+		dbName = ""
+	}
+
 	a := App{Name: name, Kind: "proxy", Domain: m.Domain, Path: path, Target: target,
-		Status: 1, CreatedAt: now(), Run: run}
+		Status: 1, CreatedAt: now(), Run: run, Db: dbName}
 	if run == appSvcRunService {
 		a.Command = cmd
 		a.WorkDir = wd
@@ -251,6 +260,13 @@ func importOneApp(m manifestApp, xdir string) (*App, string) {
 		}
 	}
 
+	if a.Db != "" {
+		if p, err := writeAppEnv(a); err != nil {
+			notes = append(notes, "连库参数没写成："+err.Error())
+		} else {
+			notes = append(notes, "连库参数写在 "+p)
+		}
+	}
 	db.Apps = append(db.Apps, a)
 	db.save()
 	msg := "应用已重建（" + via + "）：" + a.Domain + " → " + a.Target
@@ -288,6 +304,15 @@ func restoreAppInPlace(cur App, m manifestApp, xdir string) (bool, string) {
 		}
 	} else {
 		notes = append(notes, "包里没带这条应用的程序文件，只按台账重发了配置")
+	}
+	// 库密码在这台机器上可能跟原来那台不一样：参数文件按本机台账重写一遍，
+	// 不从包里照抄（包里那份是原机器的密码，抄过来就是连不上）。
+	if cur.Db != "" {
+		if p, err := writeAppEnv(cur); err != nil {
+			notes = append(notes, "连库参数没重写："+err.Error())
+		} else {
+			notes = append(notes, "连库参数按这台机器的库重写了："+p)
+		}
 	}
 	if err := publishApp(cur); err != nil {
 		return false, "文件回来了，但反代配置没发出去：" + err.Error()

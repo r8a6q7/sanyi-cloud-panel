@@ -108,6 +108,13 @@ type App struct {
 	Run     string `json:"run,omitempty"`
 	Command string `json:"command,omitempty"` // 启动命令，第一个词必须是绝对路径
 	WorkDir string `json:"workdir,omitempty"` // 工作目录
+
+	// Db 这个应用连的库（记库名，指到 db.Dbs 里那一条）。
+	// 为什么不让人自己抄：小程序后端、点单这类程序一装就要一个库，
+	// 以前得先去「数据库」页建库、复制账号密码、再手贴进程序配置文件——
+	// 每部署一次抄一次，抄错一位程序就起不来，报错还只有"连不上"。
+	// 面板知道这个库的账号密码，就顺手把参数写成一个文件放在程序目录里。
+	Db string `json:"db,omitempty"`
 }
 
 type Database struct {

@@ -1063,6 +1063,9 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/apps/{id}/service", apiAuth(adminOnly(apiAppServiceState)))
 	mux.HandleFunc("POST /api/apps/{id}/service/{action}", apiAuth(adminOnly(apiAppServiceAction)))
 	mux.HandleFunc("GET /api/apps/{id}/service/logs", apiAuth(adminOnly(apiAppServiceLogs)))
+	mux.HandleFunc("GET /api/apps/{id}/health", apiAuth(adminOnly(apiAppHealth)))
+	mux.HandleFunc("GET /api/apps/{id}/db", apiAuth(adminOnly(apiAppDbEnv)))
+	mux.HandleFunc("POST /api/apps/{id}/db/rewrite", apiAuth(adminOnly(apiAppDbRewrite)))
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))
 	// PHP 设置页：读/改 php.ini 和进程池。改系统文件的活，只给管理员
 	mux.HandleFunc("GET /api/php/settings", apiAuth(adminOnly(apiPHPSettings)))

@@ -64,6 +64,9 @@ type manifestApp struct {
 	HasFiles bool `json:"has_files,omitempty"`
 	// WebSub 工作目录相对原机网站目录的那一段，恢复时用来在新机重新定位。
 	WebSub string `json:"web_sub,omitempty"`
+	// Db 这条应用连的库（库名）。库里的数据在 sql/ 那份 dump 里，不在应用目录里；
+	// 记着这一条，新机器上才能说清「先把这个库恢复出来，应用才连得上」。
+	Db string `json:"db,omitempty"`
 }
 
 type manifestSite struct {
@@ -371,7 +374,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 	for _, a := range p.Apps {
 		m := manifestApp{
 			Name: a.Name, Kind: a.Kind, Domain: a.Domain, Path: a.Path,
-			Target: a.Target, Run: a.Run, Command: a.Command, WorkDir: a.WorkDir,
+			Target: a.Target, Run: a.Run, Command: a.Command, WorkDir: a.WorkDir, Db: a.Db,
 		}
 		if dir, sub, webSub := appFilesSub(a); sub != "" {
 			add(dir, sub)

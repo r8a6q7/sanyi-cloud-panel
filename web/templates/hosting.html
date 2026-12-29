@@ -62,6 +62,11 @@
       '<option value="service">让面板管着</option>' +
       "</select>" +
       '<div class="hint">选「我自己跑」，面板只做转发，机器重启了程序要你自己起。<br>选「让面板管着」，面板建一个系统服务，开机自启、崩了 3 秒自己拉回来，用专用账号跑——不是 root，出事碰不到系统和别人的站</div></div>' +
+      '<div class="field"><label>连着哪个库（可选）</label>' +
+      '<select id="ap-db"><option value="">不挂库</option></select>' +
+      '<div class="hint">程序要存数据就挂一个。挑了之后，面板会把连接参数写成 <code>sanyi-db.env</code> 放在程序目录里，' +
+      '程序里 <code>set -a; . ./sanyi-db.env; set +a</code> 就能读到，不用手抄账号密码。' +
+      '<br>库里还没有的话，先去「数据库」建一个，回来刷新这页就能挑到</div></div>' +
       "</div>" +
       '<div id="ap-svc" hidden>' +
       '<div class="field"><label>启动命令</label>' +
@@ -100,11 +105,17 @@
           '<br><span class="text-dim">访客地址：' + esc(url) + "</span>" +
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<button class="btn btn-sm" data-health="' + a.id + '" data-appname="' + esc(a.name) + '">体检</button>' +
           '<button class="btn btn-sm" data-edit="' + a.id + '">改</button>' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
           '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
           "</div></div>" +
           '<div style="font-size:12px;color:var(--text-3);margin-top:8px">' + esc(upHint) + "</div>" +
+          (a.db
+            ? '<div class="text-dim text-xs mt-2">连的库：<b>' + esc(a.db) + '</b>　' +
+              '<button class="btn btn-sm" data-db="' + a.id + '" data-appname="' + esc(a.name) + '">看连接参数</button>' +
+              "　程序目录：<code>" + esc(a.dir || "") + "</code></div>"
+            : '<div class="text-dim text-xs mt-2">没挂库　程序目录：<code>' + esc(a.dir || "") + "</code></div>") +
           (a.run === "service"
             ? '<div class="svc-line" data-svc="' + a.id + '">' +
               '<span class="sub">正在问进程状态…</span></div>'
@@ -142,6 +153,13 @@
     root.querySelectorAll("[data-republish]").forEach(function (b) {
       b.onclick = function () { republish(b.getAttribute("data-republish"), b); };
     });
+    root.querySelectorAll("[data-health]").forEach(function (b) {
+      b.onclick = function () { showHealth(b.getAttribute("data-health"), b.getAttribute("data-appname")); };
+    });
+    root.querySelectorAll("[data-db]").forEach(function (b) {
+      b.onclick = function () { showDb(b.getAttribute("data-db"), b.getAttribute("data-appname")); };
+    });
+    fillDbOptions();
   }
 
   async function load() {
@@ -169,6 +187,7 @@
     if (svc) svc.hidden = a.run !== "service";
     set("ap-command", a.command || "");
     set("ap-workdir", a.workdir || "");
+    fillDbOptions(a.db || "");
     var nm = document.getElementById("ap-name");
     if (nm) nm.disabled = true;
     var btn = document.getElementById("ap-create");
@@ -205,7 +224,8 @@
       domain: document.getElementById("ap-domain").value,
       path: document.getElementById("ap-path").value,
       target: document.getElementById("ap-target").value,
-      run: (document.getElementById("ap-run") || {}).value || "manual"
+      run: (document.getElementById("ap-run") || {}).value || "manual",
+      db: (document.getElementById("ap-db") || {}).value || ""
     };
     if (!editing) body.name = document.getElementById("ap-name").value;
     if (body.run === "service") {
@@ -227,6 +247,108 @@
       btn.disabled = false;
       btn.textContent = old;
     }
+  }
+
+  // 库下拉的选项。只列本机台账里有的库；列表接口分页不分页都兼容。
+  var dbCache = null;
+  function dbListOf(d) { return Array.isArray(d) ? d : ((d && d.items) || []); }
+  async function fillDbOptions(keep) {
+    var sel = document.getElementById("ap-db");
+    if (!sel) return;
+    var want = keep != null ? keep : sel.value;
+    var dbs = dbCache;
+    if (!dbs) {
+      try {
+        dbs = dbListOf(await Sanyi.api("/api/databases"));
+        dbCache = dbs;
+      } catch (e) {
+        dbs = [];
+      }
+    }
+    var opts = ['<option value="">不挂库</option>'];
+    dbs.forEach(function (d) {
+      opts.push('<option value="' + esc(d.name) + '">' + esc(d.name) +
+        (d.external ? "（外部库）" : "") + "</option>");
+    });
+    sel.innerHTML = opts.join("");
+    if (want) sel.value = want;
+    // 台账里有这个库、但下拉里没有（比如库刚被删），不能悄悄变了值
+    if (want && sel.value !== want) {
+      sel.value = "";
+      Sanyi.toast("这个库「" + want + "」在数据库页里已经找不到了，重新挑一个吧", "error");
+    }
+  }
+
+  // 体检：和后端报告同一个形状，四行摆出来，红黄绿各说各的
+  async function showHealth(id, name) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/health");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    var rows = (d.items || []).map(function (it) {
+      var cls = it.status === "bad" ? "tag-red" : (it.status === "warn" ? "tag-yellow" : "tag-green");
+      var word = it.status === "bad" ? "要处理" : (it.status === "warn" ? "提醒" : "正常");
+      var fix = it.fix ? '<div class="text-dim text-xs mt-2">怎么办：' + esc(it.fix) + "</div>" : "";
+      return '<div class="mb-3"><span class="tag ' + cls + '">' + word + "</span> <b>" + esc(it.label) + "</b>" +
+        '<div class="text-xs mt-2">' + esc(it.detail) + "</div>" + fix + "</div>";
+    }).join("");
+    await Sanyi.confirmDialog({
+      title: "「" + name + "」体检",
+      hideCancel: true,
+      okText: "知道了",
+      message: '<div class="text-dim text-xs mb-3">查的是这台机器上能查到的：配置在不在、后端回不回话、进程谁管、库通不通。外网能不能访问还要看域名解析和安全组。</div>' +
+        rows + '<div class="sub">' + esc(d.summary || "") + "</div>",
+    });
+  }
+
+  // 连接参数：只显示地址/库名/账号和文件在哪，密码不往外发
+  async function showDb(id, name) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/db");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    if (!d || !d.db) {
+      Sanyi.toast("这条应用还没挂库，点「改」挑一个", "error");
+      return;
+    }
+    var body = '<div class="mb-3">' +
+      "<div>库：<b>" + esc(d.name) + "</b>" + (d.external ? "（外部库）" : "（本机库）") + "</div>" +
+      "<div>地址：<code>" + esc(d.host) + ":" + esc(String(d.port)) + "</code></div>" +
+      "<div>账号：<code>" + esc(d.user) + "</code></div>" +
+      "<div>参数文件：<code>" + esc(d.file) + "</code>" +
+      (d.file_exists ? "" : '　<span class="tag tag-yellow">文件不在了</span>') + "</div>" +
+      "</div>" +
+      '<div class="text-dim text-xs mb-3">密码只写在那个文件里（权限 600），面板接口不回密码。' +
+      "程序里 <code>set -a; . ./sanyi-db.env; set +a</code> 就能读到全部参数。</div>" +
+      '<button class="btn btn-sm" id="ap-db-rewrite">重写连接参数</button>';
+    var ok = await Sanyi.confirmDialog({
+      title: "「" + name + "」的连接参数",
+      hideCancel: true,
+      okText: "关掉",
+      message: body,
+    });
+    var btn = document.getElementById("ap-db-rewrite");
+    if (btn) {
+      btn.onclick = async function () {
+        btn.disabled = true;
+        try {
+          var r = await Sanyi.api("/api/apps/" + id + "/db/rewrite", "POST", {});
+          Sanyi.toast(r && r.file ? "写好了：" + r.file : "写好了", "success");
+          await fillDbOptions();
+          await load();
+        } catch (e) {
+          Sanyi.toast(e.message, "error");
+          btn.disabled = false;
+        }
+      };
+    }
+    void ok;
   }
 
   // 一条托管应用的进程状态：活着没有、吃了多少、自己拉起过几次。

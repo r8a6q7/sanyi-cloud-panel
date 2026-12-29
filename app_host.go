@@ -79,6 +79,31 @@ func normalizeAppPath(p string) (string, error) {
 //
 // 只许回环地址：面板是给"自己机器上的程序"做反代的，放开外网地址就等于
 // 提供了一个免费匿名代理，谁都能拿它去打别人。
+// appDbPick 校验页面挑的库名。空 = 不挂库，正常。
+func appDbPick(raw string) (string, string) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", ""
+	}
+	if appDbRecord(name) == nil {
+		return "", "台账里没有叫「" + name + "」的库。先去「数据库」建一个（或者把已有的登记进来），再回来挑"
+	}
+	return name, ""
+}
+
+// appPortInUse 这个端口现在有没有程序占着。
+// 用 Listen 试而不是拨一下：拨得通说明有程序在听，但"占着"这件事对面板托管的程序
+// 是要命的——它一起去就会 bind 失败，用户看到的是"建好了、一起来就退"。
+// Listen 失败也可能是权限问题，但后端口都 >1024，实际上就是被占。
+func appPortInUse(target string) bool {
+	l, err := net.Listen("tcp", target)
+	if err != nil {
+		return true
+	}
+	_ = l.Close()
+	return false
+}
+
 func parseAppTarget(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -342,6 +367,8 @@ func appPayload(a App) map[string]any {
 		"run":        a.Run,
 		"command":    a.Command,
 		"workdir":    a.WorkDir,
+		"db":         a.Db,
+		"dir":        appDir(a),
 	}
 }
 
@@ -418,6 +445,14 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
+	// 可选：这条应用连哪个库。挑了就在程序目录里生成一份连接参数，省得手抄账号密码。
+	dbName, dbWhy := appDbPick(strVal(m, "db"))
+	if dbWhy != "" {
+		failJSON(w, dbWhy, 1)
+		return
+	}
+	// 端口现在有没有人占。不是硬拦：手动模式下占着的往往就是用户自己先跑起来的那个程序。
+	portBusy := appPortInUse(target)
 
 	// 两条路：自己跑（面板只管反代），或者面板替你管（建 systemd 单元、开机自启、
 	// 崩了自动拉起）。不写 run 就按"自己跑"算，跟老版本行为一致。
@@ -439,7 +474,7 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a := App{Name: name, Kind: "proxy", Domain: domain, Path: path, Target: target,
-		Status: 1, CreatedAt: now(), Run: run, Command: cmd, WorkDir: wd}
+		Status: 1, CreatedAt: now(), Run: run, Command: cmd, WorkDir: wd, Db: dbName}
 	a.ID = db.next("apps")
 	if err := publishApp(a); err != nil {
 		failJSON(w, "配置没发出去："+err.Error(), 1)
@@ -483,6 +518,21 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if bootWarn != "" {
 		msg += "。" + bootWarn
+	}
+	if portBusy {
+		if run == appSvcRunService {
+			msg += "。注意：这个端口现在已经有程序在听，面板帮你起的程序大概率绑不上它——" +
+				"不是你先前自己跑的那个的话，先把占着的停掉，再点「改」保存一次"
+		} else {
+			msg += "。这个端口现在已经有程序在听，反代应该能通"
+		}
+	}
+	if dbName != "" {
+		if p, err := writeAppEnv(a); err != nil {
+			msg += "。不过连库的参数没写成：" + err.Error() + "（库的记录和反代都是好的）"
+		} else {
+			msg += "。连库参数已经写进 " + p + "，程序里 set -a; . ./" + appDbEnvFile + "; set +a 就能读到"
+		}
 	}
 	okJSON(w, appPayload(a), msg)
 }
@@ -529,6 +579,12 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
+	dbName, dbWhy := appDbPick(strVal(m, "db"))
+	if dbWhy != "" {
+		failJSON(w, dbWhy, 1)
+		return
+	}
+	portBusy := appPortInUse(target)
 	run := strings.TrimSpace(strVal(m, "run"))
 	if run == "" {
 		run = appSvcRunManual
@@ -549,6 +605,7 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 	next := old
 	next.Domain, next.Path, next.Target = domain, path, target
 	next.Run, next.Command, next.WorkDir = run, cmd, wd
+	next.Db = dbName
 
 	// 进程那边三种情况。只改域名、路径、目标端口的时候不碰 systemd——那三样跟单元没关系，
 	// 为改个域名去重启用户的程序，是没事找事。
@@ -610,6 +667,25 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 	if svcNote != "" {
 		msg += "。" + svcNote
 	}
+	if portBusy && run == appSvcRunService {
+		msg += "。这个端口现在已经有程序在听，面板帮你起的程序可能绑不上它"
+	}
+	switch {
+	case dbName != "" && dbName != old.Db:
+		if p, err := writeAppEnv(next); err != nil {
+			msg += "。连库参数没写成：" + err.Error()
+		} else {
+			msg += "。连库参数按新挑的库重写了：" + p
+		}
+	case dbName != "" && (old.Run != run || old.WorkDir != wd):
+		// 换了自己跑/面板管着、或者换了工作目录，文件要落到新目录、属主也可能变
+		if p, err := writeAppEnv(next); err == nil {
+			msg += "。连库参数在新目录里也放了一份：" + p
+		}
+	case dbName == "" && old.Db != "":
+		// 不替用户删文件：程序可能正读着它。说清在哪儿、要不要自己清
+		msg += "。这条应用不再挂库了；原来的参数文件还在 " + appDbEnvPath(old) + "，不用了自己删"
+	}
 	okJSON(w, appPayload(next), msg)
 }
 
@@ -643,7 +719,7 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	db.Apps = append(db.Apps[:idx], db.Apps[idx+1:]...)
 	db.save()
 	db.logOp(sessionOf(r).Username, "删除应用", "反代应用 "+a.Name)
-	msg := "删了。反代配置已经从 nginx 里摘掉，你的程序文件没动"
+	msg := "删了。反代配置已经从 nginx 里摘掉，程序文件没动，还在 " + appDir(a)
 	if cleanErr != nil {
 		// 删库已经做了，退不回去。只能把"其实没清干净"明说出来，别让人以为完事了
 		msg += "。不过服务没清干净：" + cleanErr.Error() + "，建议查一下 systemctl status " + appSvcUnitName(a.Name)
