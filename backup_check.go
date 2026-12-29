@@ -238,9 +238,13 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 	if len(res.Apps) > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("带 %d 个应用的台账：%s（恢复时重建反代配置和守护服务，守护服务的内存上限按这台机器重算）", len(res.Apps), strings.Join(res.Apps, "、")))
 	}
-	if res.Confs == 0 && res.Kind != "unknown" {
+	// 没带 nginx 配置这一条，只对「包里真有站点」的包有意义。
+	// 真机验出来的（2026-12-29）：只勾了一个应用、没勾站点的包，体检结果也弹这句
+	// 「站点绑定还得手动对一下」，还标成黄灯——可包里根本没有站点，应用那一套
+	// 反代配置是恢复时按台账重新生成的，用户照着这句话去手动对，纯属白折腾。
+	if res.Confs == 0 && res.Kind != "unknown" && len(res.Sites) > 0 {
 		warn = true
-		res.Notes = append(res.Notes, "包里没有 nginx 配置：文件恢复回来了，站点绑定还得手动对一下")
+		res.Notes = append(res.Notes, "包里没带 nginx 配置：恢复时按面板现在的记录重新生成，站点用的是哪个域名、哪个端口，以面板记录为准")
 	}
 	if res.CertKeys > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("包里有 %d 个证书私钥（.key）：这份包别外发，恢复后原证书直接能用", res.CertKeys))

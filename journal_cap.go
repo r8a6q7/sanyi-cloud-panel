@@ -20,6 +20,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -54,17 +55,42 @@ func systemMaxUseIn(text string) string {
 }
 
 // journaldConfiguredCap 这台机器上现在的日志上限是多少，空 = 没设（不限）。
+//
+// 真机上验出来的坑（2026-12-29）：第一版只读了主文件和**我们自己那份** drop-in，
+// 结果测试机上本来就有一份 limit.conf 写着 SystemMaxUse=200M，面板重启后照样
+// 又写了一份自己的——「人家设过的不动」这句承诺当场破了。drop-in 目录里任何一份
+// .conf 设了 SystemMaxUse，都得认（宝塔、云厂商镜像、运维手写的都可能放在那儿）。
+//
+// 取值按 systemd 的真实生效顺序：主文件先，drop-in 按文件名排序依次覆盖。
+// 报告给页面的是最终生效的那个值，不是随便第一个找到的。
 func journaldConfiguredCap() string {
-	for _, p := range []string{journaldMainConf, journalCapDropin} {
-		raw, err := os.ReadFile(p)
+	cap := ""
+	if raw, err := os.ReadFile(journaldMainConf); err == nil {
+		cap = systemMaxUseIn(string(raw))
+	}
+	dir := filepath.Dir(journalCapDropin)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return cap
+	}
+	var files []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+			continue
+		}
+		files = append(files, e.Name())
+	}
+	sort.Strings(files)
+	for _, n := range files {
+		raw, err := os.ReadFile(filepath.Join(dir, n))
 		if err != nil {
 			continue
 		}
 		if v := systemMaxUseIn(string(raw)); v != "" {
-			return v
+			cap = v
 		}
 	}
-	return ""
+	return cap
 }
 
 // ensureJournalCap 没有上限就加一个，返回（上限值，这次是不是新写的）。
