@@ -447,7 +447,7 @@ func issueCertificateFilesMulti(names []string, email string) (*SSLCert, error) 
 	}
 	cert := SSLCert{
 		Domain:    domain,
-		Domains:   clean,
+		Domains:   certSANOrNames(fullchain, clean),
 		Issuer:    issuer,
 		ValidFrom: validFrom,
 		ValidTo:   validTo,
@@ -602,6 +602,37 @@ func readCertDNSNames(path string) []string {
 		add(n)
 	}
 	return names
+}
+
+// certSANOrNames 证书文件里真实覆盖了哪几个名字，就以它为准；读不出来才退回申请名单。
+//
+// 为什么不能直接信申请名单：acme.sh 认已有有效证书就直接复用、不再重签，
+// 名单里没解析到本机的那个名字（常见是 www）本来就签不下来。这时候台账写上
+// 两个名字，用户以为 www 也有 https，一打开却是证书不匹配的红页面——
+// 说错话比没签下来更糟，他连去哪儿查都不知道。
+func certSANOrNames(certPath string, fallback []string) []string {
+	if names := readCertDNSNames(certPath); len(names) > 0 {
+		return names
+	}
+	return fallback
+}
+
+// missingCertNames 申请时要了、实际证书里却没有的名字。
+// 用来在结果里如实说一句"这两个名字只签上一个"。
+func missingCertNames(wanted, got []string) []string {
+	has := map[string]bool{}
+	for _, n := range got {
+		has[strings.ToLower(strings.TrimSpace(n))] = true
+	}
+	out := []string{}
+	for _, n := range wanted {
+		k := strings.ToLower(strings.TrimSpace(n))
+		if k == "" || has[k] {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // issuerFriendly 把证书里那串机构名换成用户看得懂的说法。

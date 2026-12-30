@@ -681,9 +681,10 @@ const HEALTH_WORD = { ok: "正常", warn: "要注意", bad: "有问题" };
 
 function healthRow(h, it) {
   const color = HEALTH_COLOR[it.status] || "#6b7280";
-  const fixAction = it.key === "owners" ? "own" : (it.key === "uploads" ? "perms" : "");
-  const canFix = !!fixAction && it.status === "bad";
-  const fixWord = it.key === "owners" ? "整站归一" : "修一下权限";
+  const fixAction = it.key === "owners" ? "own" : (it.key === "uploads" ? "perms" : (it.key === "wp_addr" ? "addr" : ""));
+  // 地址对不上判 warn（站能开，但访客被甩回旧地址），一样给修的地方
+  const canFix = !!fixAction && (it.status === "bad" || it.key === "wp_addr");
+  const fixWord = it.key === "owners" ? "整站归一" : (it.key === "wp_addr" ? "把地址改过来" : "修一下权限");
   return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>
     <div class="grow">
@@ -693,7 +694,7 @@ function healthRow(h, it) {
       <div style="font-size:13px;color:var(--text-2);margin-top:3px;line-height:1.6">${Sanyi.esc(it.detail)}</div>
       ${it.fix ? `<div style="font-size:13px;color:#6b7280;margin-top:4px;line-height:1.6">→ ${Sanyi.esc(it.fix)}</div>` : ""}
       <div style="margin-top:7px;display:flex;gap:8px;flex-wrap:wrap">
-        ${canFix ? `<button class="btn btn-sm btn-primary" onclick="fixSitePerms(${h.site_id}, this, '${fixAction}')">${fixWord}</button>` : ""}
+        ${canFix ? `<button class="btn btn-sm btn-primary" data-label="${fixWord}" onclick="fixSitePerms(${h.site_id}, this, '${fixAction}')">${fixWord}</button>` : ""}
         ${it.status !== "ok" && !canFix && it.page ? `<a class="btn btn-sm" href="${it.page}">去处理</a>` : ""}
       </div>
     </div>
@@ -701,6 +702,7 @@ function healthRow(h, it) {
 }
 
 async function fixSitePerms(siteId, btn, action) {
+  const label = btn.dataset.label || "修一下权限";
   btn.disabled = true;
   btn.textContent = "正在改…";
   try {
@@ -715,7 +717,7 @@ async function fixSitePerms(siteId, btn, action) {
     Sanyi.toast(e.message, "error");
   }
   btn.disabled = false;
-  btn.textContent = "修一下权限";
+  btn.textContent = label;
 }
 
 function renderHealth(h, box) {

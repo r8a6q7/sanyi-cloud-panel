@@ -100,6 +100,7 @@ func checkSite(s Site, rec *Database) WPHealth {
 	if isWP {
 		items = append(items, healthUploads(s.Name, root))
 		items = append(items, healthDB(rec, root))
+		items = append(items, healthWPAddr(s))
 	} else {
 		// 纯网页站不碰上传目录：这里查一次会顺手建出 wp-content/uploads，
 		// 在一个静态站里凭空多出一层空目录，纯属污染。
@@ -700,6 +701,59 @@ func healthDB(rec *Database, root string) WPHealthItem {
 	return it
 }
 
+// healthWPAddr 查 WordPress 库里记的站点地址跟"这个站现在该用的地址"一致不一致。
+//
+// 为什么要单拎成一项：地址对不上时站"能打开"，但访客每开一页都被 WordPress
+// 301 甩回旧地址——域名白绑、证书白签。以前体检只在首页那一项里报一句
+// "被跳到别的地址去了"，用户照着那句话既看不出是哪两个地址不一样，也没地方点一下改。
+func healthWPAddr(s Site) WPHealthItem {
+	it := WPHealthItem{Key: "wp_addr", Label: "WordPress 记的地址", Status: healthOK}
+	conf, ok := readWPSiteConf(s)
+	if !ok {
+		it.Detail = "这站不是 WordPress，不用管这一项。"
+		return it
+	}
+	want := wpTargetURL(s, siteHasCert(s))
+	if !isLocalDBHost(conf.DBHost) {
+		it.Status = healthWarn
+		it.Detail = "这站的 WordPress 库在别的机器上（" + conf.DBHost + "），面板看不到它记的地址，也就没法替你改。"
+		it.Fix = "到那台机器的 WordPress 后台「设置 → 常规」，把两个地址都填成 " + want
+		return it
+	}
+	if !sqlIdentRe.MatchString(conf.DBName) || !sqlIdentRe.MatchString(conf.Prefix) {
+		it.Status = healthWarn
+		it.Detail = "WordPress 配置里的库名或表前缀读着不对，面板没敢照着查。"
+		it.Fix = "到 WordPress 后台「设置 → 常规」核对一下站点地址。"
+		return it
+	}
+	cur, err := wpOptionValue(conf.DBName, conf.Prefix, "siteurl")
+	if err != nil {
+		it.Status = healthWarn
+		it.Detail = "没读到 WordPress 里记的地址（" + plainErr(err) + "）。"
+		it.Fix = "到 WordPress 后台「设置 → 常规」核对一下站点地址。"
+		return it
+	}
+	it.Status, it.Detail, it.Fix = wpAddrVerdict(cur, want)
+	return it
+}
+
+// wpAddrVerdict 把"库里记的地址"跟"这个站该用的地址"摆一起判。拆成纯函数方便单测。
+func wpAddrVerdict(cur, want string) (status, detail, fix string) {
+	cur = strings.TrimRight(strings.TrimSpace(cur), "/")
+	want = strings.TrimRight(strings.TrimSpace(want), "/")
+	if cur == "" {
+		return healthWarn, "WordPress 里没记着站点地址（是空的），打开网站会乱跳。",
+			"点下面的「把地址改过来」，面板会把它填成 " + want
+	}
+	if cur == want {
+		return healthOK, "WordPress 里记的是 " + cur + "，跟现在该用的一致。", ""
+	}
+	return healthWarn,
+		"WordPress 里记的是 " + cur + "，这个站现在该用 " + want +
+			"。访客一打开就会被甩回旧地址，绑好的域名、签好的证书都白弄了。",
+		"点下面的「把地址改过来」，面板直接改库里那两行，不用你登 WordPress 后台。"
+}
+
 // probeHome 从服务器内部访问一次首页。外面打不开的原因有千百种，
 // 但"本机都打不开"一定是面板这边的问题，先把这个排掉。
 func probeHome(s Site) WPHealthItem {
@@ -804,6 +858,22 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
+	case "addr":
+		// 只改 WordPress 库里 siteurl / home 两行；库在别的机器上时函数自己会拒绝并给话。
+		// 这里必须用 Locked 那份——外层 storeGuard 已经拿着写锁，再取一次就是自锁。
+		changed, note := syncWordPressForSiteLocked(*site)
+		rec := dbBySiteName(site.Name)
+		h := checkSite(*site, rec)
+		if !changed {
+			msg := "没改：WordPress 里记的地址本来就是对的"
+			if note != "" {
+				msg = note
+			}
+			okJSON(w, h, msg)
+			return
+		}
+		db.logOp(sessionOf(r).Username, "修 WordPress 地址", site.Name)
+		okJSON(w, h, "改好了。"+note)
 	case "perms":
 		root := siteDocRoot(*site)
 		dir := filepath.Join(root, "wp-content", "uploads")

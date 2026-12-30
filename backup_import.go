@@ -306,6 +306,25 @@ func runImportSteps(r *http.Request, xdir string, man *backupManifest) []importS
 	return steps
 }
 
+// importSitePort 定这个从包里恢复出来的站用哪个端口，顺手给一句白话说明。
+//
+// 包里没域名就按"用 IP 打开"装。IP 直达位（80）已经让别的站占了时只能单独给个端口，
+// 不然两份 default_server 打架、后发的这份被 nginx 忽略。以前这里闷着头换端口不说，
+// 用户按"用 IP 打开"的习惯试，打不开就以为恢复失败——其实站好好的，只是不在 80 上。
+//
+// 拆成纯函数是为了单测：造一个真包、真发 nginx 配置、真改属主，代价大得多。
+func importSitePort(name, domain string, want int) (int, string) {
+	if want < 1 || want > 65535 {
+		want = 80
+	}
+	if domain == "" && want == 80 && !shouldBeDefault80(name) {
+		p := pickFreeSitePort()
+		return p, "这台机器的 80 端口已经给另一个没域名的网站用了，这个站改到 IP:" + itoa(p) +
+			" 打开（云服务器的安全组要放行 " + itoa(p) + " 端口）"
+	}
+	return want, ""
+}
+
 // importOneSite 建目录 → 写配置 → 发布 → 文件覆盖 → 台账。
 // 顺序不能乱：配置必须先能用（nginx -t 过），再往里灌文件。
 func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string) {
@@ -318,17 +337,10 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 		return nil, "建目录失败：" + err.Error()
 	}
 
-	port := s.Port
-	if port < 1 || port > 65535 {
-		port = 80
-	}
 	// 包里没域名：就按"用 IP 打开"来装。编个 name.example.com 的话，
 	// 导入完用 IP 一开还是提示"要用自己的域名访问"，人家以为备份白导了。
+	port, portNote := importSitePort(name, s.Domain, s.Port)
 	domain := s.Domain
-	if domain == "" && port == 80 && !shouldBeDefault80(name) {
-		// IP 直达位已经让别的站占了，只能单独给个端口，不然两份 default_server 打架
-		port = pickFreeSitePort()
-	}
 	willDefault := domain == "" && port == 80
 	if willDefault {
 		if err := yieldDefaultServer(); err != nil {
@@ -398,7 +410,11 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	// 不在这儿对 WordPress 地址：这一步只建站，库要等下面 importOneDB 才导回来，
 	// 现在去读 siteurl 必然读到"表不存在"。地址同步统一放在 runRestoreSteps 末尾，
 	// 等站和库都落定了再对一遍。
-	return &site, "网站已建好，文件已就位" + chownNote
+	msg := "网站已建好，文件已就位" + chownNote
+	if portNote != "" {
+		msg += "。" + portNote
+	}
+	return &site, msg
 }
 
 // importOneDB 建库建用户 → 灌数据 → 台账。账号密码沿用清单里的，

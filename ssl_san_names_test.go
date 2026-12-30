@@ -1,0 +1,118 @@
+package main
+
+// 证书"到底覆盖了哪几个名字"这套判定的回归测试。
+//
+// 起因（2026-12-28 真机核实）：申请名单里带了 www，返回消息也写着两个名字，
+// 但机器上那张证书的 SAN 里只有主域名。用户以为 www 也有锁，访客一打开是
+// 证书不匹配的红页面。这里钉住三条边界：以证书文件里的 SAN 为准、少签的名字
+// 要说出来、申请前只在"完全没有解析记录"时才剔名字（超时不剔、指向别处不剔）。
+
+import (
+	"errors"
+	"net"
+	"strings"
+	"testing"
+)
+
+// 证书文件里只有主域名时，台账就不许写两个名字。
+func TestCertSANOrNamesPrefersCertFile(t *testing.T) {
+	dir := t.TempDir()
+	p := writeCertWithNames(t, dir, "example.com", []string{"example.com"})
+	got := certSANOrNames(p, []string{"example.com", "www.example.com"})
+	if len(got) != 1 || got[0] != "example.com" {
+		t.Fatalf("应该以证书文件为准（只有主域名），实际 %v", got)
+	}
+}
+
+// 证书里有 www 时照样要读出来，别反过来把 www 丢了。
+func TestCertSANOrNamesKeepsWWW(t *testing.T) {
+	dir := t.TempDir()
+	p := writeCertWithNames(t, dir, "example.com", []string{"example.com", "www.example.com"})
+	got := certSANOrNames(p, []string{"example.com"})
+	joined := strings.Join(got, ",")
+	if !strings.Contains(joined, "www.example.com") {
+		t.Fatalf("证书里有 www，不该丢：%v", got)
+	}
+}
+
+// 文件读不出来（还没装上、路径不对）才退回申请名单，不能返回空。
+func TestCertSANOrNamesFallbackWhenUnreadable(t *testing.T) {
+	got := certSANOrNames("/nonexistent/x.pem", []string{"a.com", "www.a.com"})
+	if len(got) != 2 {
+		t.Fatalf("读不出证书时应该退回申请名单，实际 %v", got)
+	}
+}
+
+func TestMissingCertNames(t *testing.T) {
+	miss := missingCertNames([]string{"A.com", "www.a.com"}, []string{"a.com"})
+	if len(miss) != 1 || miss[0] != "www.a.com" {
+		t.Fatalf("应该报出没签上的 www，实际 %v", miss)
+	}
+	if got := missingCertNames([]string{"a.com"}, []string{"a.com"}); len(got) != 0 {
+		t.Fatalf("都签上了不该报，实际 %v", got)
+	}
+}
+
+func TestNameHasNoDNSRecord(t *testing.T) {
+	cases := []struct {
+		name string
+		ips  []string
+		err  error
+		want bool
+	}{
+		{"有解析", []string{"1.2.3.4"}, nil, false},
+		{"查到了但列表空", nil, nil, true},
+		{"明确没有这条记录", nil, &net.DNSError{IsNotFound: true}, true},
+		{"查询超时不算没解析", nil, &net.DNSError{IsTimeout: true}, false},
+		{"别的错误也不算", nil, errors.New("网络断了"), false},
+	}
+	for _, c := range cases {
+		if got := nameHasNoDNSRecord(c.ips, c.err); got != c.want {
+			t.Errorf("%s：得到 %v，应该是 %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestPruneUnresolvedCertNames(t *testing.T) {
+	old := certNameResolves
+	defer func() { certNameResolves = old }()
+
+	// www 明确没记录：剔掉，主域名留着
+	certNameResolves = func(n string) ([]string, error) {
+		if n == "www.a.com" {
+			return nil, &net.DNSError{IsNotFound: true}
+		}
+		return []string{"1.2.3.4"}, nil
+	}
+	kept, dropped := pruneUnresolvedCertNames([]string{"a.com", "www.a.com"})
+	if len(kept) != 1 || kept[0] != "a.com" {
+		t.Fatalf("应该只留主域名，实际 %v", kept)
+	}
+	if len(dropped) != 1 || dropped[0] != "www.a.com" {
+		t.Fatalf("应该报出被剔的 www，实际 %v", dropped)
+	}
+
+	// 只剩一个名字时不动它（主域名剔掉就等于什么都没申请）
+	kept2, dropped2 := pruneUnresolvedCertNames([]string{"a.com"})
+	if len(kept2) != 1 || len(dropped2) != 0 {
+		t.Fatalf("单个名字不该被剔：kept=%v dropped=%v", kept2, dropped2)
+	}
+
+	// 查询超时不能当成"没解析"，否则机器这一会儿 DNS 抖动就会少签一个名字
+	certNameResolves = func(string) ([]string, error) {
+		return nil, &net.DNSError{IsTimeout: true}
+	}
+	kept3, dropped3 := pruneUnresolvedCertNames([]string{"a.com", "www.a.com"})
+	if len(kept3) != 2 || len(dropped3) != 0 {
+		t.Fatalf("超时不该剔名字：kept=%v dropped=%v", kept3, dropped3)
+	}
+
+	// 解析指向别处（接在 CDN 上）也不剔
+	certNameResolves = func(string) ([]string, error) {
+		return []string{"9.9.9.9"}, nil
+	}
+	kept4, dropped4 := pruneUnresolvedCertNames([]string{"a.com", "www.a.com"})
+	if len(kept4) != 2 || len(dropped4) != 0 {
+		t.Fatalf("指向别处不该剔：kept=%v dropped=%v", kept4, dropped4)
+	}
+}

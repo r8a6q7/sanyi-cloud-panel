@@ -172,7 +172,7 @@ func installCertFilesFor(domain string, names []string) (*SSLCert, error) {
 	}
 	return &SSLCert{
 		Domain:    domain,
-		Domains:   names,
+		Domains:   certSANOrNames(fullchain, names),
 		Issuer:    issuer,
 		ValidFrom: validFrom,
 		ValidTo:   validTo,
