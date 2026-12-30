@@ -78,7 +78,7 @@ func stubUpgrade(t *testing.T, s *upgradeStub) {
 	t.Cleanup(func() { updateStageRun = oldStage })
 
 	oldSvc := updateServiceUnit
-	updateServiceUnit = func() string { return "sanyi-panel-test" }
+	updateServiceUnit = func() string { return "demo-panel-test" }
 	t.Cleanup(func() { updateServiceUnit = oldSvc })
 
 	oldStart := updateStartUnit

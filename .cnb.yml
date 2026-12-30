@@ -26,6 +26,7 @@ main:
             ls -lh dist/
         - name: 部署到测试机并验收
           script: |
+            # 具体落在哪、起哪个服务、探哪个端口，都在目标机自己的发布脚本里；这边只负责把产物送过去
             set -e
             apt-get update -qq >/dev/null 2>&1
             apt-get install -y -qq rsync openssh-client >/dev/null 2>&1
@@ -33,9 +34,9 @@ main:
             printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/cnb_deploy
             chmod 600 ~/.ssh/cnb_deploy
             SSHOPT="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-            echo "目标：$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/"
-            rsync -az --checksum -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" dist/sanyi-panel "$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/sanyi-panel.new"
-            rsync -az --delete -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" web/ "$DEPLOY_USER@$DEPLOY_HOST:/www/test-deploy/web/"
-            ssh -i /root/.ssh/cnb_deploy $SSHOPT "$DEPLOY_USER@$DEPLOY_HOST" 'cd /www/test-deploy; [ -f sanyi-panel ] && cp -a sanyi-panel sanyi-panel.prev; mv -f sanyi-panel.new sanyi-panel && chmod +x sanyi-panel; systemctl restart sanyi-panel-test; sleep 3; code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7475/login); echo "健康检查 /login => $code"; if [ "$code" = "200" ]; then systemctl stop sanyi-panel-test; echo "验收通过，已按需停止（要看页面再手动起测试服务）"; else echo "健康检查没过，保留运行以便排查"; tail -20 /var/log/sanyi-panel-test.log; exit 1; fi'
+            TARGET="$DEPLOY_USER@$DEPLOY_HOST"
+            rsync -az --checksum -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" dist/sanyi-panel "$TARGET:.incoming/sanyi-panel"
+            rsync -az --delete -e "ssh -i /root/.ssh/cnb_deploy $SSHOPT" web/ "$TARGET:.incoming/web/"
+            ssh -i /root/.ssh/cnb_deploy $SSHOPT "$TARGET" 'bash ~/.deploy/publish.sh'
 $:
   api_trigger: *pipeline

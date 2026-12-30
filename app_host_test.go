@@ -119,11 +119,11 @@ func TestParseAppTarget(t *testing.T) {
 		t.Fatalf("localhost 该归一：%q %v", got, err)
 	}
 	oldPort := Port
-	Port = 7475
+	Port = 18081
 	defer func() { Port = oldPort }()
 	// 每一条都是"能被当成代理跳板"或"会跟系统抢端口"的写法，一律不许过
 	for _, bad := range []string{"0.0.0.0:3000", "192.168.1.9:3000", "example.com:3000",
-		"127.0.0.1:80", "127.0.0.1:443", "127.0.0.1:7475", "127.0.0.1:22", "127.0.0.1:70000", "abc"} {
+		"127.0.0.1:80", "127.0.0.1:443", "127.0.0.1:18081", "127.0.0.1:22", "127.0.0.1:70000", "abc"} {
 		if _, err := parseAppTarget(bad); err == nil {
 			t.Fatalf("%q 该拒绝", bad)
 		}
