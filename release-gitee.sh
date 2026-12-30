@@ -116,3 +116,8 @@ names=[a['name'] for a in d.get('assets',[])]
 print('tag',d.get('tag_name'),'| 资产',len(names),'个:',', '.join(names))
 "
 echo "发完了：https://gitee.com/$OWNER/$REPO/releases/tag/$TAG"
+
+# Gitee 免费仓库发行版附件只有 1GB，一版约 46MB，攒到阈值就把最老几个版本的上传附件删掉
+# （tag 和 Release 说明留着，旧版二进制 GitHub 那边还在）。清理失败不影响本次发版。
+echo
+sh "$ROOT/scripts/gitee-prune.sh" --apply || echo "（附件清理没跑成，稍后手动执行 sh scripts/gitee-prune.sh）"
