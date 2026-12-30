@@ -143,7 +143,7 @@ func confOwnerSite(path string) string {
 //
 // 为什么非要提前拦：两份 default_server 一撞，nginx -t 当场不过，整个发布撤回，
 // 用户看到的只是"nginx 配置校验没通过"，既不知道是谁占着、也不知道下一步怎么办。
-// 这台测试机上就是这么被挡住的——老面板的 sanyi-real1.conf 一直占着 80 的默认位。
+// 这台机器上就是这么被挡住的——别人的一份配置一直占着 80 的默认位。
 func defaultSlotConflict(domain string, port int, name string) string {
 	if DemoMode {
 		return ""

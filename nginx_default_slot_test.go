@@ -58,7 +58,7 @@ func TestDefaultSlotConflictNamesMainConf(t *testing.T) {
 // 别人的站点配置占着（另装的面板、手工写的）：同样要拦。
 func TestDefaultSlotConflictNamesForeignConf(t *testing.T) {
 	_, confDir := setupSlotEnv(t)
-	foreign := filepath.Join(confDir, "real1.conf")
+	foreign := filepath.Join(confDir, "demo1.conf")
 	writeFile(t, foreign, "server {\n    listen 80 default_server;\n    server_name _;\n}\n")
 
 	if got := defaultSlotHolder(); got != foreign {
@@ -111,16 +111,16 @@ func TestDefaultSlotHolderSkipsPanelOwnFiles(t *testing.T) {
 func TestDefaultSlotConflictNamesOwnerSite(t *testing.T) {
 	mainConf, confDir := setupSlotEnv(t)
 	writeFile(t, mainConf, "server {\n    listen 80;\n}\n")
-	gen := filepath.Join(confDir, "real1.conf")
-	writeFile(t, gen, "# 三亿控云生成 - 站点 real1\nserver {\n    listen 80 default_server;\n    server_name _;\n}\n")
+	gen := filepath.Join(confDir, "demo1.conf")
+	writeFile(t, gen, "# 三亿控云生成 - 站点 demo1\nserver {\n    listen 80 default_server;\n    server_name _;\n}\n")
 
 	msg := defaultSlotConflict("", 80, "shop")
-	if !strings.Contains(msg, "站点「real1」") {
+	if !strings.Contains(msg, "站点「demo1」") {
 		t.Fatalf("报错没说出占位的是哪个站：%s", msg)
 	}
 	// 带括注的老格式也认
-	writeFile(t, gen, "# 三亿控云生成 - 站点 real1（www 挪到 real1）\nserver {\n    listen 80 default_server;\n}\n")
-	if got := confOwnerSite(gen); got != "real1" {
+	writeFile(t, gen, "# 三亿控云生成 - 站点 demo1（www 挪到 demo1）\nserver {\n    listen 80 default_server;\n}\n")
+	if got := confOwnerSite(gen); got != "demo1" {
 		t.Fatalf("带括注的注释没读对：%q", got)
 	}
 	// 手工写的配置读不出站名，只报文件

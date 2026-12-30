@@ -2,7 +2,7 @@ package main
 
 // 建站时的域名冲突判定：站点侧必须也查应用。
 //
-// 真机复现（2026-12-29）：先建应用绑 dup.t1.wq.cn（成功），
+// 真机复现（2026-12-29）：先建应用绑 dup.example.com（成功），
 // 再建站填同一个域名（也成功）——两份 server 抢同一个 server_name，
 // nginx -t 不报错，最后谁生效看配置顺序。应用侧 appDomainConflict 是
 // 双向查的，站点侧 domainTaken 当时只遍历站点。这个测试把那半边钉住。

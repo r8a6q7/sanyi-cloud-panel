@@ -40,7 +40,7 @@ func stubUpgrade(t *testing.T, s *upgradeStub) {
 	oldBase, oldData, oldPort := BaseDir, DataDir, Port
 	BaseDir = t.TempDir()
 	DataDir = t.TempDir()
-	Port = 7475
+	Port = 18081
 	if err := os.MkdirAll(filepath.Join(BaseDir, "web"), 0o755); err != nil {
 		t.Fatal(err)
 	}

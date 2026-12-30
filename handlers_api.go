@@ -342,7 +342,7 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	}
 	// 重名站点会共用同一个根目录和同一份 nginx 配置，后建的会覆盖先建的，
 	// 删掉任意一个又会让另一个“看着在跑、其实没配置”——直接拒绝重名。
-	// 大小写不算区别：Real1 和 real1 在界面上肉眼分不清，删错一次就够呛。
+	// 大小写不算区别：Demo 和 demo 在界面上肉眼分不清，删错一次就够呛。
 	for _, site := range db.Sites {
 		if strings.EqualFold(site.Name, name) {
 			if site.Name == name {
@@ -584,7 +584,7 @@ func domainTaken(domain string, selfID int) string {
 	// 应用占的不是一个名字，是两个：app_host 生成的 server_name 是
 	// "a.com www.a.com"，应用绑 a.com 就等于把 www.a.com 也占了。
 	// 所以这里要按两个名字比，不能只比完全相等。
-	// 真机复现过（2026-12-29）：先建应用绑 dup.t1.wq.cn，再建站填同一个域名，
+	// 真机复现过（2026-12-29）：先建应用绑 dup.example.com，再建站填同一个域名，
 	// 站点照样建成功——两份 server 抢一个 server_name，nginx -t 还不报错，
 	// 最后谁生效看配置顺序，另一个静默失效。应用那边是双向查的，这里漏了。
 	names := []string{d}

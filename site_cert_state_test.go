@@ -10,16 +10,16 @@ func TestParseNginxTLSBlocks(t *testing.T) {
 	out := strings.Join([]string{
 		"# configuration file /etc/nginx/nginx.conf:",
 		"http {",
-		"    # configuration file /etc/nginx/conf.d/real1-tls.conf:",
+		"    # configuration file /etc/nginx/conf.d/demo1-tls.conf:",
 		"    server {",
 		"        listen 80;",
 		"        server_name _;",
-		"        root /www/wwwroot/real1;",
+		"        root /www/wwwroot/demo1;",
 		"    }",
 		"    server {",
 		"        listen 443 ssl;",
-		"        server_name real1.com www.real1.com;",
-		"        root /www/wwwroot/real1;",
+		"        server_name demo1.com www.demo1.com;",
+		"        root /www/wwwroot/demo1;",
 		"        ssl_certificate /var/lib/sanyi-panel/ssl/demo/fullchain.pem;",
 		"        ssl_certificate_key /var/lib/sanyi-panel/ssl/demo/privkey.pem;",
 		"        location / {",
@@ -37,7 +37,7 @@ func TestParseNginxTLSBlocks(t *testing.T) {
 	if plain.has443 || plain.cert != "" {
 		t.Fatalf("80 那个块不该有 443/证书：%+v", plain)
 	}
-	if plain.root != "/www/wwwroot/real1" {
+	if plain.root != "/www/wwwroot/demo1" {
 		t.Fatalf("根目录没认出来：%q", plain.root)
 	}
 	if !tls.has443 {
@@ -46,10 +46,10 @@ func TestParseNginxTLSBlocks(t *testing.T) {
 	if tls.cert != "/var/lib/sanyi-panel/ssl/demo/fullchain.pem" {
 		t.Fatalf("证书路径没认出来：%q", tls.cert)
 	}
-	if len(tls.names) != 2 || tls.names[0] != "real1.com" || tls.names[1] != "www.real1.com" {
+	if len(tls.names) != 2 || tls.names[0] != "demo1.com" || tls.names[1] != "www.demo1.com" {
 		t.Fatalf("server_name 没切干净：%v", tls.names)
 	}
-	if tls.file != "real1-tls.conf" {
+	if tls.file != "demo1-tls.conf" {
 		t.Fatalf("来源文件名不对：%q", tls.file)
 	}
 }
