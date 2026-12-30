@@ -115,6 +115,29 @@ func foreignDefaultSlotHolder() string {
 	return ""
 }
 
+// confOwnerSite 从面板生成的站点配置里读出它属于哪个站（取文件头那行注释）。
+// 读不出来、或者不是面板生成的就返回空。
+func confOwnerSite(path string) string {
+	b, err := os.ReadFile(path) // #nosec G304 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
+	if err != nil {
+		return ""
+	}
+	const mark = "# 三亿控云生成 - 站点 "
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, mark) {
+			continue
+		}
+		name := strings.TrimSpace(strings.TrimPrefix(line, mark))
+		// 老格式后面可能还带「（www 挪到 …）」这种括注，只要名字部分
+		if i := strings.IndexAny(name, "（("); i >= 0 {
+			name = strings.TrimSpace(name[:i])
+		}
+		return name
+	}
+	return ""
+}
+
 // defaultSlotConflict 没域名、端口 80 的站要占 80 的默认位，但位子已经被别的配置占了。
 // 返回一句能直接给用户看的话（含占位文件），空表示没冲突。
 //
@@ -136,7 +159,14 @@ func defaultSlotConflict(domain string, port int, name string) string {
 	if holder == "" {
 		return ""
 	}
-	return "这台机器的 80 默认位已经被 " + holder + " 占了（不是面板管的：另装的面板、系统自带的默认页、以前手工写的配置都算）。" +
+	// 占位那份如果是某个面板给站点生成的，把站点名说出来：用户看一眼就知道
+	// 是哪个站在用这份配置，不至于手一抖把它删了、连带把那个站弄没。
+	owner := ""
+	if name := confOwnerSite(holder); name != "" {
+		owner = "——这份是面板给站点「" + name + "」生成的，那个站还在用着它"
+	}
+	return "这台机器的 80 默认位已经被 " + holder + " 占了" + owner +
+		"（不是面板管的：另装的面板、系统自带的默认页、以前手工写的配置都算）。" +
 		"你这个站没有域名、又要用 IP 直接打开，就得占同一个位置，两份撞在一起 nginx 会拒绝，整台机器的站一起发不出去。" +
 		"三条路挑一条：①给这个站填个域名，用域名打开；②端口改成 8080 这类，用 IP 加端口打开（云服务器的安全组要放行那个端口）；" +
 		"③确认那份配置不再用了，把它删掉或者注释掉，再回来建。"

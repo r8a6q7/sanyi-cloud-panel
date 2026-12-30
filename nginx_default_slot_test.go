@@ -107,6 +107,29 @@ func TestDefaultSlotHolderSkipsPanelOwnFiles(t *testing.T) {
 	}
 }
 
+// 占位那份是某个面板给站点生成的：报错里要带上那个站的名字，让人知道是谁在用。
+func TestDefaultSlotConflictNamesOwnerSite(t *testing.T) {
+	mainConf, confDir := setupSlotEnv(t)
+	writeFile(t, mainConf, "server {\n    listen 80;\n}\n")
+	gen := filepath.Join(confDir, "real1.conf")
+	writeFile(t, gen, "# 三亿控云生成 - 站点 real1\nserver {\n    listen 80 default_server;\n    server_name _;\n}\n")
+
+	msg := defaultSlotConflict("", 80, "shop")
+	if !strings.Contains(msg, "站点「real1」") {
+		t.Fatalf("报错没说出占位的是哪个站：%s", msg)
+	}
+	// 带括注的老格式也认
+	writeFile(t, gen, "# 三亿控云生成 - 站点 real1（www 挪到 real1）\nserver {\n    listen 80 default_server;\n}\n")
+	if got := confOwnerSite(gen); got != "real1" {
+		t.Fatalf("带括注的注释没读对：%q", got)
+	}
+	// 手工写的配置读不出站名，只报文件
+	writeFile(t, gen, "server {\n    listen 80 default_server;\n}\n")
+	if msg := defaultSlotConflict("", 80, "shop"); strings.Contains(msg, "生成的") {
+		t.Fatalf("手工配置不该被说成面板生成的：%s", msg)
+	}
+}
+
 // 有域名、或者端口不是 80，根本不碰默认位，不该拦。
 func TestDefaultSlotConflictIgnoresBoundSites(t *testing.T) {
 	mainConf, _ := setupSlotEnv(t)
