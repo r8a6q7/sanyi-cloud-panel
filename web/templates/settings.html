@@ -624,12 +624,12 @@ async function loadSettings() {
   const errBox = document.getElementById("saveErrBox");
   if (errBox) {
     if (d.save_error) {
-      errBox.style.display = "";
+      Sanyi.show(errBox);
       errBox.innerHTML = "<b>刚才的改动没存进磁盘（" + (d.save_error_at || "") + "）</b><br>" +
         Sanyi.esc(d.save_error) +
         "<br>界面上的东西还在，但重启面板就没了。先去看磁盘是不是满了、目录权限对不对。";
     } else {
-      errBox.style.display = "none";
+      Sanyi.hide(errBox);
       errBox.innerHTML = "";
     }
   }
@@ -691,7 +691,9 @@ async function checkUpdate() {
   btnCheck.textContent = "正在查…";
   latestEl.textContent = "正在查…";
   try {
-    const d = await Sanyi.api("/api/update/check");
+    // 走顶栏那套查法：查完连缓存和顶栏一起更新，免得这里亮着"有新版"、顶栏还空着
+    const d = (Sanyi._updCheck) ? await Sanyi._updCheck(true) : await Sanyi.api("/api/update/check");
+    if (Sanyi._updPaint) Sanyi._updPaint(d);
     updLatest = d.latest || "";
     latestEl.textContent = d.latest || "—";
     msg.style.display = "";
@@ -700,16 +702,16 @@ async function checkUpdate() {
     if (d.has_update) {
       msg.innerHTML = "<b>有新版本 " + Sanyi.esc(d.latest) + "</b>（来源：" +
         (d.source === "gitee" ? "国内源" : "GitHub") + "）。点下面按钮就装。";
-      btnGo.style.display = "";
+      Sanyi.show(btnGo);
       btnGo.textContent = "升级到 " + d.latest;
       if (badge) badge.textContent = "有新版本";
     } else if (d.same) {
       msg.innerHTML = "已经是最新版了，不用动。";
-      btnGo.style.display = "none";
+      Sanyi.hide(btnGo);
       if (badge) badge.textContent = "已是最新";
     } else {
       msg.innerHTML = "线上最新是 " + Sanyi.esc(d.latest) + "，比你现在这版还旧——你跑的可能是自己打包换上去的版本，这种情况不自动往下降。";
-      btnGo.style.display = "none";
+      Sanyi.hide(btnGo);
     }
   } catch (e) {
     latestEl.textContent = "没查到";
@@ -717,7 +719,7 @@ async function checkUpdate() {
     msg.style.borderColor = "#e74c3c55";
     msg.style.background = "#e74c3c10";
     msg.innerHTML = Sanyi.esc(e.message);
-    btnGo.style.display = "none";
+    Sanyi.hide(btnGo);
   } finally {
     btnCheck.disabled = false;
     btnCheck.textContent = "查一下有没有新版";
@@ -746,8 +748,7 @@ async function applyUpdate() {
     box.style.borderColor = "";
     box.style.background = "";
     box.innerHTML = "<b>已经是最新版（v" + Sanyi.esc(applyRet.current) + "）</b>，不用升。";
-    const bGo = document.getElementById("upd-go");
-    if (bGo) bGo.style.display = "none";
+    Sanyi.hide(document.getElementById("upd-go"));
     const bBadge = document.getElementById("upd-badge");
     if (bBadge) bBadge.textContent = "已是最新";
     Sanyi.toast("已经是最新版了", "success");
@@ -782,7 +783,7 @@ function pollUpdate() {
         box.style.borderColor = "";
         box.style.background = "";
         box.innerHTML = "<b>升到 " + Sanyi.esc(cur) + " 了。</b>刷新页面就是新版本。";
-        if (btnGo) { btnGo.disabled = false; btnGo.style.display = "none"; }
+        if (btnGo) { btnGo.disabled = false; Sanyi.hide(btnGo); }
         const latestEl = document.getElementById("upd-latest");
         if (latestEl) latestEl.textContent = cur;
         Sanyi.toast("升级完成，刷新页面");
@@ -1271,7 +1272,7 @@ async function loadHTTPS() {
   if (d.enabled) {
     badge.textContent = "已开启";
     why.style.display = "none";
-    onBox.style.display = "";
+    Sanyi.show(onBox);
     offBox.style.display = "none";
     document.getElementById("https-url").textContent = "https://" + d.domain;
     document.getElementById("https-mode-text").textContent = d.mode === "self" ? "自己签的" : "自动申请的";
@@ -1281,7 +1282,7 @@ async function loadHTTPS() {
   } else {
     badge.textContent = d.nginx_ready ? "未开启" : "未开启（缺 Nginx）";
     why.style.display = "";
-    onBox.style.display = "none";
+    Sanyi.hide(onBox);
     offBox.style.display = "";
     if (d.domain) document.getElementById("https-domain").value = d.domain;
     if (d.mode === "self") document.getElementById("https-mode").value = "self";
@@ -1446,11 +1447,11 @@ function renderAlertList(items) {
   const box = document.getElementById("alert-list");
   if (!box) return;
   if (!items.length) {
-    box.style.display = "none";
+    Sanyi.hide(box);
     box.innerHTML = "";
     return;
   }
-  box.style.display = "";
+  Sanyi.show(box);
   box.innerHTML = items.map((a) => {
     const red = a.level === "error";
     return `<div style="margin-bottom:8px;padding:8px 10px;border-radius:6px;border-left:3px solid ${red ? "#e74c3c" : "#f0a020"};background:${red ? "#e74c3c0d" : "#f0a0200d"}">
@@ -1466,11 +1467,11 @@ function renderAlertList(items) {
 function alertMsg(text, bad) {
   const box = document.getElementById("alert-msg");
   if (!box) return;
-  box.style.display = "";
+  Sanyi.show(box);
   box.style.borderColor = bad ? "#e74c3c55" : "";
   box.style.background = bad ? "#e74c3c10" : "";
   box.textContent = text;
-  if (!bad) setTimeout(() => { box.style.display = "none"; }, 4000);
+  if (!bad) setTimeout(() => { Sanyi.hide(box); }, 4000);
 }
 
 async function saveAlertSettings() {
@@ -2109,12 +2110,12 @@ async function loadUploadLimits(){
     document.getElementById("up-tier").value = upState.limits.tier;
     upTierChanged();
     if(!upState.asked){
-      document.getElementById("up-ask").style.display = "";
+      Sanyi.show(document.getElementById("up-ask"));
     }
     var rec = upState.recommended;
     var box = document.getElementById("up-recommend");
     if(rec && rec.tier && rec.tier !== upState.limits.tier){
-      box.style.display = "";
+      Sanyi.show(box);
       box.innerHTML = "按这台机器的底子，建议用 <b>" + rec.name + "</b> 档：" + rec.reason +
         ' <button class="ml-2 btn btn-sm" onclick="applyTier(\'' + rec.tier + '\')">就按这个</button>';
     }
@@ -2195,7 +2196,8 @@ function renderUpNow(){
 
 function upTierChanged(){
   var t = document.getElementById("up-tier").value;
-  document.getElementById("up-custom").style.display = (t === "custom") ? "" : "none";
+  if (t === "custom") Sanyi.show(document.getElementById("up-custom"));
+  else Sanyi.hide(document.getElementById("up-custom"));
 }
 
 function applyTier(t){

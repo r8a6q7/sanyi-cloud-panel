@@ -321,9 +321,23 @@ window.Sanyi = {
     return Sanyi.esc(str).replace(/'/g, "&#39;");
   },
 
+  // 页面里那些"平时藏着、用到才露"的块，模板上写的是 class="hidden"，
+  // 而 .hidden 在样式表里是 display:none !important——光把 style.display 置空压不过它，
+  // 块永远露不出来（升级按钮、备份进度、镜像设置框都栽在这）。统一走这两个函数。
+  show(el) {
+    if (!el) return;
+    el.classList.remove("hidden");
+    el.style.display = "";
+  },
+
+  hide(el) {
+    if (!el) return;
+    el.classList.add("hidden");
+    el.style.display = "none";
+  },
+
   // 转义 HTML
-  esc(str) {
-    return String(str == null ? "" : str)
+  esc(str) {    return String(str == null ? "" : str)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -332,7 +346,8 @@ window.Sanyi = {
 
   // ---------- 顶栏「自动更新」按钮 ----------
   // 摆在这儿是为了"不用找"：有新版会自己亮，点一下就装，不用钻进设置页。
-  // 每开一页都去问一次远端既慢又容易被限流，结果记在本地 6 小时；
+  // 每开一页都去问一次远端既慢又容易被限流，结果记在本地半小时；
+  // 半小时是权衡：太久会出现"新版发了顶栏还看不见"，太短则每页都去打一次远端。
   // 点按钮时强制重查，所以想马上知道有没有新版，点它就行。
   _updInfo: null,
 
@@ -348,7 +363,7 @@ window.Sanyi = {
       const c = JSON.parse(localStorage.getItem("sanyi.upd.v1") || "null");
       if (!c || !c.r) return null;
       if (c.ver !== Sanyi._updVer()) return null;
-      if (Date.now() - c.at > 6 * 3600 * 1000) return null;
+      if (Date.now() - c.at > 30 * 60 * 1000) return null;
       return c.r;
     } catch (e) {}
     return null;

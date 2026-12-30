@@ -442,9 +442,9 @@ const MIRROR_LABEL = { off: "只存本机", dir: "另一个目录", ssh: "另一
 
 function renderMirrorFields() {
   const mode = document.getElementById("mirror-mode").value;
-  document.getElementById("mirror-dir-box").style.display = mode === "dir" ? "" : "none";
-  document.getElementById("mirror-ssh-box").style.display = mode === "ssh" ? "" : "none";
-  document.getElementById("mirror-s3-box").style.display = mode === "s3" ? "" : "none";
+  (mode === "dir" ? Sanyi.show : Sanyi.hide)(document.getElementById("mirror-dir-box"));
+  (mode === "ssh" ? Sanyi.show : Sanyi.hide)(document.getElementById("mirror-ssh-box"));
+  (mode === "s3" ? Sanyi.show : Sanyi.hide)(document.getElementById("mirror-s3-box"));
 }
 
 // 桶里的清单：整站包一组、各库导出一组，每行都能「拉回来」。
@@ -504,8 +504,8 @@ async function pullS3(btn, key) {
 
 function renderMirrorStatus(d) {
   const box = document.getElementById("mirror-status");
-  if (!d || d.mode === "off") { box.style.display = "none"; return; }
-  box.style.display = "";
+  if (!d || d.mode === "off") { Sanyi.hide(box); return; }
+  Sanyi.show(box);
   // 整站包和数据库导出是两条线，各记各的。只说一条，用户会以为另一个没送。
   if (!d.last_at && !d.dblast_at) {
     box.innerHTML = `<div class="hint-box">还没送过。等下一次备份做完，或者点上面「把最近一份马上送过去」试一下（那个只送整站包，数据库导出到点自个儿送）。</div>`;
@@ -652,10 +652,10 @@ function fmtSize(n) {
 function renderOrphans(list) {
   const box = document.getElementById("orphanBox");
   if (!box) return;
-  if (!list.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  if (!list.length) { Sanyi.hide(box); box.innerHTML = ""; return; }
   const total = list.reduce((s, o) => s + (o.size || 0), 0);
   const names = list.map((o) => Sanyi.esc(o.filename) + "（" + Sanyi.esc(o.size_str) + "）").join("<br>");
-  box.style.display = "";
+  Sanyi.show(box);
   box.innerHTML = `<div class="alert alert-tip">
     <div class="mb-2"><b>还有 ${list.length} 个备份包没人认领，共占 ${fmtSize(total)}。</b>
     它们还在备份目录里躺着，只是列表上看不见了——恢复备份之后常见。</div>
@@ -888,10 +888,10 @@ function showBackupProgress(s) {
   const box = document.getElementById("backupProgress");
   if (!box) return;
   if (s && s.running) {
-    box.style.display = "";
+    Sanyi.show(box);
     document.getElementById("backupStage").textContent = s.stage || "准备中";
   } else {
-    box.style.display = "none";
+    Sanyi.hide(box);
   }
 }
 

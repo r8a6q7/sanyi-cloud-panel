@@ -236,3 +236,27 @@ func TestUpdateApplyAlreadyLatestIsNormal(t *testing.T) {
 		t.Fatalf("正常结果被记进了反馈账本：%d -> %d", before, got)
 	}
 }
+
+// 升级成功后要连「留旧网页」那份副本一起收掉，不然每升一次就多躺一份旧网页目录。
+// 2026-12-30 发版时在真机上看到 /www/test-deploy/web.old 留着才发现。
+func TestUpgradeScriptCleansOldWebOnSuccess(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+	w := updateApplyPost(t)
+	if w.Code != http.StatusOK {
+		t.Fatalf("这次升级没启动：%s", w.Body.String())
+	}
+	if stub.scriptBody == "" {
+		t.Fatal("没拿到升级脚本")
+	}
+	// 成功那一支（say OK 之后那行）必须把 WEB_OLD 也删掉
+	idx := strings.Index(stub.scriptBody, "say OK")
+	if idx < 0 {
+		t.Fatalf("脚本里没有成功分支：\n%s", stub.scriptBody)
+	}
+	tail := stub.scriptBody[idx:]
+	if !strings.Contains(tail, `"$WEB_OLD"`) {
+		t.Fatalf("成功分支没删掉旧网页副本：\n%s", tail[:200])
+	}
+}
