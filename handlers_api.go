@@ -246,6 +246,12 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 	if !ok {
 		return
 	}
+	// 没域名 + 80 要抢 80 的默认位，先看位子是不是被别的配置占着。
+	// 占了就当场说清是谁、能怎么办，别等到发布那一步才报"配置校验没通过"。
+	if why := defaultSlotConflict(d.domain, d.port, d.name); why != "" {
+		failJSON(w, why, 1)
+		return
+	}
 	// 慢活（建目录、写配置、发布 nginx、等它真起来）全在全局锁外面做。
 	if err := buildSite(d); err != nil {
 		failJSON(w, err.Error(), 1)
@@ -1488,6 +1494,11 @@ func publishSiteEdit(w http.ResponseWriter, next Site) bool {
 // publishSiteEditErr 跟上面那条一模一样，只是把"出错写给人看"换成"把错交出去"。
 // 拆出来是因为 MCP 那边没有 http.ResponseWriter 可写，它需要一个能返回 error 的版本。
 func publishSiteEditErr(next Site) error {
+	// 改成"没域名 + 80"、位子又被别人的配置占着：先给一句准话，别让发布撞出
+	// 一句含糊的"配置校验没通过"。
+	if why := defaultSlotConflict(next.Domain, sitePortOf(next), next.Name); why != "" {
+		return fmt.Errorf("%s", why)
+	}
 	conf, cerr := renderNginxConf(next.Name, next.Domain, siteDocRoot(next), sitePortOf(next),
 		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW, Sock: sitePHPSock(next)})
 	if cerr != nil {

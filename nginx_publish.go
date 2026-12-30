@@ -24,6 +24,10 @@ const (
 // "停用野站配置"那条路（真去改 /etc 既没权限也不该改）。生产启动后没人动它。
 var systemNginxConfDir = "/etc/nginx/conf.d"
 
+// systemNginxMainConf 是系统 nginx 的主配置文件，判"80 默认位归谁"要读它。
+// 同样是 var：单测指到临时文件，真去读机器上那份既不该也没法控。
+var systemNginxMainConf = "/etc/nginx/nginx.conf"
+
 // systemNginxConf 站点在系统 nginx 里的配置文件绝对路径。
 func systemNginxConf(name string) string {
 	return filepath.Join(systemNginxConfDir, systemNginxPrefix+name+".conf")
