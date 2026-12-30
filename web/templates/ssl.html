@@ -71,6 +71,9 @@
         <tr>
           <td class="mono"><b>{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</b>
             {{if gt (len .Domains) 1}}<div class="text-xs text-muted mt-1">这一张还管：{{range $i, $d := .Domains}}{{if $i}}{{if ne $i 1}}、{{end}}{{$d}}{{end}}{{end}}</div>{{end}}
+            {{if .CoverNote}}<div class="text-xs text-muted mt-1">{{.CoverNote}}
+              {{if $.IsAdmin}}<button class="btn btn-sm" onclick="syncCertNames({{.ID}}, this)">按证书改台账</button>{{end}}
+            </div>{{end}}
           </td>
           <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
           <td class="text-muted mono">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
@@ -700,6 +703,21 @@ async function openApply(preferID) {
   const id = parseInt(want, 10) || 0;
   if (id > 0) setTimeout(() => openApply(id), 60);
 })();
+
+async function syncCertNames(id, btn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "正在改…";
+  try {
+    const r = await Sanyi.api(`/api/ssl/${id}/sync-names`, "POST", {});
+    Sanyi.toast(r && r.note ? r.note : "改好了");
+    location.reload();
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+  }
+  btn.disabled = false;
+  btn.textContent = label;
+}
 
 async function renewCert(id, domain) {
   const ok = await Sanyi.confirmDialog({ title: "续期证书", message: `现在给 ${Sanyi.esc(domain)} 续期吗？` });

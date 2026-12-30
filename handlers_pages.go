@@ -398,6 +398,19 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 			}
 			pd.Certs[i].Domains = shown
 		}
+		// 台账上写的名字，跟证书文件里真正覆盖的名字，可能不是一回事
+		// （老记录：申请名单带 www、证书只签下主域名）。页面按证书文件说，
+		// 别替一张签不下 www 的证书打包票；台账那份差值放在提示里点名。
+		if note, actual := certCoverMismatch(pd.Certs[i]); note != "" {
+			pd.Certs[i].CoverNote = note
+			if len(actual) > 0 {
+				shown := make([]string, len(actual))
+				for j, d := range actual {
+					shown[j] = domainDisplay(d)
+				}
+				pd.Certs[i].Domains = shown
+			}
+		}
 	}
 	valid, expired := 0, 0
 	for _, c := range pd.Certs {

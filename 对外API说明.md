@@ -221,7 +221,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/quota` | 当前登录人的额度和用量（站点管理员用）：`unlimited`、`quota_sites`/`sites_used`/`sites_left`/`sites_over`、`quota_disk_mb`/`disk_used_str`/`disk_limit_str`/`disk_left_str`/`disk_over`、`quota_traffic_gb`/`traffic_used_str`/`traffic_limit_str`/`traffic_over`。三个上限都是 0 表示不限；流量只统计不掐站 |
 | `GET /api/help` | 面板自带的说明书。不带参数给章节目录，`?topic=5.3` 给那一节原文（含正文），`?q=备份` 按关键词搜。**AI 不确定某个按钮干什么时先查这个，别猜** |
 
-写接口：`POST /api/backups`、`POST /api/ssl/apply`、`POST /api/ssl/{id}/renew`、`POST /api/diagnose`，
+写接口：`POST /api/backups`、`POST /api/ssl/apply`、`POST /api/ssl/{id}/renew`、`POST /api/ssl/{id}/sync-names`（按证书文件里实际覆盖的名字改台账，读不出文件就拒；回 `{domains, note}`）、`POST /api/diagnose`，
 外加数据库自动备份这四条：
 
 | 接口 | 干什么 |

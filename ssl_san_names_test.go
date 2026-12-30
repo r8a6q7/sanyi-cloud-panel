@@ -10,6 +10,7 @@ package main
 import (
 	"errors"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -156,5 +157,29 @@ func TestPruneQueriesPunycodeForChineseNames(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != "www."+px {
 		t.Fatalf("查 DNS 应该用 xn-- 形态，实际查了 %v", asked)
+	}
+}
+
+// 台账写着两个名字、证书文件只覆盖一个：页面必须按文件说，并点出台账多出来的那个。
+func TestCertCoverMismatchPointsAtLedgerExtra(t *testing.T) {
+	dir := t.TempDir()
+	certPath := writeCertWithNames(t, dir, "a.com", []string{"a.com"})
+	c := SSLCert{Domain: "a.com", Domains: []string{"a.com", "www.a.com"}, CertPath: certPath}
+	note, actual := certCoverMismatch(c)
+	if len(actual) != 1 || actual[0] != "a.com" {
+		t.Fatalf("实际覆盖应只有 a.com，得到 %v", actual)
+	}
+	if note == "" || !strings.Contains(note, "www.a.com") {
+		t.Fatalf("提示要点出台账多出来的 www.a.com，得到 %q", note)
+	}
+	// 一致的时候不该说话
+	c2 := SSLCert{Domain: "a.com", Domains: []string{"a.com"}, CertPath: certPath}
+	if note2, _ := certCoverMismatch(c2); note2 != "" {
+		t.Fatalf("一致时不该提示，得到 %q", note2)
+	}
+	// 证书文件不在（搬机器、手删过）也别乱吓人
+	c3 := SSLCert{Domain: "a.com", Domains: []string{"a.com", "www.a.com"}, CertPath: filepath.Join(dir, "nope.pem")}
+	if note3, actual3 := certCoverMismatch(c3); note3 != "" || actual3 != nil {
+		t.Fatalf("读不出文件时应该什么都不说，得到 %q / %v", note3, actual3)
 	}
 }

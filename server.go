@@ -1260,6 +1260,7 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/sites/orphans", apiAuth(adminOnly(apiSiteOrphans)))
 	mux.HandleFunc("POST /api/sites/orphans/disable", apiAuth(adminOnly(apiSiteOrphansDisable)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
+	mux.HandleFunc("POST /api/ssl/{id}/sync-names", apiAuth(adminOnly(apiSSLSyncNames)))
 
 	// 一条龙建站：域名解析过来以后，建站+签证书+地址归一一次做完。
 	// 每项都能"先不做"，所以它不是"一个大按钮"，而是带确认清单的向导。

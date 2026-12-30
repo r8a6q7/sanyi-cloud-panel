@@ -202,6 +202,12 @@ func openAPISpec() map[string]any {
 					map[string]any{"name": "force", "in": "query", "schema": map[string]any{"type": "string", "enum": []string{"1"}}}},
 				nil, "已下单", []int{codeCertNotFound, codeStateConflict}),
 		},
+		"/ssl/{id}/sync-names": map[string]any{
+			"post": oaOp("按证书文件里实际覆盖的名字改台账",
+				"老记录的台账写的是申请名单（可能带 www），证书文件里其实没有。这条读证书文件、把台账改成文件里那套名字。读不出证书文件会拒。",
+				[]string{"证书"}, []any{oaPathID},
+				nil, "回 {domains: [...], note: \"一句话说明\"}", []int{codeCertNotFound, codeBadParam}),
+		},
 		"/ssl/status": map[string]any{
 			"get": oaOp("证书任务进度", "申请到哪一步了、成没成、失败原因。",
 				[]string{"证书"}, nil, nil, "任务状态", nil),

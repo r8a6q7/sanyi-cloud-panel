@@ -187,6 +187,10 @@ type SSLCert struct {
 	CreatedAt string   `json:"created_at"`
 	// DomainCN 同站点那边：台账存 ASCII，页面上显示中文。不落盘。
 	DomainCN string `json:"domain_cn,omitempty"`
+	// CoverNote 台账记的名字跟证书文件里实际覆盖的名字对不上时，页面要说的话。不落盘。
+	// 26 年 12 月那批"名单带 www、证书里没有 www"的老记录就是这个样子：
+	// 页面上写着"这一张还管 www.xxx"，实际一打开浏览器就报证书不对。
+	CoverNote string `json:"cover_note,omitempty"`
 }
 
 type LoginLog struct {
