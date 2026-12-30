@@ -358,9 +358,9 @@ func buildFeedbackText(ev *ErrEvent) string {
 			b.WriteString(fmt.Sprintf("状态：HTTP %d\n", ev.Status))
 		}
 		if ev.Count > 1 {
-			b.WriteString(fmt.Sprintf("次数：%d 次（最早 %s，最近 %s）\n", ev.Count, ev.FirstAt, ev.LastAt))
+			b.WriteString(fmt.Sprintf("次数：%d 次（最早 %s，最近 %s%s）\n", ev.Count, ev.FirstAt, ev.LastAt, agedNote(ev.LastAt)))
 		} else if ev.LastAt != "" {
-			b.WriteString("次数：1 次（" + ev.LastAt + "）\n")
+			b.WriteString("次数：1 次（" + ev.LastAt + agedNote(ev.LastAt) + "）\n")
 		}
 		if ev.Panic && ev.Stack != "" {
 			b.WriteString("\n崩溃位置（前 6 行）：\n")
@@ -369,6 +369,22 @@ func buildFeedbackText(ev *ErrEvent) string {
 	}
 	b.WriteString("\n（域名、IP、绝对路径已打码，不影响排查）\n")
 	return b.String()
+}
+
+// agedNote 老记录后面补一句"这是旧记录"，免得人把几天前的一次当成现在还在报。
+// 两小时内算"刚发生"，不加。
+func agedNote(at string) string {
+	if at == "" {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", at, time.Local)
+	if err != nil {
+		return ""
+	}
+	if time.Since(t) > 2*time.Hour {
+		return "，这条是旧记录，不是刚发生的"
+	}
+	return ""
 }
 
 // firstLines 取前 n 行，够看是哪一行崩的就行。

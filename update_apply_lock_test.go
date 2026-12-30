@@ -193,3 +193,46 @@ func TestUpdateApplyRefusesDowngrade(t *testing.T) {
 		}
 	}
 }
+
+// 已经是最新版时点升级：这是正常结果，不该回失败码，更不能被最外层记进反馈账本。
+// 以前这里回 failJSON，用户点开反馈就看见一条"不用升"，当成面板还在报错。
+func TestUpdateApplyAlreadyLatestIsNormal(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+
+	oldFetch := updateFetchLatest
+	updateFetchLatest = func() (*updateRelease, error) {
+		return &updateRelease{Tag: "v" + PanelVersion, Body: "同版"}, nil
+	}
+	t.Cleanup(func() { updateFetchLatest = oldFetch })
+
+	before := len(feedbackSnapshot())
+	h := recordErrors(storeGuard(http.HandlerFunc(apiUpdateApply)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, testReq("POST", "/api/update/apply", "{}"))
+
+	var resp struct {
+		Code int            `json:"code"`
+		Data map[string]any `json:"data"`
+		Msg  string         `json:"msg"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("返回不是合法 JSON：%s", w.Body.String())
+	}
+	if resp.Code != 0 {
+		t.Fatalf("已经最新是正常结果，不该回失败码：%s", w.Body.String())
+	}
+	if resp.Data["already_latest"] != true {
+		t.Fatalf("该告诉前端「已经最新」：%s", w.Body.String())
+	}
+	if !strings.Contains(resp.Msg, "不用升") {
+		t.Fatalf("该说清不用升：%s", w.Body.String())
+	}
+	if stub.scriptPath != "" {
+		t.Fatal("已经最新却起了升级脚本")
+	}
+	if got := len(feedbackSnapshot()); got != before {
+		t.Fatalf("正常结果被记进了反馈账本：%d -> %d", before, got)
+	}
+}

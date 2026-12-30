@@ -732,14 +732,27 @@ async function applyUpdate() {
     okText: "开始升级",
   });
   if (!ok) return;
+  let applyRet = null;
   try {
-    await Sanyi.api("/api/update/apply", "POST", {});
+    applyRet = await Sanyi.api("/api/update/apply", "POST", {});
   } catch (e) {
     Sanyi.toast(e.message, "error");
     return;
   }
   const box = document.getElementById("upd-msg");
   box.style.display = "";
+  if (applyRet && applyRet.already_latest) {
+    // 已经最新是正常结果，不再装作"开始升级了"，也不留个红框
+    box.style.borderColor = "";
+    box.style.background = "";
+    box.innerHTML = "<b>已经是最新版（v" + Sanyi.esc(applyRet.current) + "）</b>，不用升。";
+    const bGo = document.getElementById("upd-go");
+    if (bGo) bGo.style.display = "none";
+    const bBadge = document.getElementById("upd-badge");
+    if (bBadge) bBadge.textContent = "已是最新";
+    Sanyi.toast("已经是最新版了", "success");
+    return;
+  }
   box.innerHTML = "<b>开始升级了</b>，面板马上会断线，这几十秒打不开是正常的。";
   Sanyi.toast("开始升级，别关页面");
   pollUpdate();
