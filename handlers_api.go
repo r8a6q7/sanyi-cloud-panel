@@ -1114,11 +1114,14 @@ func doWPDeploy(id int, name, domain, user string, extDBID int) error {
 	//    没域名时用 IP；端口不是 80 就必须带上——不带的话 WP 会把访客跳到 80 上，
 	//    而 80 上很可能是别的站，用户看到别人的网站，只会以为"装错了"。
 	//    邮箱用不带端口的主机名，`admin@1.2.3.4:8081` 不是合法邮箱。
+	//    协议也得跟着站点走：这个站已经开了「只让 https」或者签上了证书，
+	//    库里就得记 https 地址，记成 http 的话装完一打开就被甩回 http，后台连不上。
 	siteAddr, mailHost := wpSiteAddr(domain, wpPort)
+	siteURL := wpInstallTargetURL(id, siteAddr)
 	wpAdmin := "sanyi"
 	wpPass := randomPassword(18)
 	opts := WordPressOptions{
-		SiteName: name, SiteRoot: docRoot, SiteDomain: siteAddr, DB: rec,
+		SiteName: name, SiteRoot: docRoot, SiteDomain: siteAddr, SiteURL: siteURL, DB: rec,
 		Title:      name + " 的博客",
 		AdminUser:  wpAdmin,
 		AdminPass:  wpPass,

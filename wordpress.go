@@ -439,7 +439,11 @@ type WordPressOptions struct {
 	SiteName   string
 	SiteRoot   string
 	SiteDomain string
-	DB         *Database
+	// SiteURL 带协议的完整地址（https://...）。空 = 按 http 拼 SiteDomain。
+	// 站点开了「只让 https」或已经有证书时，调用方要传这个，否则库里记成
+	// http 地址，装完第一次打开就被 301 甩回 http，后台还连不上。
+	SiteURL string
+	DB      *Database
 	// DBHost 数据库地址，空 = 本机 127.0.0.1。外部库传 "主机:端口"。
 	DBHost     string
 	Title      string
@@ -454,6 +458,15 @@ func dbHostOf(opts WordPressOptions) string {
 		return h
 	}
 	return dbHost
+}
+
+// wpInstallSiteURL 装 WordPress 时写进库里的地址。
+// 调用方给了带协议的完整地址就用它；否则按老规矩拼 http://。
+func wpInstallSiteURL(opts WordPressOptions) string {
+	if u := strings.TrimSpace(opts.SiteURL); u != "" {
+		return u
+	}
+	return "http://" + opts.SiteDomain
 }
 
 // deployWordPress 下载、配置、安装 WordPress，并设好中文和伪静态。
@@ -490,7 +503,7 @@ func deployWordPress(opts WordPressOptions) error {
 		return fmt.Errorf("数据库配置没生成成功")
 	}
 	// 3) 安装
-	siteURL := "http://" + opts.SiteDomain
+	siteURL := wpInstallSiteURL(opts)
 	if _, code, err := wp("core", "install",
 		"--url="+siteURL,
 		"--title="+opts.Title,
