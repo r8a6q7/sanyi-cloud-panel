@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -83,30 +84,69 @@ func checkWebService() checkItem {
 			"80 端口没在监听，外面打不开网站。",
 			"到「我的网站」点停用再启用；还不行就用诊断包。"}
 	}
-	bad := []string{}
+	// 同样并发、8 秒封顶：站多的时候一个个探，一个慢站就是 5 秒，
+	// 二十个站能把自检拖到一分多钟，页面转圈到用户以为崩了。
+	sites := append([]Site(nil), db.Sites...)
+	type res struct {
+		s    Site
+		code int
+		err  error
+	}
+	ch := make(chan res, len(sites))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
 	client := &http.Client{Timeout: 5 * time.Second}
-	for _, s := range db.Sites {
-		host := s.Domain
-		if host == "" {
-			host = "127.0.0.1"
-		}
-		req, _ := http.NewRequest("GET", "http://127.0.0.1/", nil)
-		req.Host = host
-		resp, err := client.Do(req)
-		if err != nil {
-			bad = append(bad, s.Name+"（连不上）")
+	for _, s := range sites {
+		wg.Add(1)
+		safeGo("自检探站点", func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			host := s.Domain
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			req, _ := http.NewRequest("GET", "http://127.0.0.1/", nil)
+			req.Host = host
+			resp, err := client.Do(req)
+			if err != nil {
+				ch <- res{s, 0, err}
+				return
+			}
+			code := resp.StatusCode
+			resp.Body.Close()
+			ch <- res{s, code, nil}
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+	}
+	close(ch)
+
+	bad := []string{}
+	got := 0
+	for r := range ch {
+		got++
+		if r.err != nil {
+			bad = append(bad, r.s.Name+"（连不上）")
 			continue
 		}
-		code := resp.StatusCode
-		resp.Body.Close()
-		if code >= 500 {
-			bad = append(bad, fmt.Sprintf("%s（报错 %d）", s.Name, code))
+		if r.code >= 500 {
+			bad = append(bad, fmt.Sprintf("%s（报错 %d）", r.s.Name, r.code))
 		}
 	}
 	if len(bad) > 0 {
 		return checkItem{"web", "网站", stError,
 			"这些网站打不开：" + joinNames(bad),
 			"先停用再启用；还不行就生成诊断包。"}
+	}
+	if got < len(sites) {
+		return checkItem{"web", "网站", stWarn,
+			fmt.Sprintf("还有 %d 个网站这次没探完（回得太慢），结果不算准，过一会儿再点一次自检。", len(sites)-got),
+			"到「我的网站」逐个打开看看；慢的那个多半是后端程序卡住了。"}
 	}
 	return checkItem{"web", "网站", stOK,
 		fmt.Sprintf("%d 个网站都能在服务器上正常应答。", len(db.Sites)), ""}
@@ -219,15 +259,52 @@ func checkApps() checkItem {
 	if db == nil || len(db.Apps) == 0 {
 		return checkItem{"app", "托管应用", stOK, "还没托管应用，这项先不用管。", ""}
 	}
+	// 并发探、总共最多等 8 秒：应用多的时候一个个排队，一个挂住就是 5 秒，
+	// 十个应用能把自检页拖成几十秒——用户会以为面板卡死了。
+	// 口径跟告警页的 alertApps 一致（6 个并发、8 秒封顶）。
+	apps := append([]App(nil), db.Apps...)
+	type res struct {
+		a    App
+		code int
+		err  error
+	}
+	ch := make(chan res, len(apps))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for _, a := range apps {
+		wg.Add(1)
+		safeGo("自检探应用", func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			code, err := appHealthAnswer(a)
+			ch <- res{a, code, err}
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+	}
+	close(ch) // 超时也关：已经探完的照样算，没探完的下一次再说
+
 	bad := []string{}
-	for _, a := range db.Apps {
-		code, err := appHealthAnswer(a)
+	got := 0
+	for r := range ch {
+		got++
 		switch {
-		case err != nil:
-			bad = append(bad, a.Name+"（连不上）")
-		case code >= 500:
-			bad = append(bad, fmt.Sprintf("%s（报错 %d）", a.Name, code))
+		case r.err != nil:
+			bad = append(bad, r.a.Name+"（连不上）")
+		case r.code >= 500:
+			bad = append(bad, fmt.Sprintf("%s（报错 %d）", r.a.Name, r.code))
 		}
+	}
+	if got < len(apps) {
+		// 没探完的不能算成"坏"：那只是这次没等到回话，冤枉一个正常应用比漏报更糟
+		return checkItem{"app", "托管应用", stWarn,
+			fmt.Sprintf("还有 %d 个应用这次没探完（回得太慢），过一会儿再点一次自检。", len(apps)-got),
+			"到「应用托管」逐个点「体检」，能看到具体是哪个。"}
 	}
 	if len(bad) > 0 {
 		return checkItem{"app", "托管应用", stError,
