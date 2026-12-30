@@ -862,31 +862,32 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 		// 不是 WordPress、或者站停着的时候，同步函数会安静地返回"没改、也不说话"。
 		// 那份沉默在页面上会被读成"地址本来就是对的"——对非 WP 站是纯瞎话，
 		// 所以这两种情况在这里先说清楚，别让沉默替我们撒谎。
+		// 这两种情况只回一句话，不回体检：checkSite 会真去打开首页（最多等 5 秒），
+		// 而现在整条请求是拿着全局写锁的，锁里等 5 秒等于全站卡 5 秒。
+		// 前端拿到空结果会重新拉一次体检，那次走读锁，不堵人。
 		if !wpInstalled(siteDocRoot(*site)) {
-			h := checkSite(*site, dbBySiteName(site.Name))
-			okJSON(w, h, "这个站不是 WordPress，没有要改的地址。")
+			okJSON(w, nil, "这个站不是 WordPress，没有要改的地址。")
 			return
 		}
 		if site.Status != 1 {
-			h := checkSite(*site, dbBySiteName(site.Name))
-			okJSON(w, h, "这个站现在是停用状态，先把站启用，再改地址。")
+			okJSON(w, nil, "这个站现在是停用状态，先把站启用，再改地址。")
 			return
 		}
 		// 只改 WordPress 库里 siteurl / home 两行；库在别的机器上时函数自己会拒绝并给话。
 		// 这里必须用 Locked 那份——外层 storeGuard 已经拿着写锁，再取一次就是自锁。
 		changed, note := syncWordPressForSiteLocked(*site)
-		rec := dbBySiteName(site.Name)
-		h := checkSite(*site, rec)
 		if !changed {
 			msg := "没改：WordPress 里记的地址本来就是对的"
 			if note != "" {
 				msg = note
 			}
-			okJSON(w, h, msg)
+			okJSON(w, nil, msg)
 			return
 		}
 		db.logOp(sessionOf(r).Username, "修 WordPress 地址", site.Name)
-		okJSON(w, h, "改好了。"+note)
+		// 不回体检：checkSite 会真打开首页（最多 5 秒），现在手里拿着全局写锁；
+		// 前端拿到空结果会重新拉一次，那次走读锁。
+		okJSON(w, nil, "改好了。"+note)
 	case "perms":
 		root := siteDocRoot(*site)
 		dir := filepath.Join(root, "wp-content", "uploads")
