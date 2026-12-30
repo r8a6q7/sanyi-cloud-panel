@@ -183,3 +183,16 @@ func TestImportSitePortExplains(t *testing.T) {
 		})
 	})
 }
+
+// 只有一张证书时不能读成"1 张证书都在……"
+func TestCountMsgSaysNaturalWords(t *testing.T) {
+	if got := countMsg(1, "证书在有效期内。", "%d 张证书都在有效期内。"); got != "证书在有效期内。" {
+		t.Fatalf("1 个时该说人话，实际 %q", got)
+	}
+	if got := countMsg(0, "证书在有效期内。", "%d 张证书都在有效期内。"); got != "证书在有效期内。" {
+		t.Fatalf("0 个时也该说人话，实际 %q", got)
+	}
+	if got := countMsg(3, "证书在有效期内。", "%d 张证书都在有效期内。"); got != "3 张证书都在有效期内。" {
+		t.Fatalf("多个时要报数字，实际 %q", got)
+	}
+}

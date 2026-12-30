@@ -148,7 +148,7 @@ func checkCertStatus() checkItem {
 			"重新登记或申请一次证书。"}
 	}
 	return checkItem{"cert", "证书", stOK,
-		fmt.Sprintf("%d 张证书都在有效期内。", len(db.Certs)), ""}
+		countMsg(len(db.Certs), "证书在有效期内。", "%d 张证书都在有效期内。"), ""}
 }
 
 // ---------- 自检 4：数据库 ----------
@@ -159,7 +159,7 @@ func checkDatabase() checkItem {
 	}
 	if dbFindSocket() != "" || portListening(3306) {
 		return checkItem{"db", "数据库", stOK,
-			fmt.Sprintf("%d 个数据库都登记着，服务能连上。", len(db.Dbs)), ""}
+			countMsg(len(db.Dbs), "数据库登记着，服务能连上。", "%d 个数据库都登记着，服务能连上。"), ""}
 	}
 	return checkItem{"db", "数据库", stError,
 		"数据库服务没起来，用着数据库的网站会报错，内容也存不住。",
@@ -235,7 +235,16 @@ func checkApps() checkItem {
 			"到「应用托管」点这个应用的「体检」和「看日志」；程序没启动、崩了、端口被占都会这样。"}
 	}
 	return checkItem{"app", "托管应用", stOK,
-		fmt.Sprintf("%d 个应用都在正常回话。", len(db.Apps)), ""}
+		countMsg(len(db.Apps), "应用在正常回话。", "%d 个应用都在正常回话。"), ""}
+}
+
+// countMsg 数量只有 1 时说人话（"证书在有效期内"），多了才报数字。
+// 原来固定写"N 张证书都在……"，只有一张时读成"1 张证书都在"，别扭。
+func countMsg(n int, one, manyFmt string) string {
+	if n <= 1 {
+		return one
+	}
+	return fmt.Sprintf(manyFmt, n)
 }
 
 // 兼容常见日期写法；解析不了返回零值
