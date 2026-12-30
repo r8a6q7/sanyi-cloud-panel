@@ -834,7 +834,9 @@ func (p upgradePlan) script() string {
 	w("    *\"$TO\"*)")
 	w("      log \"新版本已就绪：$BODY\"")
 	w("      say OK \"$TO\" \"已经升到 $TO\"")
-	w("      rm -rf \"$WEB_BAD\" \"$BIN_OLD\" 2>/dev/null")
+	// WEB_OLD 是「留旧网页」那份副本，回滚时才用得上；升级成功就该一起收掉，
+	// 不然每升一次就在面板目录里多躺一份完整的旧网页目录（2026-12-30 发版真机上发现的）。
+	w("      rm -rf \"$WEB_BAD\" \"$BIN_OLD\" \"$WEB_OLD\" 2>/dev/null")
 	w("      cleanup")
 	w("      exit 0")
 	w("      ;;")
