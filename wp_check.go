@@ -859,6 +859,19 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 	}
 	switch body.Action {
 	case "addr":
+		// 不是 WordPress、或者站停着的时候，同步函数会安静地返回"没改、也不说话"。
+		// 那份沉默在页面上会被读成"地址本来就是对的"——对非 WP 站是纯瞎话，
+		// 所以这两种情况在这里先说清楚，别让沉默替我们撒谎。
+		if !wpInstalled(siteDocRoot(*site)) {
+			h := checkSite(*site, dbBySiteName(site.Name))
+			okJSON(w, h, "这个站不是 WordPress，没有要改的地址。")
+			return
+		}
+		if site.Status != 1 {
+			h := checkSite(*site, dbBySiteName(site.Name))
+			okJSON(w, h, "这个站现在是停用状态，先把站启用，再改地址。")
+			return
+		}
 		// 只改 WordPress 库里 siteurl / home 两行；库在别的机器上时函数自己会拒绝并给话。
 		// 这里必须用 Locked 那份——外层 storeGuard 已经拿着写锁，再取一次就是自锁。
 		changed, note := syncWordPressForSiteLocked(*site)

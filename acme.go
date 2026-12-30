@@ -617,16 +617,29 @@ func certSANOrNames(certPath string, fallback []string) []string {
 	return fallback
 }
 
+// certNameKey 比对、查 DNS 时用的写法：中文域名先转成 xn--。
+//
+// 证书文件里的 SAN、DNS 里记的都是 ASCII。申请名单是用户填的原样，
+// 可能写着"测试.王强.中国"。两边直接比，会把签上的名字报成"没签上"；
+// 直接拿中文去查 DNS，Go 的解析器也会当"没有这条记录"，白白剔掉。
+func certNameKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if a, err := domainToASCII(s); err == nil && a != "" {
+		return a
+	}
+	return s
+}
+
 // missingCertNames 申请时要了、实际证书里却没有的名字。
 // 用来在结果里如实说一句"这两个名字只签上一个"。
 func missingCertNames(wanted, got []string) []string {
 	has := map[string]bool{}
 	for _, n := range got {
-		has[strings.ToLower(strings.TrimSpace(n))] = true
+		has[certNameKey(n)] = true
 	}
 	out := []string{}
 	for _, n := range wanted {
-		k := strings.ToLower(strings.TrimSpace(n))
+		k := certNameKey(n)
 		if k == "" || has[k] {
 			continue
 		}

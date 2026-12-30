@@ -116,3 +116,45 @@ func TestPruneUnresolvedCertNames(t *testing.T) {
 		t.Fatalf("指向别处不该剔：kept=%v dropped=%v", kept4, dropped4)
 	}
 }
+
+// 中文域名：申请名单写"测试.王强.中国"，证书里是 xn--。两边必须能对上，
+// 否则会把签上的名字报成"没签上"，也可能把好名字当"没解析"剔掉。
+func TestCertNameKeyMatchesChineseAndPunycode(t *testing.T) {
+	cn := "测试.王强.中国"
+	px, err := domainToASCII(cn)
+	if err != nil || px == "" {
+		t.Fatalf("中文域名转 ASCII 失败：%v", err)
+	}
+	if got := certNameKey(cn); got != px {
+		t.Fatalf("certNameKey 应转成 %q，实际 %q", px, got)
+	}
+	// 证书里只有主域名，名单里带中文的 www：只有 www 算没签上
+	miss := missingCertNames([]string{cn, "www." + cn}, []string{px})
+	if len(miss) != 1 || miss[0] != "www."+cn {
+		t.Fatalf("应只报 www 没签上，实际 %v", miss)
+	}
+	// 中文名和 xn-- 是同一个名字时不该报差集
+	if miss2 := missingCertNames([]string{cn}, []string{px}); len(miss2) != 0 {
+		t.Fatalf("同一个名字不该报差集，实际 %v", miss2)
+	}
+}
+
+// 剔名字时传给 DNS 的必须是 xn-- 形态：拿中文去查，解析器一律说"查不到"。
+func TestPruneQueriesPunycodeForChineseNames(t *testing.T) {
+	old := certNameResolves
+	defer func() { certNameResolves = old }()
+	cn := "测试.王强.中国"
+	px, _ := domainToASCII(cn)
+	var asked []string
+	certNameResolves = func(n string) ([]string, error) {
+		asked = append(asked, n)
+		return []string{"1.2.3.4"}, nil
+	}
+	kept, dropped := pruneUnresolvedCertNames([]string{cn, "www." + cn})
+	if len(kept) != 2 || len(dropped) != 0 {
+		t.Fatalf("解析到本机就不该剔：kept=%v dropped=%v", kept, dropped)
+	}
+	if len(asked) != 1 || asked[0] != "www."+px {
+		t.Fatalf("查 DNS 应该用 xn-- 形态，实际查了 %v", asked)
+	}
+}

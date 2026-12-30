@@ -683,7 +683,9 @@ function healthRow(h, it) {
   const color = HEALTH_COLOR[it.status] || "#6b7280";
   const fixAction = it.key === "owners" ? "own" : (it.key === "uploads" ? "perms" : (it.key === "wp_addr" ? "addr" : ""));
   // 地址对不上判 warn（站能开，但访客被甩回旧地址），一样给修的地方
-  const canFix = !!fixAction && (it.status === "bad" || it.key === "wp_addr");
+  // wp_addr 在"库在别的机器上""库里读不出"时也会报 warn，那种情况面板改不了；
+  // 按后端给的提示文案判，别给他一个点下去只回"面板不碰人家的库"的按钮。
+  const canFix = !!fixAction && (it.status === "bad" || (it.key === "wp_addr" && (it.fix || "").indexOf("把地址改过来") >= 0));
   const fixWord = it.key === "owners" ? "整站归一" : (it.key === "wp_addr" ? "把地址改过来" : "修一下权限");
   return `<div style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--border)">
     <div style="font-size:14px;line-height:1.6;color:${color}">●</div>

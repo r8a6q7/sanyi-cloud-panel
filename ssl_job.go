@@ -445,7 +445,8 @@ func pruneUnresolvedCertNames(names []string) (kept, dropped []string) {
 	}
 	kept = []string{names[0]}
 	for _, n := range names[1:] {
-		ips, err := certNameResolves(n)
+		// 查 DNS 一定用 xn-- 形态：中文名直接查，解析器会当"查不到"，把好名字剔掉
+		ips, err := certNameResolves(certNameKey(n))
 		if nameHasNoDNSRecord(ips, err) {
 			dropped = append(dropped, n)
 			continue
