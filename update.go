@@ -573,7 +573,13 @@ func apiUpdateApply(w http.ResponseWriter, r *http.Request) {
 	latest := rel.Version()
 	switch compareVer(latest, PanelVersion) {
 	case 0:
-		failJSON(w, "已经是最新版（"+PanelVersion+"），不用升", 1)
+		// 已经最新不是错误。以前这里回 failJSON：前端弹红字，最外层还把这条
+		// 记进反馈账本，用户点开反馈就看见一条"不用升"，以为面板出了毛病。
+		okJSON(w, map[string]any{
+			"current":        PanelVersion,
+			"latest":         latest,
+			"already_latest": true,
+		}, "已经是最新版（"+PanelVersion+"），不用升")
 		return
 	case -1:
 		failJSON(w, "线上最新版是 "+latest+"，比你现在的 "+PanelVersion+" 还旧。可能你跑的是自己编译的版本，这种情况不自动降级", 1)

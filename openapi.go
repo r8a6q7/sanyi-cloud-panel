@@ -202,6 +202,12 @@ func openAPISpec() map[string]any {
 					map[string]any{"name": "force", "in": "query", "schema": map[string]any{"type": "string", "enum": []string{"1"}}}},
 				nil, "已下单", []int{codeCertNotFound, codeStateConflict}),
 		},
+		"/ssl/{id}/sync-names": map[string]any{
+			"post": oaOp("按证书文件里实际覆盖的名字改台账",
+				"老记录的台账写的是申请名单（可能带 www），证书文件里其实没有。这条读证书文件、把台账改成文件里那套名字。读不出证书文件会拒。",
+				[]string{"证书"}, []any{oaPathID},
+				nil, "回 {domains: [...], note: \"一句话说明\"}", []int{codeCertNotFound, codeBadParam}),
+		},
 		"/ssl/status": map[string]any{
 			"get": oaOp("证书任务进度", "申请到哪一步了、成没成、失败原因。",
 				[]string{"证书"}, nil, nil, "任务状态", nil),
@@ -249,7 +255,7 @@ func openAPISpec() map[string]any {
 			"get": oaOp("防火墙规则", "面板记账的规则清单。", []string{"防火墙"}, nil, nil, "规则数组", nil),
 		},
 		"/settings/logs": map[string]any{
-			"get": oaOp("登录与操作日志", "谁在什么时候干了什么。", []string{"日志"}, oaPaging, nil, "日志数组或分页信封", nil),
+			"get": oaOp("登录与操作日志", "谁在什么时候干了什么。固定返回最近 50 条，最新的在前。", []string{"日志"}, nil, nil, "日志数组", nil),
 		},
 		"/sites/{id}/ai/rules": map[string]any{
 			"get": oaOp("AI 发布规则", "给 AI 工具看的约束：包多大、只许动哪些目录、要不要人确认。",

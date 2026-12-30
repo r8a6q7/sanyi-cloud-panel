@@ -8,6 +8,7 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,7 @@ type backupCheckResult struct {
 	BytesText   string   `json:"bytes_text"`
 	Sites       []string `json:"sites"`
 	Databases   []string `json:"databases"`
+	Apps        []string `json:"apps"`
 	Confs       int      `json:"confs"`
 	CertKeys    int      `json:"cert_keys"`
 	HasStore    bool     `json:"has_store"`
@@ -41,6 +43,9 @@ type backupCheckResult struct {
 	Verdict     string   `json:"verdict"` // ok / warn / bad
 	Text        string   `json:"text"`    // 一句话结论
 	Notes       []string `json:"notes"`   // 恢复会发生什么、要注意什么
+
+	// fileNames 包里 files/ 下那一层的目录名，还没归类（站点 or 应用）。
+	fileNames []string
 }
 
 // addUnique 往名单里加，重复的不加。
@@ -64,6 +69,7 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 		Encrypted: backupFileEncrypted(path),
 		Sites:     []string{},
 		Databases: []string{},
+		Apps:      []string{},
 	}
 	res.Free = freeBytesAt(NginxWebRoot)
 	res.FreeText = humanSize(res.Free)
@@ -124,7 +130,9 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 		case strings.HasPrefix(name, "files/"):
 			rest := strings.TrimPrefix(name, "files/")
 			if i := strings.IndexByte(rest, '/'); i > 0 {
-				res.Sites = addUnique(res.Sites, rest[:i])
+				// 先都记下来，到底是站点还是应用要等清单说话——
+				// 站点名也可以叫 app-xxx，光看前缀分不出来。
+				res.fileNames = addUnique(res.fileNames, rest[:i])
 			}
 		case strings.HasPrefix(name, "sql/") && strings.HasSuffix(name, ".sql"):
 			dbName := strings.TrimSuffix(strings.TrimPrefix(name, "sql/"), ".sql")
@@ -141,9 +149,43 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 			res.HasManifest = true
 		}
 	}
-	sort.Strings(res.Sites)
 	sort.Strings(res.Databases)
 	res.BytesText = humanSize(res.Bytes)
+
+	// files/ 下那一层到底是站点还是应用，有清单就以清单为准；没清单（老包）一律当站点。
+	if sites, apps, ok := manifestNamesFromPackage(path); ok {
+		// 应用目录在包里叫 app-<名字>，先从"可能是站点"的名单里摘出去
+		appDirs := map[string]bool{}
+		for _, a := range apps {
+			appDirs[appPackDir(a)] = true
+			res.Apps = addUnique(res.Apps, a)
+		}
+		if len(sites) == 0 {
+			// 清单里没有站点段（老包，或者只写了 kind 的包）：退回按目录名数，
+			// 这是加应用之前的数法，老包不能因为新逻辑变成"0 个站点"
+			for _, n := range res.fileNames {
+				if !appDirs[n] {
+					res.Sites = addUnique(res.Sites, n)
+				}
+			}
+		} else {
+			siteSet := map[string]bool{}
+			for _, n := range sites {
+				siteSet[n] = true
+			}
+			for _, n := range res.fileNames {
+				if siteSet[n] {
+					res.Sites = addUnique(res.Sites, n)
+				}
+			}
+		}
+	} else {
+		for _, n := range res.fileNames {
+			res.Sites = addUnique(res.Sites, n)
+		}
+	}
+	sort.Strings(res.Sites)
+	sort.Strings(res.Apps)
 
 	switch {
 	case res.HasStore:
@@ -193,9 +235,16 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 	if len(res.Databases) > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("带 %d 个库的 SQL：%s", len(res.Databases), strings.Join(res.Databases, "、")))
 	}
-	if res.Confs == 0 && res.Kind != "unknown" {
+	if len(res.Apps) > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("带 %d 个应用的台账：%s（恢复时重建反代配置和守护服务，守护服务的内存上限按这台机器重算）", len(res.Apps), strings.Join(res.Apps, "、")))
+	}
+	// 没带 nginx 配置这一条，只对「包里真有站点」的包有意义。
+	// 真机验出来的（2026-12-29）：只勾了一个应用、没勾站点的包，体检结果也弹这句
+	// 「站点绑定还得手动对一下」，还标成黄灯——可包里根本没有站点，应用那一套
+	// 反代配置是恢复时按台账重新生成的，用户照着这句话去手动对，纯属白折腾。
+	if res.Confs == 0 && res.Kind != "unknown" && len(res.Sites) > 0 {
 		warn = true
-		res.Notes = append(res.Notes, "包里没有 nginx 配置：文件恢复回来了，站点绑定还得手动对一下")
+		res.Notes = append(res.Notes, "包里没带 nginx 配置：恢复时按面板现在的记录重新生成，站点用的是哪个域名、哪个端口，以面板记录为准")
 	}
 	if res.CertKeys > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("包里有 %d 个证书私钥（.key）：这份包别外发，恢复后原证书直接能用", res.CertKeys))
@@ -206,13 +255,14 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 
 	if warn {
 		res.Verdict = "warn"
-		res.Text = fmt.Sprintf("能恢复，但有要注意的地方：%d 个文件、解开占 %s，%d 个站点、%d 个库",
-			res.Files, res.BytesText, len(res.Sites), len(res.Databases))
+		res.Text = fmt.Sprintf("能恢复，但有要注意的地方：%d 个文件、解开占 %s，%d 个站点、%d 个库%s",
+			res.Files, res.BytesText, len(res.Sites), len(res.Databases), appCountText(res.Apps))
 		return res, nil
 	}
 	res.Verdict = "ok"
-	res.Text = fmt.Sprintf("这份包能恢复：%d 个文件、解开占 %s，带 %d 个站点、%d 个库%s",
-		res.Files, res.BytesText, len(res.Sites), len(res.Databases), ternaryStr(res.Encrypted, "，加密包且钥匙对得上", ""))
+	res.Text = fmt.Sprintf("这份包能恢复：%d 个文件、解开占 %s，带 %d 个站点、%d 个库%s%s",
+		res.Files, res.BytesText, len(res.Sites), len(res.Databases), appCountText(res.Apps),
+		ternaryStr(res.Encrypted, "，加密包且钥匙对得上", ""))
 	return res, nil
 }
 
@@ -259,4 +309,54 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	res.ID = found.ID
 	okJSON(w, res, res.Text)
+}
+
+// appCountText "、N 个应用" 这种后缀，没有应用就不提。
+func appCountText(apps []string) string {
+	if len(apps) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("、%d 个应用", len(apps))
+}
+
+// manifestNamesFromPackage 为了分站点和应用，再读一遍包，只挑 manifest.json。
+// 体检本来就要把包整个读一遍，这里多读一遍的代价能接受：分不清站点和应用，
+// 结论里说"3 个站点"就会把应用也算进去，用户看了对不上数。
+func manifestNamesFromPackage(path string) (sites, apps []string, ok bool) {
+	f, err := openBackupPlain(path)
+	if err != nil {
+		return nil, nil, false
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, nil, false
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			return nil, nil, false
+		}
+		name := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		if name != "manifest.json" || hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(tr, 8<<20))
+		if rerr != nil {
+			return nil, nil, false
+		}
+		var man backupManifest
+		if uerr := json.Unmarshal(raw, &man); uerr != nil {
+			return nil, nil, false
+		}
+		for _, x := range man.Sites {
+			sites = append(sites, x.Name)
+		}
+		for _, x := range man.Apps {
+			apps = append(apps, x.Name)
+		}
+		return sites, apps, true
+	}
 }

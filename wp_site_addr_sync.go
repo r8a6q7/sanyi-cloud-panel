@@ -119,6 +119,27 @@ func wpTargetURL(s Site, hasCert bool) string {
 	return scheme + "://" + host
 }
 
+// wpInstallTargetURL 给「装 WordPress」算该写进库里的地址，口径跟 wpTargetURL 一样：
+// 开了「只让 https」或者这个站已经签上证书，就记 https。
+// 跟 wpTargetURL 的区别只有两点：自己取锁（装 WordPress 那条链路此刻不持锁），
+// 以及按站点 ID 现取快照。addr 是调用方算好的「主机[:端口]」，这里只补协议头。
+func wpInstallTargetURL(id int, addr string) string {
+	scheme := "http"
+	storeMu.Lock()
+	if db != nil {
+		for i := range db.Sites {
+			if db.Sites[i].ID == id {
+				if db.Sites[i].ForceHTTPS == 1 || siteHasCert(db.Sites[i]) {
+					scheme = "https"
+				}
+				break
+			}
+		}
+	}
+	storeMu.Unlock()
+	return scheme + "://" + addr
+}
+
 // wpOptionValue 读 wp_options 里某一项。option 只来自本文件里的常量。
 func wpOptionValue(dbName, prefix, option string) (string, error) {
 	q := "SELECT option_value FROM `" + dbName + "`.`" + prefix + "options`" +

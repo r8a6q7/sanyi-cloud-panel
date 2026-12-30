@@ -210,7 +210,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/cron` | 定时任务列表 |
 | `GET /api/db-backups` | 数据库自动备份计划（带每个库已备份几份、占多大） |
 | `GET /api/db-backups/{id}/files` | 某个库已经导出来的 SQL 清单 |
-| `GET /api/storage` | 四类去处各占多大（`site`/`db`/`dbsite`/`trash`）+ 合计 + 这块盘用了多少 + 两个上限 + 备份占盘百分比 |
+| `GET /api/storage` | 六类去处各占多大（`site`/`db`/`dbsite`/`trash`/`logs`/`phplogs`）+ 合计 + 这块盘用了多少 + 两个上限 + 备份占盘百分比 |
 | `GET /api/ssl` | 证书列表（看得到到期时间） |
 | `GET /api/firewall` | 防火墙规则（只读，规则目前只是记账） |
 | `GET /api/docker` | 容器列表 |
@@ -221,7 +221,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/quota` | 当前登录人的额度和用量（站点管理员用）：`unlimited`、`quota_sites`/`sites_used`/`sites_left`/`sites_over`、`quota_disk_mb`/`disk_used_str`/`disk_limit_str`/`disk_left_str`/`disk_over`、`quota_traffic_gb`/`traffic_used_str`/`traffic_limit_str`/`traffic_over`。三个上限都是 0 表示不限；流量只统计不掐站 |
 | `GET /api/help` | 面板自带的说明书。不带参数给章节目录，`?topic=5.3` 给那一节原文（含正文），`?q=备份` 按关键词搜。**AI 不确定某个按钮干什么时先查这个，别猜** |
 
-写接口：`POST /api/backups`、`POST /api/ssl/apply`、`POST /api/ssl/{id}/renew`、`POST /api/diagnose`，
+写接口：`POST /api/backups`、`POST /api/ssl/apply`、`POST /api/ssl/{id}/renew`、`POST /api/ssl/{id}/sync-names`（按证书文件里实际覆盖的名字改台账，读不出文件就拒；回 `{domains, note}`）、`POST /api/diagnose`，
 外加数据库自动备份这四条：
 
 | 接口 | 干什么 |
@@ -279,15 +279,26 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | `POST /api/php/install` | 开装。只收 `{"version":"8.2"}`，立刻返回，装包在后台跑，进度用上面那条查 |
 
 | `POST /api/capacity/preview` | 算内存账，只算不写：填 `{"total_gb":64,"cores":32,"sites":10}`（`total_mb` 也行，`cores`/`sites` 可不填），回车会怎么分（系统/余量/PHP/数据库各多少、buffer pool 和连接数建议）以及每个 PHP 池能开几个进程。**不读这台机器的真实内存、不改任何配置**，面板「PHP 设置」页那张账本用的是同一套算法 |
+| `GET /api/capacity/db` | 数据库这块的实情，三个数分开给：账上要多少（`pool_want`/`conns_want`）、配置文件里写着多少（`file_pool_mb`）、数据库现在跑着多少（`live_pool_mb`）。`applied` 是把「跑着的」和「账上的」比出来的，差 5% 内算对上；`need_restart` 为真表示文件改了但还没重启 |
+| `POST /api/capacity/db/apply` | 把账上的 `innodb_buffer_pool_size` 和 `max_connections` 写进正在用的那份 cnf 的 `[mysqld]` 段。写前备份、写后拿 `mariadbd --help` 预演，读不了就还原。**不重启**，重启后生效 |
+| `POST /api/capacity/db/restart` | 重启数据库让新值生效（会断开所有站点几秒）。起不来会把配置还原再起一次，不让机器停在连不上数据库的状态 |
 
 应用托管（反代纳管）这几条，也是 admin：
 
 | 接口 | 干什么 |
 | --- | --- |
 | `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） |
-| `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账 |
+| `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账。可选 `"db":"库名"`：必须是 `/api/databases` 里有的库，建完把连接参数写进程序目录的 `sanyi-db.env`。端口已被别的程序占着照建，`msg` 里会说清 |
+| `GET /api/apps/{id}/health` | 应用体检，四项：配置在不在、后端回不回话、进程谁管、库通不通。后端那项按应用的路径真发一次本机请求，连不上判 bad（访客见 502）、5xx 判 bad（程序在跑但一直报错）、4xx 判 warn、200 判 ok；进程那项看 `restarts`，三次以上降一档。结论 `items[]` 每项有 `status`（`ok`/`warn`/`bad`）、`label`、`detail`、`fix` |
+| `GET /api/apps/{id}/db` | 这条应用挂的库和参数文件在哪：`db`/`file`/`file_exists`/`host`/`port`/`name`/`user`/`external`。**不回密码**，密码只写在 `sanyi-db.env` 里 |
+| `POST /api/apps/{id}/db/rewrite` | 按现在的台账把 `sanyi-db.env` 重写一遍（换了库、文件被删了、密码改过之后用） |
+| `POST /api/apps/{id}/update` | 改一条：`domain`、`path`、`target`、`run`/`command`/`workdir` 都能改，**名字不给改**（单元名、专用账号、nginx 配置文件名都绑在名字上）。只改域名/路径/端口时不碰 systemd；从「自己跑」改成「面板管着」会装服务，反过来会撤服务；纳管状态下改命令会按新命令重写单元并重起。 |
 | `POST /api/apps/{id}/delete` | 删一条：先从 nginx 摘配置并重载，成功后才删记录 |
 | `POST /api/apps/{id}/republish` | 按台账重发配置（换了证书、改了路径之后用） |
+| `GET /api/apps/{id}/service` | 看这条应用的进程状态。`managed` 表示面板管不管它的进程；管的话 `state` 里有 `active`/`sub`/`pid`/`mem_mb`/`restarts`（自动拉起过几次，>0 说明它崩过） |
+| `POST /api/apps/{id}/service/{action}` | 启停进程，`action` 取 `start`/`stop`/`restart`。只在应用是「面板托管」时可用 |
+| `GET /api/apps/{id}/service/logs` | 最近日志，`?lines=200`（夹在 1~500 之间），走 journald |
+| — | 上面三条要配 `POST /api/apps` 里的 `"run":"service"`：同时要传 `command`（第一个词必须是可执行文件的**绝对路径**，不许带换行、`%`、`$`）和 `workdir`（只能在 `/www`、`/opt`、`/srv`、`/home` 下面）。不传 `run` 等于 `"manual"`，面板只做反代不管进程 |
 
 首页「今天要做什么」那几条提示，可以让人先在页面上收起来，也有接口：
 

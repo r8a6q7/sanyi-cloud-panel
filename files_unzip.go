@@ -295,19 +295,23 @@ func countFiles(root string) int {
 	return n
 }
 
-// siteHomeHint 解完之后看一眼：解到的目录里是不是真有首页。
-// 没有的话，多半是包里套了一层文件夹（site/index.html），
-// 网站打开只会是一个文件列表或者 403——提前说一句，省得他自己摸。
-func siteHomeHint(dstAbs string) string {
-	hasHome := func(dir string) bool {
-		for _, n := range []string{"index.php", "index.html", "index.htm", "default.html"} {
-			if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() {
-				return true
-			}
+// siteHasHome 这个目录里有没有"网站首页"这一号文件。
+func siteHasHome(dir string) bool {
+	for _, n := range []string{"index.php", "index.html", "index.htm", "default.html"} {
+		if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() {
+			return true
 		}
-		return false
 	}
-	if hasHome(dstAbs) {
+	return false
+}
+
+// siteHomeSub 认出"首页被多套了一层文件夹"，返回那层文件夹的名字；不是这种形状就返回空。
+//
+// 判据：这一层没有首页，除了唯一一个子目录再没别的东西（压缩包自己不算，
+// 它刚上传完就躺在旁边，算进去的话这个条件永远不成立），
+// 而且那个子目录里确实有首页。别的形状一律不猜。
+func siteHomeSub(dstAbs string) string {
+	if siteHasHome(dstAbs) {
 		return ""
 	}
 	ents, err := siteReadDir(dstAbs)
@@ -319,16 +323,31 @@ func siteHomeHint(dstAbs string) string {
 	for _, e := range ents {
 		if e.IsDir() {
 			dirs = append(dirs, e.Name())
-		} else {
+		} else if archiveKind(e.Name()) == "" {
 			fileOnly++
 		}
 	}
-	if fileOnly == 0 && len(dirs) == 1 {
-		if hasHome(filepath.Join(dstAbs, dirs[0])) {
-			return "包里的首页在「" + dirs[0] + "/」这层文件夹里。如果这个目录就是要放的网站根，网页会打不开——把「" + dirs[0] + "/」里面的东西提到这一层来"
-		}
+	if fileOnly == 0 && len(dirs) == 1 && siteHasHome(filepath.Join(dstAbs, dirs[0])) {
+		return dirs[0]
 	}
 	return ""
+}
+
+// siteHomeHint 解完之后看一眼：解到的目录里是不是真有首页。
+// 没有的话，多半是包里套了一层文件夹（官网/index.html），
+// 网站打开只会是 403——提前说一句，并告诉人面板里点哪个按钮能救。
+//
+// 只提醒、不替人做主挪：万一他就是要放成子目录，点"就这样"就完了，
+// 不再追着问。
+func siteHomeHint(dstAbs string) string {
+	return homeHintText(siteHomeSub(dstAbs))
+}
+
+func homeHintText(sub string) string {
+	if sub == "" {
+		return ""
+	}
+	return "包里的首页在「" + sub + "/」这层文件夹里，这一层没有首页，网页打开会是 403。点「帮我提上来」，我把「" + sub + "/」里的东西挪到这一层，首页就能打开。"
 }
 
 // topBrief 名单只回前 50 个：打平的包（所有文件都在第一层）能有上千个名字，
@@ -541,8 +560,10 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 		"dir":     dstRelShown,
 		"tops":    topBrief(tops),
 	}
-	if hint := siteHomeHint(dstAbs); hint != "" {
-		res["hint"] = hint
+	if sub := siteHomeSub(dstAbs); sub != "" {
+		// lift_sub 给前端按钮用：光有文案，前端拿不到该提哪一层
+		res["hint"] = homeHintText(sub)
+		res["lift_sub"] = sub
 	}
 	msg := "解好了"
 	if dstRelShown != "" {
@@ -552,4 +573,97 @@ func apiFilesUnzip(w http.ResponseWriter, r *http.Request) {
 		msg += "（包里的 " + itoa(skipped) + " 个快捷方式没放进来，网站用不着）"
 	}
 	okJSON(w, res, msg)
+}
+
+// POST /api/files/lift  {path, sub}
+//
+// 把 path/sub 里的东西提到 path 这一层来，空掉的 sub 就删掉。
+//
+// 为什么单列一条：客户发来的包常常多套一层文件夹（官网/index.html），
+// 而文件管理页没有剪切粘贴——光给一句"把里面的提上来"，人在面板里根本做不到，
+// 提示就成了空话，最后还是 403。
+func apiFilesLift(w http.ResponseWriter, r *http.Request) {
+	sc, ok := scopeOrFail(w, r)
+	if !ok {
+		return
+	}
+	m := jsonBody(r)
+	dirRel := strings.TrimSpace(strVal(m, "path"))
+	sub := strings.TrimSpace(strVal(m, "sub"))
+	if sub == "" || sub == "." || sub == ".." || strings.HasPrefix(sub, ".") || strings.ContainsAny(sub, `/\`) {
+		failJSON(w, "要提上来的文件夹名不对，刷新页面重新解一次", 1)
+		return
+	}
+
+	var dstAbs string
+	if dirRel == "" || dirRel == "." {
+		dstAbs = sc.Base
+	} else {
+		var err error
+		if dstAbs, err = sc.pathIn(dirRel); err != nil {
+			failJSON(w, "无权访问", 1)
+			return
+		}
+	}
+	if !sc.within(dstAbs) {
+		failJSON(w, "无权访问", 1)
+		return
+	}
+
+	srcAbs := filepath.Join(dstAbs, sub)
+	if fi, err := os.Lstat(srcAbs); err != nil || !fi.IsDir() {
+		failJSON(w, "「"+sub+"」这个文件夹不在了，刷新页面看看", 1)
+		return
+	}
+	// 里面没有首页就别动：搬上来也还是打不开，先让人看清楚包里是什么
+	if !siteHasHome(srcAbs) {
+		failJSON(w, "「"+sub+"」里面没找到首页（index.php / index.html），提上来网站照样打不开，先看清楚这个包里到底是什么", 1)
+		return
+	}
+	if _, busy := aiBusySiteOfPath(dstAbs); busy {
+		failJSON(w, "这个站正在发布新版本，等它跑完再动，不然改动会丢", codeConflict)
+		return
+	}
+	if msg := beginHeavy(); msg != "" {
+		failJSON(w, msg, 1)
+		return
+	}
+	defer releaseHeavy()
+
+	// mergeTree 走的是 rename（同盘瞬间完成），属主权限跟着 inode 过来，不会被打回 root。
+	// 中途出错也不会丢文件：搬上去的在上面，没搬的还在原处。
+	n, err := mergeTree(srcAbs, dstAbs)
+	if err != nil {
+		failJSON(w, "提到一半出错了（"+err.Error()+"）。已经搬上来的在上一层，剩下的还在「"+sub+"/」里，再点一次接着搬", 1)
+		return
+	}
+	left := 0
+	if ents, e := os.ReadDir(srcAbs); e == nil {
+		left = len(ents)
+	}
+	if left == 0 {
+		_ = os.Remove(srcAbs) // 壳搬空了就撤掉，留着只会让人以为里面还有东西
+	}
+	if owner := ownerOfPath(dstAbs); owner > 0 {
+		quotaDiskInvalidate(owner)
+	}
+
+	dstRelShown := ""
+	if baseAbs, e := filepath.Abs(sc.Base); e == nil {
+		if rel, e2 := filepath.Rel(baseAbs, dstAbs); e2 == nil {
+			dstRelShown = filepath.ToSlash(rel)
+		}
+	}
+	if dstRelShown == "." {
+		dstRelShown = ""
+	}
+	storeMu.Lock()
+	db.logOp(sessionOf(r).Username, "提到上一层", dstRelShown+"/"+sub)
+	storeMu.Unlock()
+
+	msg := "提上来了，" + itoa(n) + " 项挪到了这一层"
+	if left > 0 {
+		msg += "（「" + sub + "/」里还剩 " + itoa(left) + " 项，看一眼是不是撞了同名的东西）"
+	}
+	okJSON(w, map[string]any{"moved": n, "dir": dstRelShown, "sub": sub}, msg)
 }

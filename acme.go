@@ -447,7 +447,7 @@ func issueCertificateFilesMulti(names []string, email string) (*SSLCert, error) 
 	}
 	cert := SSLCert{
 		Domain:    domain,
-		Domains:   clean,
+		Domains:   certSANOrNames(fullchain, clean),
 		Issuer:    issuer,
 		ValidFrom: validFrom,
 		ValidTo:   validTo,
@@ -602,6 +602,50 @@ func readCertDNSNames(path string) []string {
 		add(n)
 	}
 	return names
+}
+
+// certSANOrNames 证书文件里真实覆盖了哪几个名字，就以它为准；读不出来才退回申请名单。
+//
+// 为什么不能直接信申请名单：acme.sh 认已有有效证书就直接复用、不再重签，
+// 名单里没解析到本机的那个名字（常见是 www）本来就签不下来。这时候台账写上
+// 两个名字，用户以为 www 也有 https，一打开却是证书不匹配的红页面——
+// 说错话比没签下来更糟，他连去哪儿查都不知道。
+func certSANOrNames(certPath string, fallback []string) []string {
+	if names := readCertDNSNames(certPath); len(names) > 0 {
+		return names
+	}
+	return fallback
+}
+
+// certNameKey 比对、查 DNS 时用的写法：中文域名先转成 xn--。
+//
+// 证书文件里的 SAN、DNS 里记的都是 ASCII。申请名单是用户填的原样，
+// 可能写着"测试.王强.中国"。两边直接比，会把签上的名字报成"没签上"；
+// 直接拿中文去查 DNS，Go 的解析器也会当"没有这条记录"，白白剔掉。
+func certNameKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if a, err := domainToASCII(s); err == nil && a != "" {
+		return a
+	}
+	return s
+}
+
+// missingCertNames 申请时要了、实际证书里却没有的名字。
+// 用来在结果里如实说一句"这两个名字只签上一个"。
+func missingCertNames(wanted, got []string) []string {
+	has := map[string]bool{}
+	for _, n := range got {
+		has[certNameKey(n)] = true
+	}
+	out := []string{}
+	for _, n := range wanted {
+		k := certNameKey(n)
+		if k == "" || has[k] {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // issuerFriendly 把证书里那串机构名换成用户看得懂的说法。
@@ -764,3 +808,45 @@ func tailLog(out string) string {
 }
 
 // tailLog 只保留输出末尾一小段，方便排查又不刷屏。
+
+// certCoverMismatch 台账里记的名字，跟证书文件里真正覆盖的名字对不上时，
+// 返回一句给人看的说明和"文件里实际覆盖的那几个"。
+//
+// 为什么要有这个：26 年 12 月那批证书是照"申请名单"记的台账，名单里带着
+// www，而 acme.sh 复用已有证书、www 当时根本没解析到本机——签是签了，
+// 纸上写着两个名字，实际只覆盖一个。访客拿 www 打开就是证书不匹配的红页。
+// 读不出证书文件（搬机器、手删过）就什么都不说：那种情况该修的是文件，
+// 在这里吓唬人没用。
+func certCoverMismatch(c SSLCert) (note string, actual []string) {
+	actual = readCertDNSNames(c.CertPath)
+	if len(actual) == 0 {
+		return "", nil
+	}
+	has := map[string]bool{}
+	for _, n := range actual {
+		has[certNameKey(n)] = true
+	}
+	wanted := c.Domains
+	if len(wanted) == 0 {
+		wanted = []string{c.Domain}
+	}
+	extra := []string{}
+	for _, n := range wanted {
+		if !has[certNameKey(n)] {
+			extra = append(extra, n)
+		}
+	}
+	if len(extra) == 0 {
+		return "", actual
+	}
+	shownExtra := make([]string, len(extra))
+	for i, n := range extra {
+		shownExtra[i] = domainDisplay(n)
+	}
+	shownActual := make([]string, len(actual))
+	for i, n := range actual {
+		shownActual[i] = domainDisplay(n)
+	}
+	return "台账里记着 " + strings.Join(shownExtra, "、") + "，证书文件实际只覆盖 " +
+		strings.Join(shownActual, "、") + "（多半是它当时没解析到这台机器）", actual
+}

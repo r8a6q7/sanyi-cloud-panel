@@ -36,6 +36,11 @@ type fpmCapacity struct {
 	SuggestSpare int   `json:"suggest_spare"` // 建议的 start_servers / min_spare
 	Workers      int   `json:"workers"`       // 现在实际有几个
 	BudgetMB     int64 `json:"budget_mb"`     // 能分给 PHP 的额度（可用内存的八成）
+	// PoolTotal 扣掉独立身份的站之前，这个版本的池总共能给几个进程。
+	// SuggestMax 已经扣过了：它说的是"共享池还能开几个"，不是"整版能开几个"。
+	PoolTotal        int             `json:"pool_total"`
+	IsolatedChildren int             `json:"isolated_children"`
+	IsolatedSites    []sisoSiteUsage `json:"isolated_sites,omitempty"`
 }
 
 // fpmVerdict 一次容量判断的结论。

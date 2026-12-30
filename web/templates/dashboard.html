@@ -3,7 +3,7 @@
 
 {{define "content"}}
 <!-- ============ 今天要做什么（最多三条，办完自己消失） ============ -->
-<div class="card todo-card">
+<div class="card">
   <div class="card-head">
     <h3>今天要做什么</h3>
     <span class="sub">{{if .Todos}}按着急程度排的，办完自己就消失{{else}}眼下没有要处理的事{{end}}</span>
@@ -85,7 +85,7 @@
 </div>
 {{end}}
 
-<!-- ============ 状态灯 + 三项自检（只有管理员能看：自检要读系统层的东西） ============ -->
+<!-- ============ 状态灯 + 七项自检（只有管理员能看：自检要读系统层的东西） ============ -->
 {{if .IsAdmin}}
 <div class="card">
   <div class="card-head">

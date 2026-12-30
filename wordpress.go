@@ -434,9 +434,16 @@ func provisionDatabase(siteName string) (*Database, error) {
 
 // WordPressOptions 部署所需的人话参数，都有默认值，用户可以不填。
 type WordPressOptions struct {
+	// SiteName 站点名。装完要把文件交给这个站的运行身份——隔离站是 sw_<站名>，
+	// 一律交给 nginx 会让隔离站的 PHP 从此写不了自己的目录。
+	SiteName   string
 	SiteRoot   string
 	SiteDomain string
-	DB         *Database
+	// SiteURL 带协议的完整地址（https://...）。空 = 按 http 拼 SiteDomain。
+	// 站点开了「只让 https」或已经有证书时，调用方要传这个，否则库里记成
+	// http 地址，装完第一次打开就被 301 甩回 http，后台还连不上。
+	SiteURL string
+	DB      *Database
 	// DBHost 数据库地址，空 = 本机 127.0.0.1。外部库传 "主机:端口"。
 	DBHost     string
 	Title      string
@@ -451,6 +458,15 @@ func dbHostOf(opts WordPressOptions) string {
 		return h
 	}
 	return dbHost
+}
+
+// wpInstallSiteURL 装 WordPress 时写进库里的地址。
+// 调用方给了带协议的完整地址就用它；否则按老规矩拼 http://。
+func wpInstallSiteURL(opts WordPressOptions) string {
+	if u := strings.TrimSpace(opts.SiteURL); u != "" {
+		return u
+	}
+	return "http://" + opts.SiteDomain
 }
 
 // deployWordPress 下载、配置、安装 WordPress，并设好中文和伪静态。
@@ -487,7 +503,7 @@ func deployWordPress(opts WordPressOptions) error {
 		return fmt.Errorf("数据库配置没生成成功")
 	}
 	// 3) 安装
-	siteURL := "http://" + opts.SiteDomain
+	siteURL := wpInstallSiteURL(opts)
 	if _, code, err := wp("core", "install",
 		"--url="+siteURL,
 		"--title="+opts.Title,
@@ -503,7 +519,7 @@ func deployWordPress(opts WordPressOptions) error {
 	}
 	// 装完把整个站点目录交给 nginx/php 的运行用户，nginx 才能正常读写。
 	// 用户不是写死的 www-data：旧面板叫 www，OpenCloudOS 叫 nginx，写死就这一步必失败。
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(opts.SiteName, root); err != nil {
 		return fmt.Errorf("WordPress 装好了，但文件权限没改对：%v", err)
 	}
 	return nil
@@ -522,20 +538,37 @@ func dumpDatabase(rec Database, dest string) error {
 }
 
 // importDatabase 把 SQL 文件通过标准输入导回对应库。
+// 失败时把 mariadb 那句真话带出来：只回一句"没导回去"，用户不知道该去哪儿修
+// （库被手删了、盘满了、还是 dump 坏了，处理方式完全不同）。
 func importDatabase(rec Database, sqlFile string) error {
 	base := []string{"--default-character-set=utf8mb4", rec.Name}
 	if os.Geteuid() != 0 {
 		// 非 root：用该库自己的账号导入，密码作为独立参数，SQL 走 stdin。
 		args := append([]string{"-u", rec.Account, "-p" + rec.Password, "-h", "127.0.0.1"}, base...)
-		if _, code, err := runArgsStdin("mariadb", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
-			return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+		out, code, err := runArgsStdin("mariadb", args, sqlFile, 3*time.Minute)
+		if err != nil || code != 0 {
+			return fmt.Errorf("数据库 %s 没导回去%s", rec.Name, dbErrTail(out))
 		}
 		return nil
 	}
 	// root：经 sudo 调 mariadb，SQL 走 stdin。
 	args := append([]string{"-n", "mariadb"}, base...)
-	if _, code, err := runArgsStdin("sudo", args, sqlFile, 3*time.Minute); err != nil || code != 0 {
-		return fmt.Errorf("数据库 %s 没导回去", rec.Name)
+	out, code, err := runArgsStdin("sudo", args, sqlFile, 3*time.Minute)
+	if err != nil || code != 0 {
+		return fmt.Errorf("数据库 %s 没导回去%s", rec.Name, dbErrTail(out))
 	}
 	return nil
+}
+
+// dbErrTail 从 mariadb 的输出里挑一句能看的，拼成"，报错是：xxx"。
+// 挑不到就不拼，别把一大段英文原样甩给用户。
+func dbErrTail(out string) string {
+	for _, ln := range strings.Split(out, "\n") {
+		ln = strings.TrimSpace(ln)
+		if strings.HasPrefix(ln, "ERROR") || strings.Contains(ln, "No space left") {
+			// 报错里不会带密码（密码走参数，SQL 走 stdin），但库名会露出来，本来也是自己的库
+			return "，报错是：" + ln
+		}
+	}
+	return ""
 }

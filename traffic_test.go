@@ -358,12 +358,12 @@ func TestTrafficSitePercentUsesSiteSum(t *testing.T) {
 	month := time.Now().Format("2006-01")
 	// 网站发了 60MB，整机总账只有 200KB（全走内网访问）
 	trafficCur = trafficState2(month, 200*1024, map[string]*siteTraffic{
-		"real1": {Bytes: 60 << 20},
+		"demo1": {Bytes: 60 << 20},
 		"real2": {Bytes: 20 << 20},
 	})
 	got := trafficSummary()
 	sites := got["sites"].([]map[string]any)
-	if sites[0]["name"] != "real1" {
+	if sites[0]["name"] != "demo1" {
 		t.Fatalf("排序不对：%+v", sites)
 	}
 	if pc := sites[0]["percent"].(float64); pc < 74.9 || pc > 75.1 {

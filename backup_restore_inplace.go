@@ -21,6 +21,16 @@ import (
 )
 
 // findSiteByName 按站名找台账记录。
+func findAppByName(name string) *App {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for i := range db.Apps {
+		if db.Apps[i].Name == name {
+			return &db.Apps[i]
+		}
+	}
+	return nil
+}
+
 func findSiteByName(name string) *Site {
 	for i := range db.Sites {
 		if db.Sites[i].Name == name {
@@ -103,6 +113,9 @@ func precheckRestore(man *backupManifest, xdir string) []importIssue {
 		out = append(out, importIssue{"warn",
 			fmt.Sprintf("包里带了 %d 张证书。证书和域名绑死，换了机器建议去「网站加密锁」重新申请，这里不会自动装", len(man.Certs))})
 	}
+	// 应用：同名就地盖回，不同名按导入那套检查
+	out = append(out, appPrecheck(man, true)...)
+
 	return out
 }
 
@@ -133,6 +146,20 @@ func runRestoreSteps(r *http.Request, xdir string, man *backupManifest) []import
 				steps = append(steps, importStep{"db", d.Name, false, "包里的数据文件不见了，这个库保持原样没动"})
 				continue
 			}
+			// 台账里记着这个库、机器上其实已经没了（客户手删过、或者换了台机器恢复）。
+			// 不管的话就是往一个不存在的库里灌：一句"没导回去"，谁也看不出去哪儿修。
+			if !dbExistsOnServer(d.Name) {
+				if cerr := recreateDatabaseFromRecord(*rec); cerr != nil {
+					steps = append(steps, importStep{"db", d.Name, false, "这台机器上已经没有这个库了，重建也没成：" + cerr.Error()})
+					continue
+				}
+				if err := importDatabase(*rec, sql); err != nil {
+					steps = append(steps, importStep{"db", d.Name, false, "库重建好了，但数据没灌进去：" + err.Error()})
+					continue
+				}
+				steps = append(steps, importStep{"db", d.Name, true, "这台机器上原本没这个库，重建了一个再把数据导进去的"})
+				continue
+			}
 			if err := importDatabase(*rec, sql); err != nil {
 				steps = append(steps, importStep{"db", d.Name, false, err.Error()})
 				continue
@@ -148,7 +175,46 @@ func runRestoreSteps(r *http.Request, xdir string, man *backupManifest) []import
 		ok, msg := importOneCron(j)
 		steps = append(steps, importStep{"cron", j.Name, ok, msg})
 	}
+
+	for _, m := range man.Apps {
+		if cur := findAppByName(m.Name); cur != nil {
+			ok, msg := restoreAppInPlace(*cur, m, xdir)
+			steps = append(steps, importStep{"app", m.Name, ok, msg})
+			continue
+		}
+		st, msg := importOneApp(m, xdir)
+		steps = append(steps, importStep{"app", m.Name, st != nil, msg})
+	}
+
+	// 站和库都落定了，最后统一对一遍 WordPress 地址。
+	// 不能在建站那一步做：那时库还没导回来，读 siteurl 读到的是"表不存在"。
+	// 恢复出来的站端口/域名常常变了（80 被占会换端口），库里记的还是老地址，
+	// 一打开就被 301 甩回去——站回来了、页面打不开，用户只会说"恢复没成功"。
+	// 这里在 storeGuard 的写锁里，只能用 Locked 那份。
+	for i := range steps {
+		if steps[i].Kind != "site" || !steps[i].OK {
+			continue
+		}
+		s, ok := newSites[steps[i].Name]
+		if !ok {
+			continue
+		}
+		if _, note := syncWordPressForSiteLocked(s); note != "" {
+			steps[i].Msg += "。" + note
+		}
+	}
 	return steps
+}
+
+// dbExistsOnServer 这个库名在真实的 MariaDB 上还在不在。
+// 台账和机器是两回事：客户可能手删过库，也可能刚从别的机器恢复过来。
+func dbExistsOnServer(name string) bool {
+	real, err := realDatabaseNames()
+	if err != nil {
+		// 连库都查不了，别硬说"没有"，交给后面导入那步如实报错。
+		return true
+	}
+	return real[name]
 }
 
 // restoreSiteInPlace 把包里的站文件盖回已有站点目录，再把配置按台账重新发一遍。
@@ -175,7 +241,7 @@ func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
 	if err := regenerateSiteConf(site); err != nil {
 		problems = append(problems, "配置没重新发布（"+err.Error()+"），去「网站」页点一下保存就能修好")
 	}
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(site.Name, root); err != nil {
 		problems = append(problems, "文件属主没改过来（"+err.Error()+"），后台传图、写缓存可能会失败")
 	}
 	base := fmt.Sprintf("文件已盖回（%d 项，%d 项旧的进了回收站）", moved, trashed)
@@ -220,7 +286,7 @@ func regenerateSiteConf(site Site) error {
 		root = dr
 	}
 	conf, err := renderNginxConf(site.Name, site.Domain, root, site.Port,
-		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW})
+		site.PHPEnabled, site.PHPVersion, site.ForceHTTPS == 1, nginxOpts{PreferWWW: site.PreferWWW, Sock: sitePHPSock(site)})
 	if err != nil {
 		return err
 	}

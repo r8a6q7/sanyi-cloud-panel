@@ -341,3 +341,22 @@ func TestFeedbackAdminOnlyEndpointsRejectClient(t *testing.T) {
 		}
 	}
 }
+
+// 几天前的一次记录，报告里要标一句"旧记录"，免得人当成现在还在报。
+func TestFeedbackTextMarksOldEvent(t *testing.T) {
+	old := ErrEvent{
+		Code: "396D", Action: "面板升级", Detail: "已经是最新版（2.0.1），不用升",
+		Status: http.StatusOK, Count: 1,
+		FirstAt: "2026-12-22 16:04:51", LastAt: "2026-12-22 16:04:51",
+	}
+	txt := buildFeedbackText(&old)
+	if !strings.Contains(txt, "这条是旧记录") {
+		t.Fatalf("旧记录没标出来：\n%s", txt)
+	}
+	// 刚刚发生的就不该带这句
+	fresh := old
+	fresh.FirstAt, fresh.LastAt = now(), now()
+	if got := buildFeedbackText(&fresh); strings.Contains(got, "这条是旧记录") {
+		t.Fatalf("刚发生的记录不该标成旧记录：\n%s", got)
+	}
+}

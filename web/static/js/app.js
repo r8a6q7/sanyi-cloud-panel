@@ -450,10 +450,14 @@ window.Sanyi = {
       danger: false,
     });
     if (!ok) return;
+    let ret = null;
     try {
-      await Sanyi.api("/api/update/apply", "POST", {});
+      ret = await Sanyi.api("/api/update/apply", "POST", {});
     } catch (e) {
       return Sanyi.toast(e.message, "error");
+    }
+    if (ret && ret.already_latest) {
+      return Sanyi.toast("已经是最新版了（v" + (ret.current || "") + "），不用动", "success");
     }
     Sanyi.toast("开始升级，别关页面");
     Sanyi._updPoll(d.latest);
@@ -477,9 +481,13 @@ window.Sanyi = {
         const cur = String(s.current || "").replace(/^v/i, "");
         if (want && cur === want) {
           try { localStorage.removeItem("sanyi.upd.v1"); } catch (e) {}
-          if (txt) txt.textContent = "升级完成";
+          // 留个记号：刷新之后由顶栏接着显示"已升到 vX"，
+          // 不然 toast 一闪就没，人只看到页面刷了一下，以为没升级（2026-12-30 报过来的）。
+          try { localStorage.setItem("sanyi.upd.justdone", JSON.stringify({ ver: cur, at: Date.now() })); } catch (e) {}
+          if (txt) txt.textContent = "已升到 v" + cur;
+          if (chip) chip.classList.remove("upd-busy");
           Sanyi.toast("升到 v" + cur + " 了，页面马上刷新", "success");
-          setTimeout(() => location.reload(), 1200);
+          setTimeout(() => location.reload(), 3200);
           return;
         }
         const r = s.result;
@@ -528,7 +536,24 @@ document.addEventListener("DOMContentLoaded", startThemeToggle);
 /* 打开任何一页都顺手看一眼有没有新版：有就点亮顶栏那个按钮。
    延迟 1.5 秒再问，别跟首屏内容抢带宽；查不到就算了，不打扰用户。 */
 document.addEventListener("DOMContentLoaded", () => {
-  if (!document.getElementById("upd-chip")) return;
+  const chip = document.getElementById("upd-chip");
+  if (!chip) return;
+  // 刚升完级刷新回来的这一趟：先把"已升到 vX"摆十几秒，衔接刷新前那条 toast。
+  try {
+    const done = JSON.parse(localStorage.getItem("sanyi.upd.justdone") || "null");
+    if (done && done.ver && Date.now() - done.at < 10 * 60 * 1000) {
+      const txt = document.getElementById("upd-chip-text");
+      if (txt) txt.textContent = "已升到 v" + done.ver;
+      chip.hidden = false;
+      chip.classList.add("upd-new");
+      try { localStorage.removeItem("sanyi.upd.justdone"); } catch (e) {}
+      setTimeout(() => {
+        chip.classList.remove("upd-new");
+        chip.hidden = true;
+      }, 15000);
+      return;
+    }
+  } catch (e) {}
   setTimeout(() => {
     if (typeof Sanyi !== "undefined" && Sanyi._updRefresh) Sanyi._updRefresh(false);
   }, 1500);

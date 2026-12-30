@@ -15,14 +15,14 @@ import (
 // 建站名：点开头、连续点、超长、全数字、大小写重名，全都要在建盘之前拦下。
 func TestCreateSiteRejectsBadNames(t *testing.T) {
 	_ = testSite(t)
-	db.Sites = []Site{{ID: 1, Name: "real1", Port: 80, Status: 1}}
+	db.Sites = []Site{{ID: 1, Name: "demo1", Port: 80, Status: 1}}
 
 	cases := []struct{ name, want string }{
 		{".hidden", "隐藏目录"},
 		{"a..b", "连续的句点"},
 		{strings.Repeat("a", 33), "太长"},
 		{"9527", "别全用数字"},
-		{"REAL1", "大小写不一样也算重名"},
+		{"DEMO1", "大小写不一样也算重名"},
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()

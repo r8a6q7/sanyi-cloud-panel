@@ -185,7 +185,9 @@ fi
 # ---------- 3. 页面 ↔ 左侧导航 一一对应 ----------
 # 页面加了、导航没加，用户就永远找不到它；导航里指到一个不存在的页面，点了就 404。
 # 这两头都靠这一条卡住，不靠谁记得去补。
-NO_NAV="login agree 404 500 base client_base client_sites client_renewals client_help"
+# customers：入口按 D-20261223-14 摘了（页面与接口封存，等有付费客户再开），
+# 它现在"页面在、菜单不在"是故意的，别当成漏配。
+NO_NAV="login agree 404 500 base client_base client_sites client_renewals client_help customers"
 grep -o 'href="/[a-z0-9_-]*" class="nav-item' web/templates/base.html \
 	| sed 's|href="/||; s|" class="nav-item$||' | sort -u > /tmp/doccheck_nav.txt
 
@@ -284,6 +286,41 @@ if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
 	if [ "$code" = "1" ] && [ "$changelog" = "0" ]; then
 		echo "! 这次改了代码/页面，CHANGELOG 没动。用户看得到的变化最好记一笔。"
 	fi
+fi
+
+# ---------- 8. 变量：引用了就得有定义，不许靠兜底糊过去 ----------
+# 栽过一次：--text-1、--bg-2、--danger、--line 这些从没定义过，
+# 页面上写 var(--line, #e3e6ee) 看着没事，其实一直走那个写死的浅灰兜底，
+# 暗色主题下白底浅边贴在暗色页面上，很久没人发现。
+# 所以：引用必须对得上定义；带兜底的写法一律不许——兜底就是在掩盖变量缺失。
+if [ -f web/static/css/style.css ]; then
+	grep -o -- '--[a-zA-Z0-9_-]*:' web/static/css/style.css | tr -d ':' | sort -u > /tmp/doccheck_vars_def.txt
+	grep -roh -- 'var(--[a-zA-Z0-9_-]*' web/templates web/static/js web/static/css \
+		| sed 's/^var(//' | sort -u > /tmp/doccheck_vars_use.txt
+	undef=$(comm -23 /tmp/doccheck_vars_use.txt /tmp/doccheck_vars_def.txt)
+	if [ -n "$undef" ]; then
+		echo "✗ 这些变量在用，但 style.css 里从来没定义过："
+		echo "$undef" | sed 's/^/     /'
+		echo "  补法：在 :root（和亮色主题）里补定义，或者改用已有的变量。"
+		fail=1
+	fi
+	fb=$(grep -rn -- 'var(--[a-zA-Z0-9_-]*,' web/templates web/static/js web/static/css 2>/dev/null | head -5)
+	if [ -n "$fb" ]; then
+		echo "✗ 不许写 var(--x, 兜底值)：兜底会把变量不存在这件事盖住："
+		echo "$fb" | sed 's/^/     /'
+		echo "  补法：变量存在就别兜底；不存在就去补定义或换已有变量。"
+		fail=1
+	fi
+fi
+
+# ---------- 9. 样式只许在 style.css：模板里不许再出现 <style> ----------
+# 说明书两页曾各在模板里塞一段 <style> 自造 --line/--card/--sub，
+# 跟主站两套变量平行，切主题时只有主站跟着变，这两页还是白底浅灰边。
+inline_style=$(grep -l '<style' web/templates/*.html 2>/dev/null)
+if [ -n "$inline_style" ]; then
+	echo "✗ 模板里又出现 <style> 块了（样式只许写在 style.css）："
+	echo "$inline_style" | sed 's/^/     /'
+	fail=1
 fi
 
 # ---------- 生成基线 ----------

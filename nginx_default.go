@@ -63,9 +63,18 @@ func renderDefaultConf(withDefault bool) string {
 // otherDefaultServerExists 别人已经声明过 default_server 就不插手，
 // 两份 default_server 会让 nginx -t 直接失败，整台机器的站一起挂。
 func otherDefaultServerExists() bool {
-	if b, err := os.ReadFile("/etc/nginx/nginx.conf"); err == nil &&
+	return defaultSlotHolder() != ""
+}
+
+// defaultSlotHolder 80 的默认位现在归哪份配置管，返回文件路径；空表示没人占。
+//
+// 面板自己的兜底页（sanyi-default.conf）不算：它随站点需要主动让位，
+// 不该因为这个就说"位子被占了"。其余一律算，包括：
+// 系统 nginx.conf 里那段默认页、另装的一个面板写的配置、手工加的文件。
+func defaultSlotHolder() string {
+	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
 		strings.Contains(string(b), "default_server") {
-		return true
+		return systemNginxMainConf
 	}
 	files, _ := filepath.Glob(filepath.Join(systemNginxConfDir, "*.conf"))
 	for _, f := range files {
@@ -73,10 +82,94 @@ func otherDefaultServerExists() bool {
 			continue
 		}
 		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
-			return true
+			return f
 		}
 	}
-	return false
+	return ""
+}
+
+// foreignDefaultSlotHolder 跟 defaultSlotHolder 一样，但连"面板自己发布的站点配置"也跳过。
+//
+// 只给"要不要对用户说位子被占了"用：改站时这个站自己那份配置里本来就写着 default_server，
+// 拿 defaultSlotHolder 去查会查到自己头上，凭空报一句"被 /etc/nginx/conf.d/站名.conf 占了"。
+// 判"兜底该不该让位"不能用它——那种场合保守一点，宁可让位，否则两份 default_server 一撞，
+// nginx -t 不过，整台机器的站一起发不出去。
+func foreignDefaultSlotHolder() string {
+	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
+		strings.Contains(string(b), "default_server") {
+		return systemNginxMainConf
+	}
+	files, _ := filepath.Glob(filepath.Join(systemNginxConfDir, "*.conf"))
+	for _, f := range files {
+		base := filepath.Base(f)
+		if base == systemNginxPrefix+defaultConfName+".conf" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(nginxConfDir(), base)); err == nil {
+			continue // 面板自己发的站点配置，本地目录里有同名的一份
+		}
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- 固定目录下 Glob 出来的既有文件
+			return f
+		}
+	}
+	return ""
+}
+
+// confOwnerSite 从面板生成的站点配置里读出它属于哪个站（取文件头那行注释）。
+// 读不出来、或者不是面板生成的就返回空。
+func confOwnerSite(path string) string {
+	b, err := os.ReadFile(path) // #nosec G304 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
+	if err != nil {
+		return ""
+	}
+	const mark = "# 三亿控云生成 - 站点 "
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, mark) {
+			continue
+		}
+		name := strings.TrimSpace(strings.TrimPrefix(line, mark))
+		// 老格式后面可能还带「（www 挪到 …）」这种括注，只要名字部分
+		if i := strings.IndexAny(name, "（("); i >= 0 {
+			name = strings.TrimSpace(name[:i])
+		}
+		return name
+	}
+	return ""
+}
+
+// defaultSlotConflict 没域名、端口 80 的站要占 80 的默认位，但位子已经被别的配置占了。
+// 返回一句能直接给用户看的话（含占位文件），空表示没冲突。
+//
+// 为什么非要提前拦：两份 default_server 一撞，nginx -t 当场不过，整个发布撤回，
+// 用户看到的只是"nginx 配置校验没通过"，既不知道是谁占着、也不知道下一步怎么办。
+// 这台机器上就是这么被挡住的——别人的一份配置一直占着 80 的默认位。
+func defaultSlotConflict(domain string, port int, name string) string {
+	if DemoMode {
+		return ""
+	}
+	if strings.TrimSpace(domain) != "" || port != 80 {
+		return ""
+	}
+	// 台账里已经有别的无域名 80 站在用默认位：那个站该用独立端口，不是这里的事
+	if !shouldBeDefault80(name) {
+		return ""
+	}
+	holder := foreignDefaultSlotHolder()
+	if holder == "" {
+		return ""
+	}
+	// 占位那份如果是某个面板给站点生成的，把站点名说出来：用户看一眼就知道
+	// 是哪个站在用这份配置，不至于手一抖把它删了、连带把那个站弄没。
+	// 这时候不能再补「不是面板管的」——两句摆一起自相矛盾，读的人只会更糊涂。
+	who := "（不是面板管的：另装的面板、系统自带的默认页、以前手工写的配置都算）。"
+	if name := confOwnerSite(holder); name != "" {
+		who = "——这份是面板给站点「" + name + "」生成的，那个站还在用着它，不归当前这个面板管。"
+	}
+	return "这台机器的 80 默认位已经被 " + holder + " 占了" + who +
+		"你这个站没有域名、又要用 IP 直接打开，就得占同一个位置，两份撞在一起 nginx 会拒绝，整台机器的站一起发不出去。" +
+		"三条路挑一条：①给这个站填个域名，用域名打开；②端口改成 8080 这类，用 IP 加端口打开（云服务器的安全组要放行那个端口）；" +
+		"③确认那份配置不再用了，把它删掉或者注释掉，再回来建。"
 }
 
 // writeDefaultConf 把兜底配置写本地并发布，返回是否真有变化。

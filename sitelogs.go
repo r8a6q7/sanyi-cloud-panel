@@ -74,8 +74,16 @@ func siteLogFile(name, kind string) (string, error) {
 	if !safeToken(name) {
 		return "", fmt.Errorf("站点名不合法")
 	}
-	if kind != "access" && kind != "error" {
-		return "", fmt.Errorf("只支持 access 和 error 两种日志")
+	if kind != "access" && kind != "error" && kind != "php" {
+		return "", fmt.Errorf("只支持 access、error、php 三种日志")
+	}
+	// PHP 自己的报错：只有独立运行身份的站才有单独一份。共用身份的站，
+	// PHP 报错写进 php-fpm 的全局文件，那里面混着别人的站，不能摊给站长看。
+	if kind == "php" {
+		if !sisoInstalled(name) {
+			return "", fmt.Errorf("这个站跟别的站共用一个运行身份，它的 PHP 报错写在服务器全局日志里，面板不拿出来看（那里面混着别人的站）。想让每个站的报错各记各的，建站时勾上「独立运行身份」")
+		}
+		return sisoSitePHPErrorLog(name), nil
 	}
 	base := name + ".log"
 	if kind == "error" {
@@ -173,8 +181,10 @@ func apiLogFiles(w http.ResponseWriter, r *http.Request) {
 		Domain     string `json:"domain"`
 		AccessSize string `json:"access_size"`
 		ErrorSize  string `json:"error_size"`
+		PHPSize    string `json:"php_size"`
 		HasAccess  bool   `json:"has_access"`
 		HasError   bool   `json:"has_error"`
+		HasPHP     bool   `json:"has_php"`
 	}
 	dir := siteLogDirPath()
 	items := make([]item, 0, len(db.Sites))
@@ -190,6 +200,12 @@ func apiLogFiles(w http.ResponseWriter, r *http.Request) {
 			if st, err := os.Stat(ep); err == nil && !st.IsDir() {
 				it.HasError = true
 				it.ErrorSize = humanSize(st.Size())
+			}
+		}
+		if pp, err := siteLogFile(s.Name, "php"); err == nil {
+			if st, err := os.Stat(pp); err == nil && !st.IsDir() {
+				it.HasPHP = true
+				it.PHPSize = humanSize(st.Size())
 			}
 		}
 		items = append(items, it)
@@ -283,6 +299,20 @@ func logrotateConfText() string {
 		// maxsize 而不是 size：size 会让 daily 失效（不满就永不轮转），
 		// 日志能攒成一个巨无霸；maxsize 是"到点也转、超限也转"。
 		"    maxsize " + itoa(logrotateSizeM) + "M\n" +
+		"    rotate " + itoa(logrotateKeep) + "\n" +
+		"    missingok\n" +
+		"    notifempty\n" +
+		"    compress\n" +
+		"    delaycompress\n" +
+		"    copytruncate\n" +
+		"}\n" +
+		// 隔离站的 PHP 报错也是日志，也会长。一个死循环的插件能把 php-error.log
+		// 写到几个 G——同样是日志把盘撑满、数据库写不进、站全挂，凶手是自己。
+		// 单独一段：上限小一些（PHP 报错本来就不该多，多了是病），
+		// copytruncate 照旧：PHP 是 append 打开的，不能靠重启 php-fpm 换文件。
+		sisoLogRoot + "/*/php-error.log {\n" +
+		"    daily\n" +
+		"    maxsize 20M\n" +
 		"    rotate " + itoa(logrotateKeep) + "\n" +
 		"    missingok\n" +
 		"    notifempty\n" +

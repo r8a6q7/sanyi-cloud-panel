@@ -1806,11 +1806,93 @@ func apiSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, nil, "密码修改成功，请重新登录")
 }
 
+// settingsLogRows 是设置页日志卡一次给多少条。卡头上写的就是「最近 50 条」，
+// 接口以前把整本台账全塞过去：测试机攒到 183 条，这一张卡就撑出十几屏，
+// 改个密码得先滚过一整墙日志，页面看着就乱。
+const settingsLogRows = 50
+
 func apiSettingsLogs(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("type")
+	storeMu.RLock()
 	if kind == "operation" {
-		okJSON(w, db.Ops, "ok")
+		rows := lastRowsDesc(db.Ops, settingsLogRows)
+		storeMu.RUnlock()
+		okJSON(w, rows, "ok")
 		return
 	}
-	okJSON(w, db.Logins, "ok")
+	rows := lastRowsDesc(db.Logins, settingsLogRows)
+	storeMu.RUnlock()
+	okJSON(w, rows, "ok")
+}
+
+// lastRowsDesc 取切片末尾 n 条，并按「最后发生的排最前」返回。
+// 日志是顺着发生顺序往后 append 的，原样给前端最旧的在最上面，
+// 想看刚才干了啥得一直滚到底。卡头写的是「最近」，那就把最近的放最上面。
+// 返回空切片而不是 nil：序列化成 [] 前端不会炸，null 会。
+func lastRowsDesc[T any](s []T, n int) []T {
+	out := []T{}
+	if n <= 0 || len(s) == 0 {
+		return out
+	}
+	start := len(s) - n
+	if start < 0 {
+		start = 0
+	}
+	out = make([]T, 0, len(s)-start)
+	for i := len(s) - 1; i >= start; i-- {
+		out = append(out, s[i])
+	}
+	return out
+}
+
+// apiSSLSyncNames 按证书文件里的实际名字改台账。
+//
+// 26 年 12 月那批证书的台账是照"申请名单"写的：名单里带 www，证书里只有主域名。
+// 页面上一直写着"这一张还管 www.xxx"，实际一打开就是证书不对的红页。
+// 新签发的已经以文件为准了，老记录得有人愿意按一下才改得过来——
+// 读证书文件、写台账，都在这一个动作里，改完回一句人话。
+func apiSSLSyncNames(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r, "id")
+	var c *SSLCert
+	for i := range db.Certs {
+		if db.Certs[i].ID == id {
+			c = &db.Certs[i]
+			break
+		}
+	}
+	if c == nil {
+		failJSON(w, "这张证书不在台账里，刷新页面看看", 1105)
+		return
+	}
+	actual := readCertDNSNames(c.CertPath)
+	if len(actual) == 0 {
+		failJSON(w, "证书文件读不出来（可能被删了、或者搬机器时没带过来），台账改不了。到「网站加密锁」重新申请一次证书", 1)
+		return
+	}
+	old := c.Domains
+	if len(old) == 0 {
+		old = []string{c.Domain}
+	}
+	miss := missingCertNames(actual, old) // 双向都看：文件里有台账里没有的，也要补上
+	if len(missingCertNames(old, actual)) == 0 && len(miss) == 0 {
+		okJSON(w, map[string]any{"domains": actual, "note": "台账跟证书文件本来就是一致的，没动"},
+			"台账跟证书文件本来就是一致的，没动")
+		return
+	}
+	c.Domains = actual
+	db.save()
+	db.logOp(sessionOf(r).Username, "按证书文件改台账", c.Domain)
+	shown := make([]string, len(actual))
+	for i, n := range actual {
+		shown[i] = domainDisplay(n)
+	}
+	msg := "改好了。这张证书实际覆盖 " + strings.Join(shown, "、") + "，台账按这个记"
+	if gone := missingCertNames(old, actual); len(gone) > 0 {
+		shownGone := make([]string, len(gone))
+		for i, n := range gone {
+			shownGone[i] = domainDisplay(n)
+		}
+		msg += "；" + strings.Join(shownGone, "、") + " 证书里没有，拿它打开会提示证书不对，要用就单独申请一张"
+	}
+	okJSON(w, map[string]any{"domains": actual, "note": msg}, msg)
 }

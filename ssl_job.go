@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -416,6 +418,51 @@ func sslCheckDNS(domain string) string {
 	}
 }
 
+// certNameResolves 查一个名字的解析。做成变量是为了测试里换替身——
+// 单测不能真去敲公网 DNS：既慢又不稳，还会因为这台机器网络不通误剔名字。
+var certNameResolves = func(name string) ([]string, error) {
+	return resolveOnce(name, 5*time.Second)
+}
+
+// nameHasNoDNSRecord 这个查询结果算不算"域名压根没有解析记录"。
+// 只有这一种才剔名字：超时、被拦（err 不是 NotFound）都不算——
+// 那可能只是这台机器这一会儿查不动 DNS，拿它当"没解析"会白白少签一个名字。
+func nameHasNoDNSRecord(ips []string, err error) bool {
+	if err == nil {
+		return len(ips) == 0
+	}
+	var de *net.DNSError
+	return errors.As(err, &de) && de.IsNotFound
+}
+
+// pruneUnresolvedCertNames 把"完全查不到解析记录"的名字从申请名单里剔掉。
+//
+// 主域名永远留着——证书按它存、按它续，剔掉等于什么都没申请。
+// 指向别处（域名接在 CDN 上）不剔：那种情况本来就不指本机，证书照样能签。
+func pruneUnresolvedCertNames(names []string) (kept, dropped []string) {
+	if len(names) <= 1 {
+		return names, nil
+	}
+	kept = []string{names[0]}
+	for _, n := range names[1:] {
+		// 查 DNS 一定用 xn-- 形态：中文名直接查，解析器会当"查不到"，把好名字剔掉
+		ips, err := certNameResolves(certNameKey(n))
+		if nameHasNoDNSRecord(ips, err) {
+			dropped = append(dropped, n)
+			continue
+		}
+		kept = append(kept, n)
+	}
+	return kept, dropped
+}
+
+// certWantedNames 这次申请本来要哪几个名字（剔除后的实际名单）。
+func certWantedNames() []string {
+	sslJob.mu.Lock()
+	defer sslJob.mu.Unlock()
+	return append([]string(nil), sslJob.names...)
+}
+
 // runSSLApply 后台申请证书。
 func runSSLApply(domain string, names []string, email, user string) {
 	// 后台 goroutine 要自己接住 panic，否则进程崩、sslJob 状态卡死
@@ -428,12 +475,21 @@ func runSSLApply(domain string, names []string, email, user string) {
 	if len(names) == 0 {
 		names = []string{domain}
 	}
+	// 申请前先把"完全查不到解析记录"的名字剔掉再落进任务状态：
+	// 一张证书里有一个名字验证不过，acme.sh 整单失败，用户白等一场。
+	// 前端"正在申请这几个名字"和最后的差集比对，也一律以实际申请名单为准。
+	kept, dropped := pruneUnresolvedCertNames(names)
+	names = kept
 	sslJob.mu.Lock()
 	sslJob.names = names
 	sslJob.mu.Unlock()
 
 	sslJob.setStep(1, "正在查域名解析指没指过来")
-	sslJob.markStep(1, stepOK, sslCheckDNS(domain))
+	note := sslCheckDNS(domain)
+	if len(dropped) > 0 {
+		note += "；" + strings.Join(dropped, "、") + " 现在查不到解析记录，这次只签 " + strings.Join(names, "、")
+	}
+	sslJob.markStep(1, stepOK, note)
 
 	sslJob.setStep(2, "正在向 Let's Encrypt 申请（要连外网验证域名，通常十几秒到一分钟）")
 	cert, err := issueCertificateFilesMulti(names, email)
@@ -497,6 +553,11 @@ func finishCertInstall(cert *SSLCert, domain, user string) {
 		tail = " 现在都能访问了"
 	}
 	msg := "证书申请成功，已经装好。" + done + tail
+	// 申请名单跟证书里真实的名字对一遍：少签了的当场说清。
+	// 否则用户以为 www 也有锁，等访客被浏览器拦下来才发现——那时候他只会骂面板。
+	if miss := missingCertNames(certWantedNames(), cert.Domains); len(miss) > 0 {
+		msg += "。这次没签上 " + strings.Join(miss, "、") + "（多半是它没解析到这台机器），拿它打开会提示证书不对"
+	}
 	if addrNote != "" {
 		msg += "。另外，" + addrNote
 	}

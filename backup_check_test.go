@@ -139,6 +139,35 @@ func TestBackupCheckSelectiveMissingConf(t *testing.T) {
 	}
 }
 
+// 只勾了应用、没勾站点的包：不许弹「站点绑定还得手动对一下」、也不许判黄灯。
+// 真机验出来的（2026-12-29）：包里只有 files/app-order 加一条应用台账，
+// 体检却说"站点绑定还得手动对一下"并标黄——包里根本没有站点，应用的反代配置
+// 是恢复时按台账重发的，用户照这句话去手动对纯属白折腾。
+func TestBackupCheckAppOnlyNoConfWarning(t *testing.T) {
+	dir := t.TempDir()
+	p := writeCheckPackage(t, dir, []checkEntry{
+		{name: "files/app-order/marker.txt", body: "x"},
+		{name: "manifest.json", body: `{"kind":"selective","apps":[{"name":"order","kind":"proxy","domain":"order.example.com","path":"/","target":"127.0.0.1:8080"}]}`},
+	})
+	res, err := analyzeBackupPackage(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Sites) != 0 {
+		t.Fatalf("应用目录被当成站点了：%v", res.Sites)
+	}
+	joined := strings.Join(res.Notes, "|")
+	if strings.Contains(joined, "手动对一下") {
+		t.Fatalf("只有应用的包不该说站点绑定要手动对：%s", joined)
+	}
+	if res.Verdict != "ok" {
+		t.Fatalf("只有应用的包该判 ok，实际 %s（%s）", res.Verdict, res.Text)
+	}
+	if !strings.Contains(res.Text, "1 个应用") {
+		t.Fatalf("结论里没写带应用：%s", res.Text)
+	}
+}
+
 // 旧版本包（没有清单）：认不出结构，必须提醒恢复后自己核对。
 func TestBackupCheckNoManifest(t *testing.T) {
 	dir := t.TempDir()

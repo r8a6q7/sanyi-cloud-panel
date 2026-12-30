@@ -214,6 +214,9 @@ func precheckImport(man *backupManifest, xdir string) []importIssue {
 			fmt.Sprintf("包里带了 %d 张证书。证书和域名绑死，换了机器建议去「网站加密锁」重新申请，这里不会自动装", len(man.Certs))})
 	}
 
+	// 应用：名字、域名、端口、文件带没带
+	out = append(out, appPrecheck(man, false)...)
+
 	// 台账
 	if man.Kind == "full" {
 		out = append(out, importIssue{"warn",
@@ -293,7 +296,33 @@ func runImportSteps(r *http.Request, xdir string, man *backupManifest) []importS
 		ok, msg := importOneCron(j)
 		steps = append(steps, importStep{"cron", j.Name, ok, msg})
 	}
+
+	// 应用放最后：它不依赖站点和库，但反代配置发布时会跑一次 nginx -t，
+	// 等前面都落定了再验，一次就能验全。
+	for _, a := range man.Apps {
+		st, msg := importOneApp(a, xdir)
+		steps = append(steps, importStep{"app", a.Name, st != nil, msg})
+	}
 	return steps
+}
+
+// importSitePort 定这个从包里恢复出来的站用哪个端口，顺手给一句白话说明。
+//
+// 包里没域名就按"用 IP 打开"装。IP 直达位（80）已经让别的站占了时只能单独给个端口，
+// 不然两份 default_server 打架、后发的这份被 nginx 忽略。以前这里闷着头换端口不说，
+// 用户按"用 IP 打开"的习惯试，打不开就以为恢复失败——其实站好好的，只是不在 80 上。
+//
+// 拆成纯函数是为了单测：造一个真包、真发 nginx 配置、真改属主，代价大得多。
+func importSitePort(name, domain string, want int) (int, string) {
+	if want < 1 || want > 65535 {
+		want = 80
+	}
+	if domain == "" && want == 80 && !shouldBeDefault80(name) {
+		p := pickFreeSitePort()
+		return p, "这台机器的 80 端口已经给另一个没域名的网站用了，这个站改到 IP:" + itoa(p) +
+			" 打开（云服务器的安全组要放行 " + itoa(p) + " 端口）"
+	}
+	return want, ""
 }
 
 // importOneSite 建目录 → 写配置 → 发布 → 文件覆盖 → 台账。
@@ -308,17 +337,10 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 		return nil, "建目录失败：" + err.Error()
 	}
 
-	port := s.Port
-	if port < 1 || port > 65535 {
-		port = 80
-	}
 	// 包里没域名：就按"用 IP 打开"来装。编个 name.example.com 的话，
 	// 导入完用 IP 一开还是提示"要用自己的域名访问"，人家以为备份白导了。
+	port, portNote := importSitePort(name, s.Domain, s.Port)
 	domain := s.Domain
-	if domain == "" && port == 80 && !shouldBeDefault80(name) {
-		// IP 直达位已经让别的站占了，只能单独给个端口，不然两份 default_server 打架
-		port = pickFreeSitePort()
-	}
 	willDefault := domain == "" && port == 80
 	if willDefault {
 		if err := yieldDefaultServer(); err != nil {
@@ -368,7 +390,7 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	// 拷过来的文件属主是跑面板的那个账号（root）。不改的话站能打开，
 	// 但后台传图、插件写缓存、缓存目录全没权限——用户过两天才发现"图传不上去"。
 	chownNote := ""
-	if err := chownWebTree(root); err != nil {
+	if err := chownSiteTree(name, root); err != nil {
 		chownNote = "，但文件属主没改过来（" + err.Error() + "），后台传图、写缓存可能会失败"
 	}
 
@@ -385,7 +407,14 @@ func importOneSite(r *http.Request, s manifestSite, xdir string) (*Site, string)
 	}
 	db.Sites = append(db.Sites, site)
 	db.save()
-	return &site, "网站已建好，文件已就位" + chownNote
+	// 不在这儿对 WordPress 地址：这一步只建站，库要等下面 importOneDB 才导回来，
+	// 现在去读 siteurl 必然读到"表不存在"。地址同步统一放在 runRestoreSteps 末尾，
+	// 等站和库都落定了再对一遍。
+	msg := "网站已建好，文件已就位" + chownNote
+	if portNote != "" {
+		msg += "。" + portNote
+	}
+	return &site, msg
 }
 
 // importOneDB 建库建用户 → 灌数据 → 台账。账号密码沿用清单里的，

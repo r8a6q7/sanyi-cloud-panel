@@ -26,14 +26,14 @@ func TestRenderDefaultConfHandsOverPort80(t *testing.T) {
 
 // 无域名 + 80 的站，生成的配置必须是 server_name _ 加 default_server。
 // 早先几处"启动自愈/补建配置"拿站点名顶替空域名，生成出来的是
-// server_name real1 www.real1; listen 80;——默认位没了，IP 访问 404。
+// server_name demo1 www.demo1; listen 80;——默认位没了，IP 访问 404。
 func TestRenderNginxConfUnboundSiteTakes80Default(t *testing.T) {
 	oldData, oldDB := DataDir, db
 	DataDir = t.TempDir()
 	db = &Store{}
 	defer func() { DataDir, db = oldData, oldDB }()
 
-	conf, err := renderNginxConf("real1", "", filepath.Join(DataDir, "www", "real1"), 80, 0, "", false, nginxOpts{})
+	conf, err := renderNginxConf("demo1", "", filepath.Join(DataDir, "www", "demo1"), 80, 0, "", false, nginxOpts{})
 	if err != nil {
 		t.Fatalf("生成配置报错：%v", err)
 	}
@@ -43,7 +43,7 @@ func TestRenderNginxConfUnboundSiteTakes80Default(t *testing.T) {
 	if !strings.Contains(conf, "server_name _;") {
 		t.Fatalf("无域名站的 server_name 应该是 _，不能编个站点名：\n%s", conf)
 	}
-	if strings.Contains(conf, "server_name real1") {
+	if strings.Contains(conf, "server_name demo1") {
 		t.Fatalf("配置里不该出现拿站点名当域名：\n%s", conf)
 	}
 }

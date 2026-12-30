@@ -64,7 +64,7 @@ func diagnoseBuild(stage func(string)) error {
 	}
 
 	// 1. 文字报告（要跑一堆命令读系统情况，几秒起步）
-	say(stage, "正在收集系统情况和三项自检")
+	say(stage, "正在收集系统情况和自检结论")
 	report := buildReport()
 	reportPath := filepath.Join(work, "report.txt")
 	if err := os.WriteFile(reportPath, []byte(report), 0o600); err != nil {
@@ -132,7 +132,7 @@ func buildReport() string {
 	b.WriteString("主机名：" + runCmd("hostname") + "\n")
 	b.WriteString("运行时间：" + runCmd("uptime") + "\n")
 
-	b.WriteString("\n【三项自检】\n")
+	b.WriteString("\n【自检结论】\n")
 	for _, it := range runSelfCheck() {
 		mark := map[string]string{"ok": "正常", "warn": "警告", "error": "异常"}[it.Status]
 		b.WriteString("- " + it.Name + "：" + mark + "，" + it.Msg + "\n")

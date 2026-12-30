@@ -45,10 +45,8 @@
         我的网站
       </a>
       {{if .IsAdmin}}
-      <a href="/customers" class="nav-item{{if eq .Active "customers"}} active{{end}}" data-kw="客户 档案 续费 到期" title="客户 档案 续费 到期">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        客户
-      </a>
+      {{/* 「客户」入口已摘（D-20261223-14）：手上一个付费客户都没有时，这页不是资产是负债。
+             页面模板 customers.html 与接口一律封存不删，等真有 5 家付费客户、知道客户要看什么再开回来。 */}}
       <a href="/databases" class="nav-item{{if eq .Active "databases"}} active{{end}}" data-kw="数据库 建库 账号" title="数据库 建库 账号">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
         数据库
