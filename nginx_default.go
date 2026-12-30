@@ -78,16 +78,37 @@ func defaultSlotHolder() string {
 	}
 	files, _ := filepath.Glob(filepath.Join(systemNginxConfDir, "*.conf"))
 	for _, f := range files {
+		if filepath.Base(f) == systemNginxPrefix+defaultConfName+".conf" {
+			continue
+		}
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
+			return f
+		}
+	}
+	return ""
+}
+
+// foreignDefaultSlotHolder 跟 defaultSlotHolder 一样，但连"面板自己发布的站点配置"也跳过。
+//
+// 只给"要不要对用户说位子被占了"用：改站时这个站自己那份配置里本来就写着 default_server，
+// 拿 defaultSlotHolder 去查会查到自己头上，凭空报一句"被 /etc/nginx/conf.d/站名.conf 占了"。
+// 判"兜底该不该让位"不能用它——那种场合保守一点，宁可让位，否则两份 default_server 一撞，
+// nginx -t 不过，整台机器的站一起发不出去。
+func foreignDefaultSlotHolder() string {
+	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
+		strings.Contains(string(b), "default_server") {
+		return systemNginxMainConf
+	}
+	files, _ := filepath.Glob(filepath.Join(systemNginxConfDir, "*.conf"))
+	for _, f := range files {
 		base := filepath.Base(f)
 		if base == systemNginxPrefix+defaultConfName+".conf" {
 			continue
 		}
-		// 面板自己发布的站点配置：本地目录里存着同名的一份。改站时查冲突会查到自己头上，
-		// 那种情况不是"被别人占了"，跳过。
 		if _, err := os.Stat(filepath.Join(nginxConfDir(), base)); err == nil {
-			continue
+			continue // 面板自己发的站点配置，本地目录里有同名的一份
 		}
-		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- 固定目录下 Glob 出来的既有文件
 			return f
 		}
 	}
@@ -111,7 +132,7 @@ func defaultSlotConflict(domain string, port int, name string) string {
 	if !shouldBeDefault80(name) {
 		return ""
 	}
-	holder := defaultSlotHolder()
+	holder := foreignDefaultSlotHolder()
 	if holder == "" {
 		return ""
 	}

@@ -78,18 +78,31 @@ func TestDefaultSlotHolderSkipsPanelOwnFiles(t *testing.T) {
 		t.Fatalf("面板兜底页不该算占位，实际 %q", got)
 	}
 
-	// 面板管的站点配置：conf.d 里有，本地目录也有同名的一份
-	writeFile(t, filepath.Join(confDir, "mysite.conf"), "server {\n    listen 80 default_server;\n}\n")
+	// 面板管的站点配置：conf.d 里有，本地目录也有同名的一份。
+	// 给用户看的判定（foreign）要跳过它；判兜底让位的那条（default）不能跳——
+	// 那种场合保守一点，宁可让位，否则两份 default_server 一撞整机站全发不出去。
+	siteConf := filepath.Join(confDir, "mysite.conf")
+	writeFile(t, siteConf, "server {\n    listen 80 default_server;\n}\n")
 	writeFile(t, filepath.Join(nginxConfDir(), "mysite.conf"), "server {\n    listen 80 default_server;\n}\n")
-	if got := defaultSlotHolder(); got != "" {
-		t.Fatalf("面板自己的站点配置不该算占位，实际 %q", got)
+	if got := foreignDefaultSlotHolder(); got != "" {
+		t.Fatalf("面板自己的站点配置不该算「被别人占了」，实际 %q", got)
 	}
+	if got := defaultSlotHolder(); got != siteConf {
+		t.Fatalf("判兜底让位时不能跳过面板自己的站点配置，实际 %q", got)
+	}
+	// 改自己时（foreign 口径）也该是空，不能凭空报一句"被自己占了"
+	withTestDB(t, func() {
+		db.Sites = []Site{{ID: 1, Name: "mysite", Port: 80, Status: 1}}
+		if msg := defaultSlotConflict("", 80, "mysite"); msg != "" {
+			t.Fatalf("改自己时不该报冲突：%s", msg)
+		}
+	})
 
-	// 本地那份没了（不是面板发的），就要算
+	// 本地那份没了（不是面板发的），两个口径都要算
 	if err := os.Remove(filepath.Join(nginxConfDir(), "mysite.conf")); err != nil {
 		t.Fatal(err)
 	}
-	if got := defaultSlotHolder(); got != filepath.Join(confDir, "mysite.conf") {
+	if got := foreignDefaultSlotHolder(); got != siteConf {
 		t.Fatalf("本地没有同名配置时应算占位，实际 %q", got)
 	}
 }
