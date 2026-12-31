@@ -36,11 +36,20 @@ func createTarGzOpt(dst string, entries []archiveEntry, encrypt bool) error {
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 
+	total := 0
 	for _, e := range entries {
-		if err := addToTar(tw, e); err != nil {
+		n, err := addToTar(tw, e)
+		if err != nil {
 			cleanup()
 			return err
 		}
+		total += n
+	}
+	// 清单上写了东西、实际一个都没打进去：包里啥也没有，却会被记成"备份成功"。
+	// 恢复的时候才发现是空包，那时候已经晚了。
+	if total == 0 && len(entries) > 0 {
+		cleanup()
+		return fmt.Errorf("清单上的东西一个都不在服务器上了（%d 项全缺），这个包会是空的", len(entries))
 	}
 	if err := tw.Close(); err != nil {
 		cleanup()
@@ -101,48 +110,59 @@ func createTarGzOpt(dst string, entries []archiveEntry, encrypt bool) error {
 	return os.Remove(tmp)
 }
 
-func addToTar(tw *tar.Writer, e archiveEntry) error {
+// addToTar 把一个条目写进包里；返回 1 表示这条真在磁盘上、0 表示它本来就不在。
+//
+// 两种错要分开：条目不存在是"本来就没有"（自选备份会点名一些可选路径，跳过是原意）；
+// 读不了（权限、IO 错）不是"没有"——照旧跳过，包照样生成、包里少东西，
+// 页面还写着备份成功，等真要恢复才发现缺的还是缺。
+func addToTar(tw *tar.Writer, e archiveEntry) (int, error) {
 	info, err := os.Lstat(e.src)
 	if err != nil {
-		// 条目不存在就跳过，不因为一个文件失败整包作废
-		return nil
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("读不了 %s：%w", e.src, err)
 	}
 	// 软链接：只存链接本身，不顺着指出去
 	if info.Mode()&os.ModeSymlink != 0 {
 		link, err := os.Readlink(e.src)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		hdr, err := tar.FileInfoHeader(info, link)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		hdr.Name = e.name
 		if err := tw.WriteHeader(hdr); err != nil {
-			return err
+			return 0, err
 		}
-		return nil
+		return 1, nil
 	}
 	if !info.IsDir() {
 		hdr, err := tar.FileInfoHeader(info, "")
 		if err != nil {
-			return err
+			return 0, err
 		}
 		hdr.Name = e.name
 		if err := tw.WriteHeader(hdr); err != nil {
-			return err
+			return 0, err
 		}
-		in, err := os.Open(e.src)
+		in, err := os.Open(e.src) // #nosec G304 -- 归档条目由调用方的站点路径拼出，已过 safePath
 		if err != nil {
-			return err
+			return 0, err
 		}
 		_, err = io.Copy(tw, in)
 		in.Close()
-		return err
+		return 1, err
 	}
-	return filepath.WalkDir(e.src, func(path string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(e.src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			// 遍历到一半文件被删了：不算错；读不了才是错
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
 		}
 		// rel 相对目录自身：根条目是 "."，拼回 e.name 不重复
 		rel, err := filepath.Rel(e.src, path)
@@ -173,10 +193,12 @@ func addToTar(tw *tar.Writer, e archiveEntry) error {
 		in.Close()
 		return err
 	})
+	if err != nil {
+		return 0, err
+	}
+	return 1, nil
 }
 
-// extractTarGz 解包到 destRoot，任何条目想指出去都拒绝（tar slip）
-// 一个正常的站点备份不会有两万个以上的文件条目；
 // 超过这个数多半是异常包（或压缩炸弹），先拦下来再说。
 // 抽成变量是为了测试能把阈值临时调小，造出"文件太多"的现场。
 var maxArchiveEntries = 200000

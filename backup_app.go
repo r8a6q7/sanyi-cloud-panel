@@ -64,6 +64,11 @@ func rewriteAppCommand(cmd, oldDir, newDir string) string {
 // chownAppTree 把程序目录整体交给专用账号。
 // 不交给它的话，服务能启动但写不了自己的日志和缓存——过两天才发现「怎么保存不了」。
 func chownAppTree(dir, user string) error {
+	// 目录不在就别回"交好了"：文件一个都没交过去，程序起不来也写不了日志，
+	// 而调用方会把它当成成功。
+	if !dirExists(dir) {
+		return fmt.Errorf("程序目录不在了（%s）", dir)
+	}
 	u, err := sisoLookup(user)
 	if err != nil || u == nil {
 		return fmt.Errorf("找不到专用账号 %s", user)
