@@ -324,7 +324,7 @@ func TestStaticConfBlocksPHP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(conf, `location ~ \.php$ {`) || !strings.Contains(conf, "return 404;") {
+	if !strings.Contains(conf, `\.(php|phtml|phar|php[0-9])$ {`) || !strings.Contains(conf, "return 404;") {
 		t.Fatalf("静态站配置没有挡住 .php：\n%s", conf)
 	}
 	if strings.Contains(conf, "fastcgi_pass") {
@@ -367,6 +367,20 @@ func TestConfMissingPHPGuard(t *testing.T) {
 	fixed := []byte("# 三亿控云生成 - 站点 a.com\nserver {\n    location ~ \\.php$ {\n        return 404;\n    }\n}\n")
 	if confMissingPHPGuard(fixed) {
 		t.Fatal("已经有 php 段的配置不该再动")
+	}
+	// 老模板：有 fastcgi_pass 但没有 try_files 与上传目录拦截，属于"看着有守卫、其实没有"，
+	// 必须判成要补，否则存量站的图片马漏洞永远补不上。
+	oldTpl := []byte("# 三亿控云生成 - 站点 a.com\nserver {\n    location ~ \\.php$ {\n        fastcgi_pass unix:/run/php-fpm/www.sock;\n        include fastcgi_params;\n    }\n}\n")
+	if !confMissingPHPGuard(oldTpl) {
+		t.Fatal("老模板缺 try_files，应该被判为要补")
+	}
+	// 新模板：补过之后不该反复判缺（否则每次启动都重写全部配置再 reload）。
+	newTpl, nerr := renderNginxConf("a.com", "a.com", "/www/wwwroot/a.com", 80, 1, "8.3", false, nginxOpts{Sock: "/run/php-fpm/www.sock"})
+	if nerr != nil {
+		t.Fatal(nerr)
+	}
+	if confMissingPHPGuard([]byte(newTpl)) {
+		t.Fatalf("新模板不该再被判缺段：\n%s", newTpl)
 	}
 }
 

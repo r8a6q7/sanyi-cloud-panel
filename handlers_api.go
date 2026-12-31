@@ -157,6 +157,12 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 	copy(out, sites)
 	for i := range out {
 		out[i].WPAdmin, out[i].WPPass = "", ""
+		// 台账说独立、池其实不在（搬过机器、恢复过备份、池被手工删过）：
+		// 这个站跑的就是共享池，列表照台账发"独立运行"就是在撒谎，
+		// 而用户正是拿这句话当"已经隔离安全"的依据。按盘上真实状态发。
+		if out[i].Isolated == 1 && !siteIsolatedLive(out[i]) {
+			out[i].Isolated = 0
+		}
 		// 直接在列表里给出能点开的地址：小白不用自己拼 IP 和端口
 		out[i].AccessURL = accessURLFor(r, out[i].Domain, out[i].Port)
 		// 中文域名在台账里是 xn-- 形态，给页面一份中文写法
@@ -440,6 +446,25 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	if why := quotaSiteRefusal(owner); why != "" {
 		failJSON(w, why, 1)
 		return siteDraft{}, false
+	}
+	// 运行身份撞名。站名里的点和下划线在算系统用户名时是一个东西：
+	// my.site 和 my_site 都会变成 sw_my_site——两个站共用一个身份、一个池、
+	// 一个 socket、一个私有临时目录。后果不是"隔离弱一点"：两站互相能读对方的
+	// 文件，而且删掉其中一个，删站那套会把池和用户一起带走，另一个站当场 500，
+	// 从界面看不出是名字撞的。超长站名截到 29 个字符之后也会这样撞。
+	// 只在两边都要隔离时才拦：不隔离就没有这个身份，不必管。
+	if isolated == 1 {
+		key := sisoKey(name)
+		for _, site := range db.Sites {
+			if site.Name == name || site.Isolated != 1 {
+				continue
+			}
+			if sisoKey(site.Name) == key {
+				failJSON(w, "「"+site.Name+"」和「"+name+"」的运行身份算出来是同一个（"+sisoUserName(name)+"），"+
+					"两个站会互相读到对方的文件，删一个还会把另一个带挂。换个名字，比如把点改成横线，或者换个词", 1)
+				return siteDraft{}, false
+			}
+		}
 	}
 
 	return siteDraft{
@@ -1225,6 +1250,25 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	// 以前整段占着写锁，一个人改站全站页面等半秒。和建站、删站排同一队，
 	// 免得两边同时 reload 互相踩。
 	siteCreateMu.Lock()
+	// 独立运行的站换了 PHP 版本、或者把 PHP 关掉，它那套专用身份要跟着走：
+	// 池文件按版本分目录放，不搬的话配置会指到一个没人听的 socket（502）；
+	// 关掉 PHP 还留着池和账号，等于在机器上攒垃圾，还占着容量账里的进程份额。
+	isoNote := ""
+	if next.Isolated == 1 && orig.Isolated == 1 {
+		switch {
+		case next.PHPEnabled == 0:
+			if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
+				isoNote = "独立运行那套没撤干净（" + firstLine(derr.Error()) + "），下次打开这个站再保存一次会重试"
+			}
+		case next.PHPVersion != orig.PHPVersion:
+			if rerr := sisoRebind(next.Name, siteDocRoot(next), orig.PHPVersion, next.PHPVersion); rerr != nil {
+				siteCreateMu.Unlock()
+				failJSON(w, "换 PHP 版本要把这个站独立运行的那套一起换过去，没换成："+
+					firstLine(rerr.Error())+"。站点还在原来的版本上跑，这次改动没落账", 1)
+				return
+			}
+		}
+	}
 	if needPublish {
 		if !publishSiteEdit(w, next) {
 			siteCreateMu.Unlock()
@@ -1282,6 +1326,9 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		_, addrNote = syncWordPressForSite(next)
 	}
 	withNote := func(msg string) string {
+		if isoNote != "" {
+			msg += "。" + isoNote
+		}
 		if addrNote == "" {
 			return msg
 		}
@@ -1721,6 +1768,46 @@ type nginxOpts struct {
 	Adv SiteAdv
 }
 
+// phpLocationBlock 生成站点配置里处理 PHP 的那一段。
+//
+// sock 为空 = 这个站不开 PHP：所有 PHP 相关后缀一律 404。不挡的话 nginx 会把
+// wp-config.php 当普通文件递出去，库密码和 .phtml 里的源码就都公开了。
+// 只挡 .php 不够——换个后缀（.phtml/.phar）就能绕过去，所以这里一并收。
+//
+// 开 PHP 时有两条防线，缺一条就等于开门：
+//  1. 上传目录里的脚本一律不跑。这些目录是"外面能写文件"的唯一入口，
+//     传进来的东西哪怕叫 shell.php 也不许执行（图片马就栽在这）。
+//  2. try_files $fastcgi_script_name =404：只处理盘上真实存在的那一个文件。
+//     少了这一行，/uploads/a.jpg/x.php 会被当成 a.jpg 去执行——
+//     cgi.fix_pathinfo 默认开启时会往上找一个存在的文件，图片马直接变 shell。
+func phpLocationBlock(sock string) string {
+	if sock == "" {
+		return `    location ~* \.(php|phtml|phar|php[0-9])$ {
+        return 404;
+    }
+`
+	}
+	return `    # 上传目录里的脚本一律不执行。这些目录是"外面能写文件"的唯一入口，
+    # 传进来的东西哪怕叫 shell.php 也不许跑——WordPress 的图片马就栽在这。
+    location ~* ^/(wp-content/uploads|uploads|upload|files|attachments|images|img)/.*\.(php|phtml|phar|php[0-9])$ {
+        return 404;
+    }
+    # .php 只交给 FPM 处理"真实存在的那一个文件"。以前少了 try_files 这一行，
+    # /uploads/a.jpg/x.php 这种路径信息请求会被当成 a.jpg 去执行（cgi.fix_pathinfo
+    # 默认开启时会往上找一个存在的文件），传一张带 PHP 代码的图片就等于拿到 shell。
+    # .phtml/.phar 也交给 FPM，由池里的 security.limit_extensions 决定放不放——
+    # 不给它们这条 location，nginx 会当静态文件下载，源码直接摊出去。
+    # 用 ~*：.PHP 这种大写后缀落到 location / 会被当静态文件递出去，源码直接摊开。
+    location ~* [^/]\.(php|phtml|phar|php[0-9])$ {
+        try_files $fastcgi_script_name =404;
+        fastcgi_pass unix:` + sock + `;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+`
+}
+
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
 	preferWWW := 0
 	if len(opts) > 0 {
@@ -1764,20 +1851,10 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			sock = phpSocketFor(phpVer)
 		}
 		fallback = "/index.php?$args"
-		phpBlock = `    location ~ \.php$ {
-        fastcgi_pass unix:` + sock + `;
-        fastcgi_index index.php;
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        include fastcgi_params;
-    }
-`
+		phpBlock = phpLocationBlock(sock)
 	} else {
-		// 没开 PHP 的站，.php 文件必须挡住。否则 nginx 会把它当普通文件直接
-		// 下载，config.php、wp-config.php 里的库密码就摊在公网上了。
-		phpBlock = `    location ~ \.php$ {
-        return 404;
-    }
-`
+		// 没开 PHP 的站，PHP 相关后缀必须挡住（phpLocationBlock 传空 sock 就是这段）。
+		phpBlock = phpLocationBlock("")
 	}
 	// 域名带不带 www 都写上，两个都能访问；本来就带 www 就别再加一层 www.www
 	serverName := domain + " www." + domain

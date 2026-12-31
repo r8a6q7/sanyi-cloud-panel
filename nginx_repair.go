@@ -13,9 +13,29 @@ import (
 	"strings"
 )
 
-// confMissingPHPGuard 判断一份站点配置是不是缺了 .php 处理段。
+// confMissingPHPGuard 判断一份站点配置是不是缺了 PHP 处理段。
+//
+// 两种写法都算"有"，不能只认老的那一种：模板升级成"上传目录禁执行 + try_files"
+// 之后，正则从 `location ~ \.php$` 变成了 `location ~ [^/]\.(php|phtml|phar|php[0-9])$`。
+// 只认老写法的话，新配置每一份都会被判成"缺段"，于是每次启动都把所有站点配置
+// 重写一遍再 reload 一次 nginx——白白抖一次生产环境，日志里还天天报"补齐了 N 份"。
 func confMissingPHPGuard(raw []byte) bool {
-	return !strings.Contains(string(raw), `location ~ \.php$`)
+	s := string(raw)
+	hasPHPBlock := strings.Contains(s, `location ~ \.php$`) || strings.Contains(s, `location ~* [^/]\.(php`)
+	if !hasPHPBlock {
+		return true
+	}
+	// 有 php 段还不够：老模板是"直接 fastcgi_pass"，少了 try_files 与上传目录拦截，
+	// 只认"有没有 php 段"的话，存量站点永远补不上这两条（图片马、/a.jpg/x.php 照旧能打）。
+	if strings.Contains(s, "fastcgi_pass") {
+		if !strings.Contains(s, "try_files $fastcgi_script_name =404") {
+			return true
+		}
+		if !strings.Contains(s, "wp-content/uploads") {
+			return true
+		}
+	}
+	return false
 }
 
 // confMissingLog 判断一份站点配置是不是缺了"记日志"那两行。
@@ -118,6 +138,11 @@ func repairSiteConfsOnBoot() {
 	if made > 0 || mfail > 0 {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)
 		db.logOp("系统", "补建站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（台账里有、配置不在）", made, mfail))
+	}
+	// 独立运行环境要比补齐配置更早修：配置里写的 socket 得先有人听。
+	if iso := sisoRepairOnBoot(); iso > 0 {
+		log.Printf("启动自检：重建了 %d 个站点的独立运行环境", iso)
+		db.logOp("系统", "重建独立运行环境", fmt.Sprintf("重建 %d 个（台账勾了独立、机器上没有池：搬机或恢复备份常见）", iso))
 	}
 	fixed, failed := repairSiteConfs()
 	if fixed == 0 && failed == 0 {

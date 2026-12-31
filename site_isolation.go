@@ -19,6 +19,7 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -45,6 +46,24 @@ const (
 	sisoMinChildren = 2
 	sisoMaxChildren = 10
 )
+
+// sisoDisabledFunctions 隔离池里禁掉的 PHP 函数。
+//
+// 为什么光有 open_basedir 不够：它只约束 PHP 自己的文件函数。代码里写一句
+// exec("cat /www/wwwroot/别人站/wp-config.php")，那是另一个进程，open_basedir
+// 管不着它——挡住这种读靠的是站点目录 0750 的权限。但 exec 还能拿来打内网、
+// 跑挖矿、反弹 shell，这些目录权限一点都挡不住，只能从函数层面禁。
+//
+// 为什么这几项、不多不少：
+//   - exec/shell_exec/system/passthru/proc_open/popen/proc_get_status/proc_nice/
+//     proc_terminate/pcntl_*：起进程、控进程，一个正常网站用不上；
+//   - dl：运行时加载任意扩展，等于把上面的限制全绕开。
+//
+// 明确没禁的：ini_set、putenv、curl_exec、file_get_contents、mail、symlink、
+// readlink、syslog。这些 WordPress 和常见插件天天在用，禁了就是整站报错，
+// 而且它们本身不构成"执行任意命令"。
+const sisoDisabledFunctions = "exec,shell_exec,system,passthru,proc_open,popen," +
+	"proc_get_status,proc_nice,proc_terminate,pcntl_exec,pcntl_fork,pcntl_signal,dl"
 
 // sisoSiteTmpDir 这个站的私有临时目录。跟站点根不是一棵树，所以不用跟着属主链走。
 func sisoSiteTmpDir(siteName string) string {
@@ -413,8 +432,17 @@ func sisoRenderPool(siteName, sockPath, root, nginxUser, nginxGroup string, chil
 		// PHP 自己的报错（Fatal error、Warning）落到这个站自己的文件里，
 		// 面板「网站日志 → PHP 报错」直接能看，不用登服务器翻全局日志。
 		"php_admin_value[error_log] = " + logFile + "\n" +
-		"php_admin_flag[log_errors] = on\n" +
-		"catch_workers_output = yes\n"
+		"php_admin_flag[log_errors] = on" +
+		// 命令执行类函数全禁。这一行是 php_admin_value，子目录里的 .user.ini
+		// 和代码里的 ini_set 都改不掉它——要放宽必须登服务器改池文件。
+		// 注意它会整个覆盖 php.ini 里原有的 disable_functions（admin 值不叠加），
+		// 所以这里必须把该禁的都写全，不能指望系统默认还留着什么。
+		"\nphp_admin_value[disable_functions] = " + sisoDisabledFunctions +
+		// 只让 FPM 认 .php 这一个扩展名。不设这一行（默认 .php/.phar/.phtml 都认），
+		// 有人把木马命名成 shell.phar 传上来，nginx 那边一个配置没兜住就直接执行了。
+		// 有了它，非 .php 的请求 FPM 当场回 403，既不执行也不会把源码吐出来。
+		"\nsecurity.limit_extensions = .php" +
+		"\ncatch_workers_output = yes\n"
 }
 
 // sisoEnsureUser 建这个站的系统用户。已经有了就直接过（重复建站、重发配置都会走到）。
@@ -622,10 +650,9 @@ func sisoUninstall(siteName, phpVer string) error {
 			bad = append(bad, err.Error())
 		}
 	}
-	// socket 是 php-fpm 自己建的，池没了它会被收走；这里兜一下没走的
-	for _, base := range sisoPoolBases() {
-		_ = os.Remove(filepath.Join(base, sisoPoolName(siteName)+".sock"))
-	}
+	// socket 是 php-fpm 自己建的，池没了它会被收走；这里兜一下没走的。
+	// 只在 socket 真正所在的目录里找——池目录里根本没有 .sock，
+	// 在那儿循环一遍纯属白跑。
 	if sockDir := sisoSockDirFn(phpVer); sockDir != "" {
 		_ = os.Remove(filepath.Join(sockDir, sisoPoolName(siteName)+".sock"))
 	}
@@ -635,6 +662,55 @@ func sisoUninstall(siteName, phpVer string) error {
 	sisoRemoveUser(siteName)
 	if len(bad) > 0 {
 		return fmt.Errorf("%s", strings.Join(bad, "、"))
+	}
+	return nil
+}
+
+// sisoRebind 站点换了 PHP 版本，把它那套独立身份搬到新版本上。
+//
+// 为什么必须有这一步：池文件是按版本放在不同目录里的（/etc/php/8.3/fpm/pool.d
+// 和 /etc/php/8.4/fpm/pool.d 是两处）。只改台账里的版本号，配置里的 socket
+// 就会指向新版本目录下一个没人听的 sock——站点当场 502，页面上还写着"独立运行"，
+// 报错只说上游不可用，从界面完全看不出是版本换过。
+func sisoRebind(siteName, root, oldVer, newVer string) error {
+	if newVer == "" || oldVer == newVer {
+		return nil
+	}
+	if !sisoInstalled(siteName) {
+		return nil // 本来就没有池，按普通站处理
+	}
+	// 先在新版本上建池：这一步失败就原样退回去，站点还在旧版本上正常跑，
+	// 不能出现"旧池删了、新池没建起来"的空窗。
+	if err := sisoInstall(siteName, root, newVer); err != nil {
+		return err
+	}
+	// 新池已经在跑（sisoInstall 里 reload 过），再清掉其他版本目录里的旧池。
+	want := sisoPoolPath(siteName, newVer)
+	for _, p := range sisoFoundPools(siteName) {
+		if p == want {
+			continue
+		}
+		_ = os.Remove(p)
+	}
+	if oldVer != "" {
+		_ = sisoReload(oldVer) // 让老版本那个 master 放开这个池
+	}
+	return nil
+}
+
+// sisoDropPool 站点把 PHP 关掉了：独立身份没有代码可跑，整套撤掉。
+//
+// 撤完必须把目录属主交回 nginx：sisoUninstall 会把 sw_<站名> 这个系统用户删了，
+// 目录上留着的属主就成了一个不存在的 uid，nginx 读不到，站点从"能开"变成 404。
+func sisoDropPool(siteName, phpVer, root string) error {
+	if !sisoInstalled(siteName) {
+		return nil
+	}
+	if err := sisoUninstall(siteName, phpVer); err != nil {
+		return err
+	}
+	if root != "" {
+		_ = chownWebTree(root)
 	}
 	return nil
 }
@@ -705,13 +781,30 @@ func sisoInstalled(siteName string) bool {
 	return len(sisoFoundPools(siteName)) > 0
 }
 
+// siteIsolatedLive 这个站"真的"跑在自己的身份上：台账勾了独立、开着 PHP、
+// 盘上那个池文件也确实在。
+//
+// 为什么不能只判台账：搬机器、从备份恢复、有人手工删过 /etc 里的池文件，
+// 这些情况下 Isolated 还是 1，池却早没了。只判台账的话，界面写着"独立运行"、
+// 用户当成"已经隔离安全了"，实际代码跟别人一个身份——比不隔离更糟。
+// 列表显示、配置里的 socket、目录属主，三处必须用同一个口径。
+func siteIsolatedLive(s Site) bool {
+	return s.Isolated == 1 && s.PHPEnabled == 1 && sisoInstalled(s.Name)
+}
+
 // sitePHPSock 一个站该用哪个 PHP socket。
 //
 // 隔离过的站用自己的 socket，其余用全局那个。所有"重新生成站点配置"的地方
 // 都必须走这个函数——漏一处，那个路径重发一次配置就把站点悄悄退回了共享池，
 // 页面上还写着"独立"，等于撒谎。
+//
+// 判断必须看盘上的池文件在不在（siteIsolatedLive），不能只看台账的 Isolated：
+// 池被手工删掉、装池那一步 reload 失败被回滚（台账却已经落了 Isolated=1）、
+// 或者换了 PHP 版本导致旧版本的池没跟着重建，这些情况下台账都还写着"独立"，
+// 而 socket 后面根本没人听——配置指过去就是整站 502，报错只说"上游不可用"，
+// 从界面完全看不出是隔离没装成。
 func sitePHPSock(s Site) string {
-	if s.Isolated == 1 && s.PHPEnabled == 1 {
+	if siteIsolatedLive(s) {
 		if p := sisoSockPath(s.Name, s.PHPVersion); p != "" {
 			return p
 		}
@@ -767,4 +860,40 @@ func siteRunUser(siteName string) string {
 		return a.Name
 	}
 	return ""
+}
+
+// sisoRepairOnBoot 台账勾了独立、这台机器上却没有对应的池，把池建回来。
+//
+// 什么时候会这样：搬机器、从备份恢复台账（备份里只有站点文件，没有 /etc 里的池）、
+// 有人手工删过池文件。不修的话，站能打开（sitePHPSock 会退回共享池），但用户以为
+// 它隔离着——"看着安全、实际没有"比明说没有更糟。
+//
+// 启动时跑一遍，有池的站只做一次目录扫描，成本很低。建不起来不挡启动：
+// 机器上没装 PHP、预算已满都可能失败，日志里留一句，站照常能开。
+func sisoRepairOnBoot() int {
+	if DemoMode || db == nil {
+		return 0
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+	fixed := 0
+	for _, s := range sites {
+		if s.Isolated != 1 || s.PHPEnabled != 1 || s.PHPVersion == "" || s.Name == "" {
+			continue
+		}
+		if sisoInstalled(s.Name) {
+			continue
+		}
+		root := siteDocRoot(s)
+		if err := sisoInstall(s.Name, root, s.PHPVersion); err != nil {
+			log.Printf("启动自检：%s 的独立运行环境没建起来：%v", s.Name, err)
+			continue
+		}
+		if err := sisoOwnTree(root, s.Name); err != nil {
+			log.Printf("启动自检：%s 的目录属主没交给它自己的身份：%v", s.Name, err)
+		}
+		fixed++
+	}
+	return fixed
 }

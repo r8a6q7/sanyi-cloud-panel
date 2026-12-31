@@ -57,6 +57,10 @@ func TestSisoRenderPool(t *testing.T) {
 		// 站长在面板上看不到，想查白屏只能登服务器翻。
 		"php_admin_value[error_log] = " + logFile,
 		"php_admin_flag[log_errors] = on",
+		// 硬化两行：光有 open_basedir 挡不住 exec（那是另起进程），
+		// 也挡不住有人把木马命名成 .phar 传上来让 FPM 执行。
+		"php_admin_value[disable_functions] = " + sisoDisabledFunctions,
+		"security.limit_extensions = .php",
 	}
 	for _, want := range mustHave {
 		if !strings.Contains(body, want) {
@@ -168,7 +172,23 @@ func TestSisoAllocatedChildrenReadsPoolFiles(t *testing.T) {
 // 一旦这里退回全局池，页面上写着「独立运行」，实际上代码还是跟别人一个身份——
 // 比不隔离更糟，因为用户以为已经安全了。
 func TestSitePHPSockPicksOwnSocket(t *testing.T) {
+	dir := t.TempDir()
+	useTempPoolBases(t, dir)
+	oldPool, oldSock := sisoPoolDirFn, sisoSockDirFn
+	sisoPoolDirFn = func(string) string { return dir }
+	sisoSockDirFn = func(string) string { return dir }
+	t.Cleanup(func() { sisoPoolDirFn, sisoSockDirFn = oldPool, oldSock })
+
 	iso := Site{Name: "mysite", PHPEnabled: 1, PHPVersion: "8.3", Isolated: 1}
+	// 台账写着隔离、池文件却不在盘上（手工删过、建池后 reload 失败回滚过）：
+	// 这时候绝不能把站点指到它自己的 socket——那后面没人听，整站 502。
+	if got := sitePHPSock(iso); got == sisoSockPath("mysite", "8.3") {
+		t.Errorf("池文件不在时不该指到站级 socket，实际拿到 %q", got)
+	}
+	if err := os.WriteFile(sisoPoolPath("mysite", "8.3"),
+		[]byte(sisoRenderPool("mysite", "/run/mysite.sock", "/www/wwwroot/mysite", "nginx", "nginx", 4)), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+		t.Fatal(err)
+	}
 	if got, want := sitePHPSock(iso), sisoSockPath("mysite", "8.3"); got != want {
 		t.Errorf("隔离站点拿到的是 %q，应该是它自己的 %q", got, want)
 	}
@@ -463,5 +483,63 @@ func TestSisoOwnTreeMarksDirsSetgid(t *testing.T) {
 	}
 	if fi.Mode().Perm() != 0o640 {
 		t.Errorf("文件权限应该是 640，实际 %#o", fi.Mode().Perm())
+	}
+}
+
+// 站点配置里的两道 PHP 防线：上传目录里的脚本不许跑、.php 请求只认盘上真实存在的文件。
+//
+// 少了哪一条都等于开门：往一张图片里塞 PHP 代码，再访问
+// /wp-content/uploads/a.jpg/x.php，nginx 会把这个请求交给 FPM，
+// cgi.fix_pathinfo 往上找到 a.jpg 就把它当脚本执行——图片马拿到 shell 就这么来的。
+func TestSiteConfBlocksUploadScripts(t *testing.T) {
+	conf, err := renderNginxConf("mysite", "a.example.com", "/www/wwwroot/mysite", 80, 1, "8.3", false,
+		nginxOpts{Sock: "/run/php/sanyi/sanyi-mysite.sock"})
+	if err != nil {
+		t.Fatalf("渲染失败：%v", err)
+	}
+	want := []string{
+		"try_files $fastcgi_script_name =404;",
+		"location ~* ^/(wp-content/uploads|uploads|upload|files|attachments|images|img)/.*\\.(php|phtml|phar|php[0-9])$",
+		"location ~* [^/]\\.(php|phtml|phar|php[0-9])$",
+	}
+	for _, w := range want {
+		if !strings.Contains(conf, w) {
+			t.Errorf("配置里少了「%s」\n%s", w, conf)
+		}
+	}
+	// nginx 的正则 location 按出现顺序匹配，先命中的算数：
+	// 上传目录那条必须排在通用的 php 那条前面，排反了等于没拦。
+	iUpload := strings.Index(conf, "wp-content/uploads|uploads")
+	iPHP := strings.Index(conf, "location ~* [^/]")
+	if iUpload < 0 || iPHP < 0 || iUpload > iPHP {
+		t.Errorf("上传目录禁执行那条没排在 php location 前面，nginx 会先命中后者\n%s", conf)
+	}
+	// 不开 PHP 的站：php/phtml/phar 一律 404，不能当普通文件下载——那是源码泄露
+	plain, perr := renderNginxConf("plain", "b.example.com", "/www/wwwroot/plain", 80, 0, "", false)
+	if perr != nil {
+		t.Fatalf("静态站渲染失败：%v", perr)
+	}
+	if !strings.Contains(plain, "location ~* \\.(php|phtml|phar|php[0-9])$") || !strings.Contains(plain, "return 404;") {
+		t.Errorf("静态站没把 php/phtml/phar 挡住，wp-config.php 和 .phtml 源码会被人直接下载\n%s", plain)
+	}
+}
+
+// 禁函数列表的口径：起进程的必须全禁，WordPress 天天用的绝不能进列表。
+// 前者漏一个就是能跑任意命令，后者多一个就是整站报错。
+func TestSisoDisabledFunctionsScope(t *testing.T) {
+	must := []string{"exec", "shell_exec", "system", "passthru", "proc_open", "popen", "pcntl_exec", "dl"}
+	got := map[string]bool{}
+	for _, f := range strings.Split(sisoDisabledFunctions, ",") {
+		got[strings.TrimSpace(f)] = true
+	}
+	for _, f := range must {
+		if !got[f] {
+			t.Errorf("禁函数列表里少了 %s", f)
+		}
+	}
+	for _, f := range []string{"ini_set", "putenv", "curl_exec", "file_get_contents", "mail", "symlink", "readlink", "syslog"} {
+		if got[f] {
+			t.Errorf("%s 是 WordPress 和常见插件天天在用的，禁了整站就报错，不能进这个列表", f)
+		}
 	}
 }

@@ -1214,17 +1214,12 @@ func renderNginxConfAdopt(name, domain, root string, port int, php bool, phpVer,
 		}
 		sock := phpSocketFor(phpVer)
 		fallback = "/index.php?$args"
-		phpBlock = "    location ~ \\.php$ {\n" +
-			"        fastcgi_pass unix:" + sock + ";\n" +
-			"        fastcgi_index index.php;\n" +
-			"        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n" +
-			"        include fastcgi_params;\n" +
-			"    }\n"
+		// 跟新建站用同一段：接管来的站同样要吃上传目录禁执行和 try_files 那两道
+		// 防线。这里以前留了一份老模板的拷贝，改主模板时最容易漏的就是它。
+		phpBlock = phpLocationBlock(sock)
 	} else {
-		// 纯静态站也要挡住 .php，不然源码会被当文件下载。
-		phpBlock = "    location ~ \\.php$ {\n" +
-			"        return 404;\n" +
-			"    }\n"
+		// 纯静态站也要挡住 PHP 相关后缀，不然源码会被当文件下载。
+		phpBlock = phpLocationBlock("")
 	}
 
 	serverName := domain + " www." + domain
