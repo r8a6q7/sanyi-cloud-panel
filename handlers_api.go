@@ -1258,6 +1258,10 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	// 池文件按版本分目录放，不搬的话配置会指到一个没人听的 socket（502）；
 	// 关掉 PHP 还留着池和账号，等于在机器上攒垃圾，还占着容量账里的进程份额。
 	isoNote := ""
+	// 换版本时池已经搬到新版本上了。万一下面发布配置失败、这次改动不落账，
+	// 台账和配置还指着旧版本的 socket——那个 socket 已经没了，站点会当场 502。
+	// 所以记一下"从哪个版本搬过来的"，发布失败时原路搬回去。
+	reboundFrom := ""
 	if next.Isolated == 1 && next.PHPEnabled == 1 {
 		// 判"盘上池文件在不在"，不判"台账变没变"。逐个状态打补丁漏得太容易：
 		// 关一次 PHP 再打开、从共用身份改过来、换过版本、搬过机器、手工删过池，
@@ -1282,6 +1286,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					firstLine(rerr.Error())+"。站点还在原来的版本上跑，这次改动没落账", 1)
 				return
 			}
+			reboundFrom = orig.PHPVersion
 		}
 	} else if orig.Isolated == 1 && orig.PHPEnabled == 1 {
 		// 不再跑独立身份（关了 PHP，或取消了那个勾）：池和专用账号跟着撤，
@@ -1292,6 +1297,9 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if needPublish {
 		if !publishSiteEdit(w, next) {
+			// 配置没发出去，台账也不会落账（还写着旧版本）。池却已经在新版本上了，
+			// 旧版本的 socket 已经不存在——不搬回去，这个站的下一个请求就是 502。
+			rebindBackOnPublishFail(next, reboundFrom, sessionOf(r).Username)
 			siteCreateMu.Unlock()
 			return
 		}
@@ -1618,6 +1626,26 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 		}
 	}
 	return next, orig, true
+}
+
+// rebindBackOnPublishFail 配置没发出去时，把刚搬到新版本上的池搬回旧版本。
+//
+// 为什么要这一步：换版本的顺序是"先搬池、再发配置、最后落账"。配置这一步失败
+// （nginx -t 不过、默认位被占），台账和配置都还指着旧版本的 socket，而池已经被
+// 搬到新版、旧 socket 已经没了——站点下一个请求就是 502，界面只说"上游不可用"，
+// 从页面完全看不出是换版本换到一半。
+func rebindBackOnPublishFail(next Site, fromVersion, user string) {
+	if fromVersion == "" || fromVersion == next.PHPVersion {
+		return
+	}
+	if err := sisoRebind(next.Name, siteDocRoot(next), next.PHPVersion, fromVersion); err != nil {
+		// 搬不回去也是事实，留在操作记录里，别让它只活在这一次请求里。
+		storeMu.Lock()
+		db.logOp(user, "换版本回滚失败",
+			next.Name+"：配置没发出去，池也没搬回 "+fromVersion+"（"+firstLine(err.Error())+"）")
+		db.save()
+		storeMu.Unlock()
+	}
 }
 
 // publishSiteEdit 把改好的草稿发布到 nginx。全程不碰台账，所以跑在全局写锁外面：
