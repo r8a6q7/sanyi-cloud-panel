@@ -170,6 +170,9 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 		// 顺带把证书状态带上，AI/脚本拿列表就能知道哪个站还没加锁
 		out[i].CertState, out[i].CertText = siteCertState(&out[i])
 		out[i].AdvText = siteAdvSummary(out[i].Adv)
+		// 台账有、目录没了：这种站每点一次「网站文件」「备份」都只会撞到报错，
+		// 页面上要能一眼看见，并且给"补一个空目录"的路。现场 stat，不落盘。
+		out[i].DirMissing = siteDirMissing(out[i])
 	}
 	okJSON(w, paginate(r, out), "ok")
 }

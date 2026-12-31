@@ -116,6 +116,10 @@ type Site struct {
 	WPPass  string `json:"wp_password,omitempty"`
 	// AccessURL 是给前端直接点开的访问地址，按请求现场算，不进台账。
 	AccessURL string `json:"access_url,omitempty"`
+	// DirMissing 台账里有这个站、磁盘上那个目录却不见了。
+	// 也是现场算、不落盘：目录补回来之后这个标记得自己消失，
+	// 落盘就成了"修好了还挂着红灯"。
+	DirMissing bool `json:"dir_missing,omitempty"`
 	// DomainCN 是 domain 的中文写法，专给页面看。台账里存的是 ASCII（xn--），
 	// 因为 nginx、证书、比较都只认 ASCII；这里在返回前转一次，别让用户对着
 	// 一串 xn--41t256b 发愣。不落盘，save 之前会清掉。

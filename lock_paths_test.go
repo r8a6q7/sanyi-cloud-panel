@@ -47,6 +47,7 @@ var selfLockedPaths = []struct {
 	{"PUT", "/api/sites/1"},
 	{"POST", "/api/market/wordpress"},
 	{"POST", "/api/sites/1/toggle"},
+	{"POST", "/api/sites/1/repair-dir"},
 	{"POST", "/api/sites/isolate-all"},
 	{"POST", "/api/sites/shared-identity"},
 	{"POST", "/api/php/extensions"},

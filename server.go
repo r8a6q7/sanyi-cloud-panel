@@ -707,6 +707,11 @@ func pathSelfLocked(method, path string) bool {
 		strings.HasSuffix(path, "/toggle") {
 		return true
 	}
+	// 补站点目录：handler 里要读台账、还要跟建站排同一队，锁得自己管。
+	if method == http.MethodPost && strings.HasPrefix(path, "/api/sites/") &&
+		strings.HasSuffix(path, "/repair-dir") {
+		return true
+	}
 	// 存量站一键改独立运行：接口只占坑就回话，真活在后台上跑。但它一开始要读
 	// 一遍台账挑出哪些站没独立——外层的 storeGuard 若先拿了写锁，这里再要读锁
 	// 就是同一把锁重入（12-20 冻面板那条老路）。所以锁交给 handler 自己管。
@@ -1171,6 +1176,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("GET /api/sites/{id}/upstream", apiAuth(adminOnly(apiSiteUpstream)))
 	mux.HandleFunc("POST /api/sites/{id}/cdn-mode", apiAuth(adminOnly(apiSiteCdnMode)))
 	mux.HandleFunc("POST /api/sites/{id}/toggle", apiAuth(anyRole(apiSitesToggle)))
+	// 台账有、目录没了：补一个空壳目录（只建壳，不动已有文件）
+	mux.HandleFunc("POST /api/sites/{id}/repair-dir", apiAuth(adminOnly(apiSiteRepairDir)))
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressDeploy)))
 	mux.HandleFunc("GET /api/sites/{id}/wordpress", apiAuth(adminOnly(apiWordPressStatus)))
 	// 站点体检：装完当场查一遍，修好之后回来再查一遍

@@ -411,6 +411,14 @@ func healthFiles(root string) WPHealthItem {
 		it.Fix = "到「我的网站」把根目录补上。"
 		return it
 	}
+	// 目录根本不在，就别去数里面的文件了——那样只会走成"根目录是空的"，
+	// 用户照着把网页传上去也对不上：要传的那个目录得先存在。
+	if !dirExists(root) {
+		it.Status = healthBad
+		it.Detail = "这个网站的目录在服务器上已经不在了（" + root + "）。"
+		it.Fix = "点「补一个空目录」把壳建回来再传文件；这个站本来就不要了就直接删站。"
+		return it
+	}
 	need := []string{"wp-config.php", "wp-includes/version.php", "wp-admin/index.php"}
 	var missing []string
 	for _, f := range need {
