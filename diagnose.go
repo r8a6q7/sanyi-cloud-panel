@@ -101,7 +101,8 @@ func diagnoseBuild(stage func(string)) error {
 	say(stage, "正在打包日志和配置")
 	if err := createTarGz(fpath, entries); err != nil {
 		_ = os.RemoveAll(work)
-		return fmt.Errorf("诊断包打包失败")
+		// 原因要带出来：打包失败多半是某个文件读不了，丢成一句"失败"就没人能查。
+		return fmt.Errorf("诊断包打包失败：%v", err)
 	}
 	_ = os.RemoveAll(work)
 	info, err := os.Stat(fpath)
