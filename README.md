@@ -365,7 +365,7 @@ Copyright (c) 2026 泗水县亿晨信息科技工作室
 ## 找我们
 
 <p align="center">
-  <b>公众号「三亿财团」 · 抖音「example.com」</b><br>
+  <b>公众号「三亿财团」 · 抖音「王强.中国」</b><br>
   <sub>面板更新了啥、装机踩了啥坑、服务器咋能省俩钱，两边都唠；有想法直接留言，看见了就回。</sub>
 </p>
 
@@ -373,7 +373,7 @@ Copyright (c) 2026 泗水县亿晨信息科技工作室
   <tr>
     <td align="center" width="160"><img src="screenshots/微信二维码.png" width="150" alt="公众号二维码"><br><sub>微信 · 三亿财团</sub></td>
     <td width="40"></td>
-    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="抖音二维码"><br><sub>抖音 · example.com</sub></td>
+    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="抖音二维码"><br><sub>抖音 · 王强.中国</sub></td>
   </tr>
 </table>
 

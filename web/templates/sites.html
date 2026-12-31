@@ -302,7 +302,7 @@ async function editSite(id) {
         hint: certNowHint(s) + "这个开关要一张同时管两个名字的证书（比如 example.com 和 www.example.com）。只锁住一个名字就开，跳过去浏览器会提示不安全，面板会拦下来。申请的时候记得选「一张证书管两个名字」" },
       { name: "force_https", label: "只让 https 打开", type: "select", value: String(s.force_https || 0), advanced: true,
         options: [{ value: "0", label: "不用，http 和 https 都能开" }, { value: "1", label: "要（输 http 自动跳到 https）" }],
-        hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「网站加密锁」申请" },
+        hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「SSL 证书」申请" },
       { name: "adv_anti_leech", label: "防盗链：别人网站不许直接引用我站上的图片", type: "select", value: String((s.adv || {}).anti_leech || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要（别家网站引用我的图片会打不开）" }],
         hint: (String(s.domain || "") === ""
@@ -1396,7 +1396,7 @@ function obRenderStep4(s) {
     h += "<div>证书签好了" + (s.cert_expires ? "，有效期到 <b>" + Sanyi.esc(s.cert_expires) + "</b>" : "") + "</div>";
   } else if (certStep.state === "fail") {
     h += '<div class="text-danger">证书没签成：' + Sanyi.esc(certStep.note || "") + "</div>";
-    h += '<div class="text-xs text-muted">站现在是 http，能正常打开。回头在「网站加密锁」里再点一次就能补上。</div>';
+    h += '<div class="text-xs text-muted">站现在是 http，能正常打开。回头在「SSL 证书」里再点一次就能补上。</div>';
   } else if (certStep.state === "skip") {
     h += '<div class="text-muted">证书这次没做，站现在是 http。</div>';
   }

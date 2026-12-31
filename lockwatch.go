@@ -60,8 +60,14 @@ func lockNote(method, path string, write bool, waitMs, holdMs int64) {
 	// 方法和路径都来自请求（外部输入），写进日志前先洗一遍：
 	// 否则有人构造一个带换行的 URL，就能往日志里插一行假的记录。
 	if holdMs >= lockSlowHoldMs*5 {
-		log.Printf("慢锁：%s %s 占着写锁 %dms（外面等了 %dms）",
-			logSafe(method), logSafe(path), holdMs, waitMs)
+		// 读锁和写锁要说清楚：读锁是一群人一起进来，能并发；写锁是一个人独占，
+		// 别人全得等。这里以前一律写"占着写锁"，翻日志的人会以为静态图片把全站堵死了。
+		kind := "读锁"
+		if write {
+			kind = "写锁"
+		}
+		log.Printf("慢锁：%s %s 占着%s %dms（外面等了 %dms）",
+			logSafe(method), logSafe(path), kind, holdMs, waitMs)
 	}
 }
 

@@ -224,3 +224,91 @@ func TestRenderNginxConfIncludesSiteLog(t *testing.T) {
 		t.Fatalf("大括号不配对:\n%s", out)
 	}
 }
+
+// 真正的 nginx combined 行，用来钉状态码解析。
+const logLineSample = `1.2.3.4 - - [31/Dec/2026:14:00:00 +0800] "GET /a HTTP/1.1" 200 123 "-" "Mozilla/5.0 (X11; Linux x86_64)"` + "\n" +
+	`5.6.7.8 - - [31/Dec/2026:14:00:01 +0800] "GET /old HTTP/1.1" 301 0 "-" "curl/8.0"` + "\n" +
+	`9.9.9.9 - - [31/Dec/2026:14:00:02 +0800] "GET /missing HTTP/1.1" 404 153 "-" "curl/8.0"` + "\n" +
+	`9.9.9.9 - - [31/Dec/2026:14:00:03 +0800] "POST /api/x HTTP/1.1" 500 12 "-" "curl/8.0"` + "\n" +
+	`9.9.9.9 - - [31/Dec/2026:14:00:04 +0800] "GET /w HTTP/1.1" 403 1 "-" "curl/8.0"` + "\n"
+
+func TestLogTailStatusFilter(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.log")
+	if err := os.WriteFile(p, []byte(logLineSample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		want  string
+		codes []string
+	}{
+		{"2xx", []string{" 200 "}},
+		{"3xx", []string{" 301 "}},
+		{"4xx", []string{" 404 ", " 403 "}},
+		{"5xx", []string{" 500 "}},
+		{"bad", []string{" 404 ", " 500 ", " 403 "}},
+	}
+	for _, c := range cases {
+		lines, _, _, err := logTailFilter(p, 100, "", c.want)
+		if err != nil {
+			t.Fatalf("%s 过滤报错: %v", c.want, err)
+		}
+		if len(lines) != len(c.codes) {
+			t.Fatalf("%s 应该剩 %d 行，实际 %d 行：%v", c.want, len(c.codes), len(lines), lines)
+		}
+		for _, ln := range lines {
+			hit := false
+			for _, code := range c.codes {
+				if strings.Contains(ln, code) {
+					hit = true
+				}
+			}
+			if !hit {
+				t.Fatalf("%s 里混进了状态码不对的行：%q", c.want, ln)
+			}
+		}
+	}
+	// 关键词和状态码要能一起用：4xx 里含 missing 的只有一行
+	lines, _, _, _ := logTailFilter(p, 100, "missing", "4xx")
+	if len(lines) != 1 || !strings.Contains(lines[0], "missing") {
+		t.Fatalf("关键词 + 状态码应该只剩 1 行，实际 %v", lines)
+	}
+	// 不传就是全部，跟老行为一致
+	all, _, _, _ := logTailFilter(p, 100, "", "")
+	if len(all) != 5 {
+		t.Fatalf("不筛应该给 5 行，实际 %d", len(all))
+	}
+}
+
+func TestNormalizeLogStatus(t *testing.T) {
+	good := map[string]string{"2xx": "2xx", "3XX": "3xx", " 4xx ": "4xx", "5xx": "5xx", "bad": "bad", "err": "bad", "error": "bad"}
+	for in, want := range good {
+		if got := normalizeLogStatus(in); got != want {
+			t.Fatalf("%q 应该收成 %q，实际 %q", in, want, got)
+		}
+	}
+	// 认不出来的必须当"不过滤"，不能猜
+	for _, in := range []string{"", "1xx", "6xx", "200", "abc", "4", "x4x"} {
+		if got := normalizeLogStatus(in); got != "" {
+			t.Fatalf("%q 应该当不过滤，实际 %q", in, got)
+		}
+	}
+}
+
+func TestLogStatusMatchIgnoresUnknownFormat(t *testing.T) {
+	// 错误日志那种格式没有状态码字段：要筛选时不算命中，别把无关行塞进结果
+	bad := `2026/12/31 14:00:00 [error] 123#0: *1 open() "/x" failed`
+	if logStatusMatch(bad, "bad") {
+		t.Fatal("认不出状态码的行不该算命中")
+	}
+	if logStatusMatch("", "2xx") {
+		t.Fatal("空行不该算命中")
+	}
+}
+
+func TestLogStatusCount(t *testing.T) {
+	c := logStatusCount(strings.Split(strings.TrimRight(logLineSample, "\n"), "\n"))
+	if c["2xx"] != 1 || c["3xx"] != 1 || c["4xx"] != 2 || c["5xx"] != 1 {
+		t.Fatalf("分布算错了：%v", c)
+	}
+}

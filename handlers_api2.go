@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ---------- 文件 ----------
@@ -1690,6 +1691,9 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, resp, "ok")
 }
 
+// 面板名会印在每页标题、侧栏和通知里，长度总得有个头。
+const panelNameMaxLen = 60
+
 func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	// 只读期间这个接口只认一件事：把它自己关掉。要是放开了改别的字段，
@@ -1704,45 +1708,62 @@ func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 		okJSON(w, nil, "已恢复：现在可以正常改了")
 		return
 	}
-	if name := strings.TrimSpace(strVal(m, "panel_name")); name != "" {
-		db.setSetting("panel_name", name)
+	// 一次请求可能同时带好几个字段。以前是边校验边落库：前两项写进去了，
+	// 第三项校验不过就直接 return 报错——用户看到"保存失败"，其实前面几项已经生效了，
+	// 再打开页面发现"一半改了"，也不知道该不该信那句失败。所以改成两段：
+	// 先把每个字段都验一遍，全过了再一起写进去；中间有一项不过，一个字节都不动。
+	newName := strings.TrimSpace(strVal(m, "panel_name"))
+	if newName != "" {
+		// 面板名会出现在每个页面的标题、侧栏和 IM 通知里，长度得有个头。
+		// 之前只挡空值，有人写过上万字符，之后每渲染一页都得背着它。
+		if utf8.RuneCountInString(newName) > panelNameMaxLen {
+			failJSON(w, fmt.Sprintf("面板名太长了，%d 个字以内（现在 %d 个）——它会印在每页标题和侧栏上；这一次什么都没改", panelNameMaxLen, utf8.RuneCountInString(newName)), 1)
+			return
+		}
 	}
 	// 档位本身不设闸门：设成「只看不动」以后还得能改回来，否则面板就锁死了。
 	// 但要留日志——谁在什么时候解开过锁，得查得到。
-	if mode := strings.ToLower(strings.TrimSpace(strVal(m, "sys_guard"))); mode != "" {
-		switch mode {
+	newGuard := strings.ToLower(strings.TrimSpace(strVal(m, "sys_guard")))
+	if newGuard != "" {
+		switch newGuard {
 		case sysGuardFull, sysGuardConfirm, sysGuardReadonly:
-			if mode != sysGuardMode() {
-				db.setSetting(sysGuardKey, mode)
-				zh := map[string]string{
-					sysGuardFull:     "完全放开",
-					sysGuardConfirm:  "改前确认",
-					sysGuardReadonly: "只看不动",
-				}[mode]
-				db.logOp(sessionOf(r).Username, "改系统操作保护档位", zh)
-			}
 		default:
-			failJSON(w, "保护档位只有三种：完全放开、改前确认、只看不动", 1)
+			failJSON(w, "保护档位只有三种：完全放开、改前确认、只看不动；这一次什么都没改", 1)
 			return
 		}
 	}
 	// 整机只读：开了以后，除了登录/登出和这一处，所有改东西的请求都在
 	// storeGuard 里被挡下（见 readonly.go）。这里只负责开关本身，并留日志。
-	if rd := strings.TrimSpace(strVal(m, "readonly")); rd != "" {
-		switch rd {
-		case "1":
-			if !readonlyOn() {
-				readonlySet(true)
-				db.logOp(sessionOf(r).Username, "打开整机只读", "只给人看，不改东西")
-			}
-		case "0":
-			if readonlyOn() {
-				readonlySet(false)
-				db.logOp(sessionOf(r).Username, "关掉整机只读", "恢复可编辑")
-			}
-		default:
-			failJSON(w, "整机只读只有开和关两种", 1)
-			return
+	newRO := strings.TrimSpace(strVal(m, "readonly"))
+	if newRO != "" && newRO != "1" && newRO != "0" {
+		failJSON(w, "整机只读只有开和关两种；这一次什么都没改", 1)
+		return
+	}
+
+	// 校验都过了，这里才开始动台账
+	who := sessionOf(r).Username
+	if newName != "" {
+		db.setSetting("panel_name", newName)
+	}
+	if newGuard != "" && newGuard != sysGuardMode() {
+		db.setSetting(sysGuardKey, newGuard)
+		zh := map[string]string{
+			sysGuardFull:     "完全放开",
+			sysGuardConfirm:  "改前确认",
+			sysGuardReadonly: "只看不动",
+		}[newGuard]
+		db.logOp(who, "改系统操作保护档位", zh)
+	}
+	switch newRO {
+	case "1":
+		if !readonlyOn() {
+			readonlySet(true)
+			db.logOp(who, "打开整机只读", "只给人看，不改东西")
+		}
+	case "0":
+		if readonlyOn() {
+			readonlySet(false)
+			db.logOp(who, "关掉整机只读", "恢复可编辑")
 		}
 	}
 	okJSON(w, nil, "面板设置已保存")

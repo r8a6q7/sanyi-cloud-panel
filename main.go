@@ -199,6 +199,10 @@ func main() {
 	// 到期巡检：到期自动换提示页、续费自动恢复。
 	startExpiryLoop()
 
+	// 整机负载：CPU 占用与网卡速率后台每秒采一次存着，
+	// 页面来问就直接给，不在全局锁里各等 250ms / 500ms。
+	startSysRateLoop()
+
 	// 流量账：每分钟记一次这台机器往外发了多少，用来建议档位。
 	startTrafficLoop()
 

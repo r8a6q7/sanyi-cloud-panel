@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -110,12 +111,20 @@ func logDirective(name string) string {
 		"    error_log " + ep + " warn;\n"
 }
 
-// logTail 读日志尾巴。
+// logTail 读日志尾巴（不带状态码筛选），内部转给 logTailFilter。
+func logTail(path string, n int, keyword string) (lines []string, truncated bool, size int64, err error) {
+	return logTailFilter(path, n, keyword, "")
+}
+
+// logTailFilter 读日志尾巴。
 //   - n：最多返回几行（1..logTailMaxLines）
 //   - keyword：按子串过滤，空串不过滤（大小写不敏感）
+//   - status：按响应状态码过滤，空串不过滤；可选 "2xx"/"3xx"/"4xx"/"5xx"，
+//     以及 "bad"（4xx+5xx，页面上叫「只看有问题的」）。
+//     非访问日志（错误日志、PHP 报错）没有状态码字段，那里 status 一律当空串。
 //
 // 返回的 truncated 表示"文件比我们读的那段更长"，页面上要提示只看到尾巴。
-func logTail(path string, n int, keyword string) (lines []string, truncated bool, size int64, err error) {
+func logTailFilter(path string, n int, keyword, status string) (lines []string, truncated bool, size int64, err error) {
 	f, err := os.Open(path) // #nosec G304 -- path 由 siteLogFile 用校验过的站点名拼出，只在日志目录里
 	if err != nil {
 		return nil, false, 0, err
@@ -152,12 +161,16 @@ func logTail(path string, n int, keyword string) (lines []string, truncated bool
 	}
 	raw := strings.Split(strings.TrimRight(string(buf), "\r\n"), "\n")
 	kw := strings.ToLower(strings.TrimSpace(keyword))
+	stWant := normalizeLogStatus(status)
 	out := make([]string, 0, n)
 	for _, ln := range raw {
 		if ln == "" {
 			continue
 		}
 		if kw != "" && !strings.Contains(strings.ToLower(ln), kw) {
+			continue
+		}
+		if stWant != "" && !logStatusMatch(ln, stWant) {
 			continue
 		}
 		out = append(out, ln)
@@ -170,6 +183,56 @@ func logTail(path string, n int, keyword string) (lines []string, truncated bool
 		out = []string{}
 	}
 	return out, truncated, size, nil
+}
+
+// ---------- 按状态码筛 ----------
+//
+// nginx 的访问日志一行长这样（combined 格式）：
+//
+//	1.2.3.4 - - [31/Dec/2026:14:00:00 +0800] "GET /a HTTP/1.1" 200 123 "-" "UA"
+//
+// 状态码在"请求行"那个引号之后的第一段。用正则认，别按空格切：
+// 请求行里的 URL 可能带空格（编码过的不算，但 UA 里空格一大堆）。
+
+var reLogStatus = regexp.MustCompile(`"\s+([1-5][0-9]{2})\s+[0-9-]+`)
+
+// normalizeLogStatus 把页面传来的值收成白名单，认不出来的一律当"不过滤"。
+func normalizeLogStatus(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "2xx", "3xx", "4xx", "5xx":
+		return strings.ToLower(strings.TrimSpace(s))
+	case "bad", "err", "error":
+		return "bad"
+	}
+	return ""
+}
+
+// logStatusMatch 这一行是不是要的状态码段。
+func logStatusMatch(line, want string) bool {
+	m := reLogStatus.FindStringSubmatch(line)
+	if len(m) < 2 {
+		// 认不出状态码（不是访问日志，或者格式被改过）：要筛选时就不算命中，
+		// 免得混进一堆不知道是什么的行。
+		return false
+	}
+	code := m[1]
+	switch want {
+	case "bad":
+		return code[0] == '4' || code[0] == '5'
+	default:
+		return want == code[:1]+"xx"
+	}
+}
+
+// logStatusCount 统计一串日志里各状态码段的行数，给页面提示"这段里有什么"。
+func logStatusCount(lines []string) map[string]int {
+	got := map[string]int{"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}
+	for _, ln := range lines {
+		if m := reLogStatus.FindStringSubmatch(ln); len(m) >= 2 {
+			got[m[1][:1]+"xx"]++
+		}
+	}
+	return got
 }
 
 // 站点日志相关的接口。都是只读，页面和接口都只给管理员：
@@ -243,7 +306,12 @@ func apiLogRead(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
-	rows, truncated, size, err := logTail(path, lines, r.URL.Query().Get("q"))
+	// 状态码只有访问日志有；错误日志、PHP 报错里没有这个字段，传了也当没传。
+	status := ""
+	if kind == "access" {
+		status = normalizeLogStatus(r.URL.Query().Get("status"))
+	}
+	rows, truncated, size, err := logTailFilter(path, lines, r.URL.Query().Get("q"), status)
 	if err != nil {
 		if os.IsNotExist(err) {
 			okJSON(w, map[string]any{
@@ -255,12 +323,24 @@ func apiLogRead(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "日志读不出来："+err.Error(), 1)
 		return
 	}
-	okJSON(w, map[string]any{
+	resp := map[string]any{
 		"ok":        true,
 		"lines":     rows,
 		"size":      humanSize(size),
 		"truncated": truncated,
-	}, "")
+		"status":    status,
+	}
+	// 筛完一行都没有的时候，最想知道的是"到底有没有问题"。
+	// 这里再读一遍（还是只读尾巴 256KB）给个分布，省得人自己一项项去点。
+	if len(rows) == 0 && kind == "access" {
+		if all, _, _, err2 := logTailFilter(path, logTailMaxLines, "", ""); err2 == nil && len(all) > 0 {
+			c := logStatusCount(all)
+			resp["count"] = c
+			resp["hint"] = fmt.Sprintf("这段日志里：正常打开 %d 行、跳转 %d 行、打不开 %d 行、程序出错 %d 行。",
+				c["2xx"], c["3xx"], c["4xx"], c["5xx"])
+		}
+	}
+	okJSON(w, resp, "")
 }
 
 // handleLogs 网站日志页。只给管理员看：日志里有访客 IP 和请求地址。

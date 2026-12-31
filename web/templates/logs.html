@@ -26,7 +26,15 @@
         <button type="button" class="log-tab" data-type="error">错误日志</button>
         <button type="button" class="log-tab" data-type="php" title="PHP 自己的报错：网站白屏、插件崩了先看这里">PHP 报错</button>
       </div>
-      <input id="log-q" placeholder="只看含某个词的行，比如 404、wp-admin">
+      <input id="log-q" placeholder="只看含某个词的行（比如某个 IP）">
+      <select id="log-status" title="只看某种结果">
+        <option value="">全部结果</option>
+        <option value="bad">只看有问题的（打不开 + 出错）</option>
+        <option value="5xx">程序出错（5xx）</option>
+        <option value="4xx">页面打不开（4xx）</option>
+        <option value="3xx">跳转（3xx）</option>
+        <option value="2xx">正常打开（2xx）</option>
+      </select>
       <select id="log-lines" title="看多少行">
         <option value="100">最近 100 行</option>
         <option value="200" selected>最近 200 行</option>
@@ -86,11 +94,13 @@ async function loadLines() {
   if (!site) return;
   const q = document.getElementById("log-q").value.trim();
   const lines = document.getElementById("log-lines").value;
+  const status = document.getElementById("log-status").value;
   box.textContent = "正在读…";
   try {
     const url = "/api/logs/read?site=" + encodeURIComponent(site) +
       "&type=" + logType + "&lines=" + encodeURIComponent(lines) +
-      "&q=" + encodeURIComponent(q);
+      "&q=" + encodeURIComponent(q) +
+      "&status=" + encodeURIComponent(status);
     const d = await Sanyi.api(url);
     if (d.note) {
       box.textContent = d.note;
@@ -98,7 +108,14 @@ async function loadLines() {
       return;
     }
     if (!d.lines.length) {
-      box.textContent = q ? "没找到含「" + q + "」的行，换个词试试。" : "这个站的日志还是空的。";
+      const what = { bad: "打不开或出错", "5xx": "程序出错", "4xx": "打不开", "3xx": "跳转", "2xx": "正常打开" }[status] || "";
+      let msg;
+      if (q && what) msg = "没找到既含「" + q + "」、又是「" + what + "」的行。";
+      else if (q) msg = "没找到含「" + q + "」的行，换个词试试。";
+      else if (what) msg = "这段日志里没有「" + what + "」的记录。";
+      else msg = "这个站的日志还是空的。";
+      if (d.hint) msg += "\n" + d.hint;
+      box.textContent = msg;
       meta.textContent = "文件大小 " + d.size;
       return;
     }
@@ -130,6 +147,7 @@ document.querySelectorAll(".log-tab").forEach((b) => {
   b.addEventListener("click", () => {
     logType = b.dataset.type;
     document.querySelectorAll(".log-tab").forEach((x) => x.classList.toggle("active", x === b));
+    syncStatusSelect();
     loadSites().then(loadLines);
   });
 });
@@ -140,7 +158,16 @@ document.getElementById("log-q").addEventListener("input", () => {
 });
 
 document.getElementById("log-lines").addEventListener("change", loadLines);
+document.getElementById("log-status").addEventListener("change", loadLines);
 
+// 状态码只有访问日志里有；错误日志、PHP 报错里没这个字段，切过去就把它关掉。
+function syncStatusSelect() {
+  const sel = document.getElementById("log-status");
+  sel.disabled = logType !== "access";
+  sel.title = logType === "access" ? "只看某种结果" : "错误日志里没有状态码，这一项只在访问日志里能用";
+}
+
+syncStatusSelect();
 loadSites().then(loadLines);
 </script>
 {{end}}

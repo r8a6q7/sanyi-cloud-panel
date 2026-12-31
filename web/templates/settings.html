@@ -62,10 +62,13 @@
           <span class="sub" id="guard-badge">--</span>
         </div>
         <div class="card-body">
-          <div class="hint-box">
-            这台机器上除了面板自己建的网站和数据库，还有系统本来就有的东西：软件包、Docker、nginx 主配置、别人早就在跑的站和库。<b>这个档位管的就是这些</b>。<br>
-            面板自己建的网站、数据库、备份、证书不受影响，照常能改。
-          </div>
+          <details class="fold">
+            <summary><b>这一档管什么</b>只管机器上原来就有的东西，面板自己建的不受影响</summary>
+            <div class="fold-body">
+              软件包、Docker、nginx 主配置、别人早就在跑的站和库——这些是机器上本来就有的，改坏了面板自己修不回来，所以单独给一档。<br>
+              面板自己建的网站、数据库、备份、证书不受这一档影响，照常能改。
+            </div>
+          </details>
           <div class="field">
             <label>动系统层东西时怎么办</label>
             <select id="guard-mode">
@@ -84,10 +87,13 @@
           <span class="sub" id="ro-badge">--</span>
         </div>
         <div class="card-body">
-          <div class="hint-box">
-            这里跟上面的「系统操作保护」不是一回事。<b>上面管的是机器本身原有的东西</b>（软件包、防火墙、别人的站和库），<b>这里总管全部</b>：开了以后连面板自己建的网站也改不了。<br>
-            什么时候用：把面板接到别人机器上先看一眼、给客户演示、交接的时候怕有人顺手动了不该动的东西。看完关掉就恢复原样。
-          </div>
+          <details class="fold">
+            <summary><b>这跟上面那一档差在哪</b>上面只管系统的，这里把面板自己建的也一起锁上</summary>
+            <div class="fold-body">
+              上面那档是"机器原有的东西别乱动"；这一档总管全部，开了以后连面板自己建的网站也改不了。<br>
+              什么时候用：把面板接到别人机器上先看一眼、给客户演示、交接的时候怕有人顺手动了不该动的东西。看完关掉就恢复原样。
+            </div>
+          </details>
           <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px;cursor:pointer">
             <input type="checkbox" id="ro-on" style="margin-top:3px">
             <span>打开「只给人看」：查、看、导出照常，所有改东西的动作都停下
@@ -103,10 +109,13 @@
           <span class="sub" id="up-badge">--</span>
         </div>
         <div class="card-body">
-          <div class="hint-box">
-            管的是往网站里传文件时收多大：<b>图片、音频按下面的档位卡，视频一律不收</b>。<br>
-            视频传 B 站，视频页点「分享 → 嵌入代码」，把那一段贴到网页里——站里只留一行代码，一点流量都不占，还有播放数据。
-          </div>
+          <details class="fold">
+            <summary><b>为什么视频不收</b>视频占的是流量，不占你的硬盘</summary>
+            <div class="fold-body">
+              图片、音频按下面的档位卡，视频一律不收：一个几十秒的小视频，流量就够把整月的额度吃掉一半，硬盘还看不出多大。
+              视频传 B 站，视频页点「分享 → 嵌入代码」，把那一段贴到网页里——站里只留一行代码，一点流量都不占，还有播放数据。
+            </div>
+          </details>
           <div id="up-machine" style="font-size:13px;color:var(--text-2);margin-bottom:10px">正在读这台机器的情况…</div>
           <div class="hidden mb-3" id="up-ask">
             <div class="field">
@@ -157,7 +166,7 @@
           <details>
             <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
             <div class="mt-4">
-              <div class="hint-box">
+              <details class="fold"><summary><b>怎么加人、三种角色能干什么</b>管理员能改全部；站点管理员只管分给他的站；只读只能看</summary><div class="fold-body">
                 默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
                 <br><br>
                 <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
@@ -165,7 +174,7 @@
                 <br><br>
                 为什么要分这两种：能自定义角色听着自由，实际最容易配出一个「看着没权限、其实能绕过去」的洞。两种固定身份足够覆盖「自己加帮手」和「给客户开个号」。
                 <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
-              </div>
+</div></details>
               <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
                 <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
@@ -194,10 +203,10 @@
           <span class="sub" id="https-badge">检查中…</span>
         </div>
         <div class="card-body">
-          <div class="hint-box" id="https-why">
+          <details class="fold" id="https-why"><summary><b>为什么开 HTTPS 得先装 Nginx</b>证书要挂在 nginx 上，面板自己去申请、装、自检</summary><div class="fold-body">
             现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。开了 HTTPS 之后，这一路就成了密信。
             HTTPS 得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
-          </div>
+</div></details>
           <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
 
           <!-- 已开启 -->
@@ -292,10 +301,13 @@
           <div id="alert-list" class="hidden mb-3 hint-box"></div>
 
           <div class="mini-cell"><span>后台自动查</span><span id="alert-at">还没查过</span></div>
-          <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:8px 0 12px">
-            每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期了、网站是不是打不开、数据库还活着没。<br>
-            有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
-          </p>
+          <details class="fold" style="margin:8px 0 12px">
+            <summary><b>它多久查一次、会吵你几次</b>五分钟一轮，同一个问题六小时只喊一次</summary>
+            <div class="fold-body">
+              每五分钟自己看一遍：磁盘是不是快满了、证书是不是要过期、网站是不是打不开、数据库还活着没。<br>
+              有问题先在这里显示红条；配了群机器人或邮箱，还会另外发一条通知给你。<b>同一个问题六小时内只吵你一次，好了会告诉你一声。</b>
+            </div>
+          </details>
 
           <div class="field">
             <label class="check-line"><input type="checkbox" id="alert-enabled" checked> 开着（关掉就只显示、不主动通知）</label>
@@ -400,10 +412,13 @@
             <button class="btn btn-sm" id="upd-check" onclick="checkUpdate()">查一下有没有新版</button>
             <button class="hidden btn btn-primary btn-sm" id="upd-go" onclick="applyUpdate()">升级到最新版</button>
           </div>
-          <p class="note">
-            升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
-            <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
-          </p>
+          <details class="fold" style="margin-top:12px">
+            <summary><b>升级会做什么、坏了怎么办</b>先校验再换文件，起不来自己退回去</summary>
+            <div class="fold-body">
+              升级会先下载新程序、核对官方校验值，对得上才换文件、重启面板，整个过程一分钟左右，这期间面板会断线。<br>
+              <b>万一新版本起不来，会自动退回你现在这版</b>，不会把面板弄坏。
+            </div>
+          </details>
         </div>
       </div>
   {{end}}
@@ -462,7 +477,7 @@
         <div class="card-body">
           <div class="settings-group">
             <h3>想改名字就改这里</h3>
-            <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
+            <div class="field"><label>面板名称</label><input id="set-name" maxlength="60" value="{{.PanelName}}"><span class="form-desc">最多 60 个字。这个名字会印在每页标题、侧栏和通知里。</span></div>
             <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
           </div>
         </div>
@@ -492,12 +507,15 @@
           <span class="sub" id="api-badge">--</span>
         </div>
         <div class="card-body">
-          <div class="hint-box">
-            想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
-            <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
-            <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
-            <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句「已完成」。
-          </div>
+          <details class="fold">
+            <summary><b>钥匙能干什么、干不了什么</b>能查、能建备份和证书；删站删库、改设置一律不行</summary>
+            <div class="fold-body">
+              想让别的 AI、脚本、监控来查你的站和数据，给它们一串钥匙就行，<b>不用把登录密码告诉它们</b>。<br><br>
+              <b>钥匙能干的</b>：查看（网站、数据库、磁盘、日志、证书到期这些都能查）；外加四件小事——建备份、申请证书、续期证书、出诊断包。<br>
+              <b>还有一种专门给 AI 发布网页用的</b>：只能往你指定的那一个站换网页文件，别的站、别的事儿一概不碰，删改配置更是想都别想。<br>
+              <b>钥匙干不了的</b>：删站、删库、装软件、改防火墙、改账号、改设置。这些必须你本人在面板上点。不是小气——人删错会犹豫一下，AI 删错不会，还会很客气地回你一句「已完成」。
+            </div>
+          </details>
           <div class="table-wrap">
             <table class="table">
               <thead><tr><th>名字</th><th>钥匙</th><th>能干啥</th><th>管哪个站</th><th>到啥时候</th><th>用了几回</th><th>状态</th><th>操作</th></tr></thead>
@@ -547,12 +565,12 @@
           <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
             面板本身不装 AI 的「脑子」——这台机器内存小，装不动。它只负责「打电话」，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
           </p>
-          <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
+          <details class="fold"><summary><b>三种填法是哪三种</b>买额度、自己电脑上跑、用现成的云服务，照着填就行</summary><div class="fold-body">
             三种填法，都用下面这三个格子：<br>
             ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
             ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
             ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
-          </div>
+</div></details>
           <div class="field">
             <label>接口地址</label>
             <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
