@@ -1190,22 +1190,49 @@ document.getElementById("backup-body").addEventListener("click", async (ev) => {
   } else if (el.dataset.act === "restore") {
     // 两种包的后果差得远，别用同一段话糊过去：全量包换台账、自选包只动包里那几个站
     const row = (window.__bkRows || {})[id] || {};
-    const msg = row.kind === "selective"
-      ? "包里那几个站会被<b>就地盖回去</b>，站点目录里被盖掉的旧文件先进回收站（想退能退）。" +
-        "站点记录（域名、端口、PHP、备注）、其它站、面板账号都不动，nginx 配置按现在的记录重新生成。" +
-        "<br><br>包里没有的文件<b>不会被删</b>——恢复是把备份放回去，不是把站清空。" +
-        "<br>包里有同名数据库的，库里现在的数据会被覆盖。确定要恢复吗？"
-      : "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
+    const fullLike = row.kind === "full" || row.kind === "selective";
+    if (fullLike) {
+      const msg = "当前文件会先挪进回收站，再把备份放回来，恢复错了能退，确定吗？" +
         "<br><br><b>全量包还会把面板账号一起换回备份那一刻。</b>" +
         "你现在用的这个账号和密码不受影响（恢复完还能接着用），" +
         "但其它账号、以及你后来改过的密码，都会变成备份时的样子。" +
         "<br>如果这个包是别人给的，恢复完他可能知道这个面板的密码——不是自己做的包，别往生产机上恢复。";
-    const ok = await Sanyi.confirmDialog({ title: "恢复备份", message: msg });
-    if (!ok) return;
-    try {
-      const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");
-      Sanyi.toast(d.msg || "恢复完成"); loadBackups();
-    } catch (e) { Sanyi.toast(e.message, "error"); }
+      const ok = await Sanyi.confirmDialog({ title: "恢复备份", message: msg });
+      if (!ok) return;
+      try {
+        const d = await Sanyi.api(`/api/backups/${id}/restore`, "POST");
+        Sanyi.toast(d.msg || "恢复完成"); loadBackups();
+      } catch (e) { Sanyi.toast(e.message, "error"); }
+      return;
+    }
+    // 自选包 / 整站包：除了"盖回去"，还要问一句"站里多出来的要不要清走"。
+    // 被人挂了马的站，光把备份盖回去救不回来——马是包外的东西，得清掉。
+    Sanyi.formDialog({
+      title: "恢复备份",
+      desc: "包里那几个站会被就地盖回去，站点目录里被盖掉的旧文件先进回收站（想退能退）。" +
+        "站点记录（域名、端口、PHP、备注）、其它站、面板账号都不动，nginx 配置按现在的记录重新生成。" +
+        "包里有同名数据库的，库里现在的数据会被覆盖。",
+      fields: [{
+        name: "clear_extra",
+        label: "站里多出来的文件怎么处理",
+        type: "select",
+        value: "0",
+        options: [
+          { value: "0", label: "留着（默认）：恢复是把备份放回去，不是把站清空" },
+          { value: "1", label: "也挪进回收站：只留包里的东西" },
+        ],
+        hint: "站被人塞了乱七八糟的文件、想回到备份那一刻的样子，选第二项。" +
+          "只有当这个包是整站备份时才这么选：包要是只备了某个目录，站里其它该留的东西会被一起清走（都进回收站，能捞回来）。" +
+          "证书验证目录 .well-known 和 PHP 的 .user.ini 永远不动。",
+      }],
+      submitText: "开始恢复",
+      onSubmit: async (d) => {
+        try {
+          const r = await Sanyi.api(`/api/backups/${id}/restore`, "POST", { clear_extra: Number(d.clear_extra || 0) });
+          Sanyi.toast(r.msg || "恢复完成"); loadBackups();
+        } catch (e) { Sanyi.toast(e.message, "error"); return false; }
+      },
+    });
   }
 });
 

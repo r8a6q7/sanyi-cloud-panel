@@ -120,13 +120,13 @@ func precheckRestore(man *backupManifest, xdir string) []importIssue {
 }
 
 // runRestoreSteps 自选包恢复：站还在就就地盖，站不在才按清单新建。
-func runRestoreSteps(r *http.Request, xdir string, man *backupManifest) []importStep {
+func runRestoreSteps(r *http.Request, xdir string, man *backupManifest, clearExtra bool) []importStep {
 	steps := []importStep{}
 	newSites := map[string]Site{}
 
 	for _, s := range man.Sites {
 		if cur := findSiteByName(s.Name); cur != nil {
-			ok, msg := restoreSiteInPlace(*cur, filepath.Join(xdir, "files", s.Name))
+			ok, msg := restoreSiteInPlace(*cur, filepath.Join(xdir, "files", s.Name), clearExtra)
 			steps = append(steps, importStep{"site", s.Name, ok, msg})
 			newSites[s.Name] = *cur
 			continue
@@ -222,7 +222,7 @@ func dbExistsOnServer(name string) bool {
 // 配置为什么不照包里的 .conf 抄：自选包不带台账，抄一份旧配置回来，端口/域名
 // 可能跟现在的台账对不上，面板显示一个样、nginx 跑一个样。按台账重生成，
 // 两边永远一致；顺手还修掉了"配置被改坏、站打不开"这种要恢复的常见起因。
-func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
+func restoreSiteInPlace(site Site, srcDir string, clearExtra bool) (bool, string) {
 	root := siteRoot(site)
 	if fi, err := os.Stat(srcDir); err != nil || !fi.IsDir() {
 		return false, "包里没有这个站的文件，跳过"
@@ -231,7 +231,7 @@ func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
 		return false, "站目录建不起来：" + err.Error()
 	}
 
-	moved, trashed, err := swapInTree(srcDir, root)
+	moved, trashed, err := swapInTree(srcDir, root, clearExtra)
 	if err != nil {
 		return false, err.Error()
 	}
@@ -245,6 +245,9 @@ func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
 		problems = append(problems, "文件属主没改过来（"+err.Error()+"），后台传图、写缓存可能会失败")
 	}
 	base := fmt.Sprintf("文件已盖回（%d 项，%d 项旧的进了回收站）", moved, trashed)
+	if clearExtra {
+		base += "，站里多出来的也挪进回收站了"
+	}
 	if len(problems) > 0 {
 		return true, base + "，但有两件事要处理：" + strings.Join(problems, "；")
 	}
@@ -254,10 +257,41 @@ func restoreSiteInPlace(site Site, srcDir string) (bool, string) {
 // swapInTree 把 srcRoot 下的每一个条目挪到 dstRoot，同名先挪进回收站。
 // 只并这一层、不整体替换目录：站点目录本身（属主、权限、目录 inode）保持不变，
 // 站里别人的东西也不会因为"目录被换掉"而莫名消失。
-func swapInTree(srcRoot, dstRoot string) (moved, trashed int, err error) {
+//
+// clearExtra 为 true 时，把 dstRoot 里"包里根本没有"的条目也挪进回收站——
+// 这是为"站被人塞了乱七八糟的东西、要回到备份那一刻"准备的。默认不开：
+// 恢复的本意是把备份放回去，不是把站清空；包要是只备了某个目录（不是整站），
+// 一清就会把站里该留的东西也清走。
+//
+// 两样东西永远不动，不管开不开：
+//   - .well-known/：证书验证要往这里写文件，清了下次续期就过不去；
+//   - .user.ini：PHP 的运行参数，是环境的东西，不属于站点内容。
+//
+// 清走的都进回收站，能捞回来——真清错了也还有一次机会。
+func swapInTree(srcRoot, dstRoot string, clearExtra bool) (moved, trashed int, err error) {
 	children, rerr := os.ReadDir(srcRoot)
 	if rerr != nil {
 		return 0, 0, fmt.Errorf("包里的站目录读不出来：%v", rerr)
+	}
+	want := make(map[string]bool, len(children))
+	for _, c := range children {
+		want[c.Name()] = true
+	}
+	if clearExtra {
+		if dsts, derr := os.ReadDir(dstRoot); derr == nil {
+			for _, d := range dsts {
+				if want[d.Name()] {
+					continue
+				}
+				if d.Name() == ".well-known" || d.Name() == ".user.ini" {
+					continue
+				}
+				if _, terr := moveToTrash(filepath.Join(dstRoot, d.Name())); terr != nil {
+					return moved, trashed, fmt.Errorf("站里多出来的东西没挪进回收站（%s），为防恢复出一半已停下", d.Name())
+				}
+				trashed++
+			}
+		}
 	}
 	for _, c := range children {
 		from := filepath.Join(srcRoot, c.Name())

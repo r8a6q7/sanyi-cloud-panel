@@ -151,18 +151,3 @@ func TestPruneSiteAutoBackupsKeepsNewest(t *testing.T) {
 		t.Fatal("手动备份的台账记录被误删了")
 	}
 }
-
-func TestSiteAutoStatusTexts(t *testing.T) {
-	if s := siteAutoStatus(SiteAdv{}); s != "" {
-		t.Fatalf("关着的站不该有状态文字，拿到 %q", s)
-	}
-	if s := siteAutoStatus(SiteAdv{AutoBackup: 1}); !strings.Contains(s, "还没跑过") {
-		t.Fatalf("开着但没跑过该说还没跑过，拿到 %q", s)
-	}
-	if s := siteAutoStatus(SiteAdv{AutoBackup: 1, AutoBackupLastErr: "磁盘满了"}); !strings.Contains(s, "上次没成") {
-		t.Fatalf("失败该说没成并带原因，拿到 %q", s)
-	}
-	if s := siteAutoStatus(SiteAdv{AutoBackup: 1, AutoBackupLastOK: "2026-01-01 04:30", AutoBackupLastSize: 2048}); !strings.Contains(s, "上次成功") {
-		t.Fatalf("成功该说上次成功，拿到 %q", s)
-	}
-}

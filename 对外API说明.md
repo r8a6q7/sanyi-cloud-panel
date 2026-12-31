@@ -231,6 +231,10 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `POST /api/db-backups/{id}/run` | 立即导一份，不用等到点 |
 | `DELETE /api/db-backups/{id}` | 删计划。**导出来的文件不删** |
 
+站点自动备份不开新接口，走改站点那条（`PUT /api/sites/{id}`，管理员）：传 `adv_auto_backup`（1 开 / 0 关）、`adv_auto_backup_timing`（五段 cron，默认 `30 4 * * *`）、`adv_auto_backup_keep`（1–30，默认 3）就设上了。站点对象里带台账：`auto_backup_last_run` / `auto_backup_last_ok` / `auto_backup_last_err` / `auto_backup_last_file` / `auto_backup_last_size` / `auto_backup_runs` / `auto_backup_fails`，上一次没备成的原因就在 `auto_backup_last_err`。
+
+`POST /api/backups/{id}/restore` 可以带一个可选的 `{"clear_extra":1}`：自选包恢复时，把站点目录里"包里没有"的文件也挪进回收站（默认 0 = 留着不动）。`.well-known`（证书验证目录）和 `.user.ini` 永远不动；挪走的东西都在回收站里，能捞回来。
+
 数据库挑表导出一条（admin）：
 
 | 接口 | 干什么 |

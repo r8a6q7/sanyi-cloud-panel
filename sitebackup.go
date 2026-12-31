@@ -323,17 +323,3 @@ func startSiteAutoBackupLoop() {
 		}
 	})
 }
-
-// siteAutoStatus 给页面看的一句话现状。
-func siteAutoStatus(a SiteAdv) string {
-	if a.AutoBackup != 1 {
-		return ""
-	}
-	if a.AutoBackupLastErr != "" {
-		return "上次没成：" + a.AutoBackupLastErr
-	}
-	if a.AutoBackupLastOK == "" {
-		return "还没跑过，等到点会自动备一份"
-	}
-	return "上次成功：" + a.AutoBackupLastOK + "（" + humanSize(a.AutoBackupLastSize) + "）"
-}
