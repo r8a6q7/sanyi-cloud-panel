@@ -6,6 +6,7 @@ package main
 // 手写的、别的工具的、已经完整的，一个都不动。
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
@@ -13,15 +14,44 @@ import (
 	"strings"
 )
 
-// confMissingPHPGuard 判断一份站点配置是不是缺了 .php 处理段。
+// confMissingPHPGuard 判断一份站点配置是不是缺了 PHP 处理段。
+//
+// 两种写法都算"有"，不能只认老的那一种：模板升级成"上传目录禁执行 + try_files"
+// 之后，正则从 `location ~ \.php$` 变成了 `location ~ [^/]\.(php|phtml|phar|php[0-9])$`。
+// 只认老写法的话，新配置每一份都会被判成"缺段"，于是每次启动都把所有站点配置
+// 重写一遍再 reload 一次 nginx——白白抖一次生产环境，日志里还天天报"补齐了 N 份"。
 func confMissingPHPGuard(raw []byte) bool {
-	return !strings.Contains(string(raw), `location ~ \.php$`)
+	s := string(raw)
+	hasPHPBlock := strings.Contains(s, `location ~ \.php$`) || strings.Contains(s, `location ~* [^/]\.(php`)
+	if !hasPHPBlock {
+		return true
+	}
+	// 有 php 段还不够：老模板是"直接 fastcgi_pass"，少了 try_files 与上传目录拦截，
+	// 只认"有没有 php 段"的话，存量站点永远补不上这两条（图片马、/a.jpg/x.php 照旧能打）。
+	if strings.Contains(s, "fastcgi_pass") {
+		if !strings.Contains(s, "try_files $fastcgi_script_name =404") {
+			return true
+		}
+		if !strings.Contains(s, "wp-content/uploads") {
+			return true
+		}
+	}
+	return false
 }
 
 // confMissingLog 判断一份站点配置是不是缺了"记日志"那两行。
 // 1.10.4 才有站点日志，从老版本升上来的站，配置是旧的，日志页会一直说
 // "日志还没生成"，用户以为是坏了。启动时顺手补上。
 // 日志目录都不可用的时候不折腾——补了也是空指令，还每回启动都重发一遍。
+// confStaleConf 模板版本比面板里的旧（或者根本没有版本行）。
+//
+// 加这一段是因为模板会长：这次给站点补了静态缓存头，存量站那份还是老样子，
+// 它们不会自己跟着变。以前每加一截就得再加一条"缺不缺"的判据，判据越攒越多、
+// 越容易互相打脸；用一个版本号统一认，模板再动只改这个常量。
+func confStaleConf(raw []byte) bool {
+	return !strings.Contains(string(raw), siteConfVerMark)
+}
+
 func confMissingLog(raw []byte) bool {
 	if !siteLogReady() {
 		return false
@@ -54,7 +84,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if err != nil {
 			continue // 本地没有这份配置，不是面板管的，跳过
 		}
-		if !confMissingPHPGuard(raw) && !confMissingLog(raw) {
+		if !confMissingPHPGuard(raw) && !confMissingLog(raw) && !confStaleConf(raw) {
 			continue
 		}
 		// 只认面板自己的文件头，别人放在同名位置的概不覆盖。
@@ -119,12 +149,30 @@ func repairSiteConfsOnBoot() {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)
 		db.logOp("系统", "补建站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（台账里有、配置不在）", made, mfail))
 	}
-	fixed, failed := repairSiteConfs()
-	if fixed == 0 && failed == 0 {
-		return
+	// 站点出站压缩：一次装好对全机站点生效（含不是面板建的站）。
+	if ok, perr := ensurePerfConf(); ok {
+		log.Printf("启动自检：装上了站点压缩配置（省流量，nginx 已重载）")
+		db.logOp("系统", "开启站点压缩", "装上了全局 gzip 配置，这台机器上所有站点都生效")
+	} else if perr != nil {
+		log.Printf("启动自检：站点压缩配置没装上：%v", perr)
 	}
-	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段或站点日志）", fixed, failed)
-	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段或站点日志）", fixed, failed))
+	// 独立运行环境要比补齐配置更早修：配置里写的 socket 得先有人听。
+	if iso := sisoRepairOnBoot(); iso > 0 {
+		log.Printf("启动自检：重建了 %d 个站点的独立运行环境", iso)
+		db.logOp("系统", "重建独立运行环境", fmt.Sprintf("重建 %d 个（台账勾了独立、机器上没有池：搬机或恢复备份常见）", iso))
+	}
+	fixed, failed := repairSiteConfs()
+	if fixed > 0 || failed > 0 {
+		log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段或站点日志）", fixed, failed)
+		db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段或站点日志）", fixed, failed))
+	}
+	// 系统目录那份跟面板目录那份对不上（升级时发布半途失败、被手工改过、换机只恢复了
+	// 数据目录）：以面板目录为准重发。排在"补老配置"后面——先补正文，再对系统，
+	// 顺序反了会把刚补好的正文跟系统里的老文件判成不一致，白 reload 一次。
+	if sfix, sfail := syncSystemConfs(); sfix > 0 || sfail > 0 {
+		log.Printf("启动自检：把 %d 份站点配置重新发到系统 nginx，%d 份没发成", sfix, sfail)
+		db.logOp("系统", "重发站点配置", fmt.Sprintf("重发 %d 份，失败 %d 份（系统目录里的那份和面板里的对不上）", sfix, sfail))
+	}
 }
 
 // ensureSiteConfs 台账里有站、配置却不在了的，补一份。
@@ -349,4 +397,42 @@ func portsContain(ports []int, want int) bool {
 		}
 	}
 	return false
+}
+
+// syncSystemConfs 让系统 nginx 目录里的站点配置跟面板目录里那份对齐。
+//
+// 补的是"面板这边已经是最新的、系统那边还是老的/没了"这一种：升级时发布半途失败、
+// 有人手工改过 /etc/nginx/conf.d 里的面板文件、换机后从备份只恢复了数据目录。
+// 不补的话，面板的加固只写在数据目录里，机器上跑的还是老配置——看着改了，实际没生效。
+//
+// 只处理"台账里正常运行"的站；内容一样就跳过，不在启动时无谓地 reload nginx。
+func syncSystemConfs() (fixed int, failed int) {
+	if DemoMode {
+		return 0, 0
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+	for _, s := range sites {
+		if s.Name == "" || s.Status != 1 {
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		// #nosec G304 -- local 是「数据目录/nginx/站点名.conf」，站点名已由 safeToken 把关
+		want, err := os.ReadFile(local)
+		if err != nil {
+			continue // ensureSiteConfs 负责"压根没有"的那种
+		}
+		// #nosec G304 -- 目标路径由固定目录 + 校验过的站点名拼出
+		got, gerr := os.ReadFile(systemNginxConf(s.Name))
+		if gerr == nil && bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(want)) {
+			continue
+		}
+		if perr := publishNginx(s.Name, local); perr != nil {
+			failed++
+			continue
+		}
+		fixed++
+	}
+	return fixed, failed
 }

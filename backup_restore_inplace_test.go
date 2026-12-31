@@ -153,7 +153,7 @@ func TestRestoreSiteInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, msg := restoreSiteInPlace(site, src)
+	ok, msg := restoreSiteInPlace(site, src, false)
 	if !ok {
 		t.Fatalf("就地恢复该成功：%s", msg)
 	}
@@ -309,5 +309,52 @@ func TestRestoreSelectiveNewSite(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "nginx", "fresh.conf")); err != nil {
 		t.Fatalf("配置没写出来：%v", err)
+	}
+}
+
+// TestRestoreClearExtraMovesStrayFiles 站里多出来的东西：不勾就留着，勾了才挪进回收站。
+// 这条是为"站被人塞了乱七八糟的文件、要回到备份那一刻"兜的底。
+func TestRestoreClearExtraMovesStrayFiles(t *testing.T) {
+	webRoot := testSite(t)
+	site := Site{ID: 1, Name: "mysite", RootPath: filepath.Join(webRoot, "mysite"), Port: 80, Status: 1}
+	dst := site.RootPath
+	if err := os.MkdirAll(filepath.Join(dst, "wp-content"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "index.html"), []byte("OLD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 站里多出来的：根上一个野文件、一个 .well-known（证书验证要用的，永远别动）
+	if err := os.WriteFile(filepath.Join(dst, "evil.php"), []byte("bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dst, ".well-known", "acme-challenge"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, ".well-known", "acme-challenge", "t.txt"), []byte("t"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("<h1>GOOD</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".user.ini"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, msg := restoreSiteInPlace(site, src, true)
+	if !ok {
+		t.Fatalf("就地恢复该成功：%s", msg)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "index.html"))
+	if err != nil || string(got) != "<h1>GOOD</h1>" {
+		t.Fatalf("index.html 没被盖回去：%q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "evil.php")); !os.IsNotExist(err) {
+		t.Fatal("站里多出来的 evil.php 该被挪进回收站")
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".well-known", "acme-challenge", "t.txt")); err != nil {
+		t.Fatalf(".well-known 是证书验证目录，不该被动：%v", err)
 	}
 }

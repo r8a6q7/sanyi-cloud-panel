@@ -231,6 +231,10 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `POST /api/db-backups/{id}/run` | 立即导一份，不用等到点 |
 | `DELETE /api/db-backups/{id}` | 删计划。**导出来的文件不删** |
 
+站点自动备份不开新接口，走改站点那条（`PUT /api/sites/{id}`，管理员）：传 `adv_auto_backup`（1 开 / 0 关）、`adv_auto_backup_timing`（五段 cron，默认 `30 4 * * *`）、`adv_auto_backup_keep`（1–30，默认 3）就设上了。站点对象里带台账：`auto_backup_last_run` / `auto_backup_last_ok` / `auto_backup_last_err` / `auto_backup_last_file` / `auto_backup_last_size` / `auto_backup_runs` / `auto_backup_fails`，上一次没备成的原因就在 `auto_backup_last_err`。
+
+`POST /api/backups/{id}/restore` 可以带一个可选的 `{"clear_extra":1}`：自选包恢复时，把站点目录里"包里没有"的文件也挪进回收站（默认 0 = 留着不动）。`.well-known`（证书验证目录）和 `.user.ini` 永远不动；挪走的东西都在回收站里，能捞回来。
+
 数据库挑表导出一条（admin）：
 
 | 接口 | 干什么 |
@@ -270,6 +274,15 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 「改前确认」第一次回 `code=2`，带上 `X-Sanyi-Confirm: 1` 再来才动手，并在操作日志里留一条「确认系统改动」。
 nginx 校验不过会把这次改过名的全部改回原名（错误码 1），不会留下半停用的状态；
 台账里刚建了同名站的配置会跳过不动，返回的 `moved` 会比扫出来的少。
+
+老站一次改成各自独立运行这两条（都是 admin）：
+
+| 接口 | 干什么 |
+| --- | --- |
+| `POST /api/sites/isolate-all` | 把还开着 PHP、但没跑在自己身份上的站，一批改成各自独立（各自的系统账号 + 自己的 php-fpm 池 + 站点目录交给它自己）。只占坑就回话：`started` 告诉你起没起、`total` 是这一批要改几个；没有要改的回 `started:false` 加一句原因 |
+| `GET /api/sites/isolate-all/job` | 看这一批跑到哪了：`running`/`stage` 是进度，跑完 `result` 里逐站有账——`done` 是改好的站名，`failed` 每项带 `name` 和 `reason` |
+
+这一批是**一站一站**改的：某台失败只记在它自己名下，后面的照旧走完。失败的那台当场把池和账号撤掉、台账退回没独立，不会留「界面说独立、机器上还共用」的状态。改的过程中建站、改站、删站会排队等着（都在改同一批目录的属主），所以别在它跑的时候去建站。
 
 装 PHP 版本这两条（都是 admin，装包要走系统操作保护那三档）：
 

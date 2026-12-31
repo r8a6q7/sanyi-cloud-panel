@@ -69,6 +69,16 @@
 </details>
 <!-- 按人限量：站点管理员看得到自己还剩多少站、多少空间、多少流量。
      管理员没上限，这一块不显示。 -->
+<!-- 还有 PHP 站在共用运行身份：给一条"一次全改"的路。
+     不自动做（改运行身份是整站换人跑），只把风险说清楚、给个按钮。 -->
+{{if .IsAdmin}}<div class="hint-box hidden mb-3" id="iso-tip">
+  <b id="iso-tip-title"></b>
+  <div id="iso-tip-body" class="mt-1 text-sm"></div>
+  <div class="row mt-2">
+    <button class="btn btn-sm btn-primary" id="iso-tip-go">全部改成独立运行</button>
+    <span class="help-text flat" id="iso-tip-stage"></span>
+  </div>
+</div>{{end}}
 <div class="hint-box" id="quota-bar" style="display:none;margin-bottom:12px">
   <b>你的额度：</b><span id="quota-text">正在读…</span>
 </div>
@@ -251,6 +261,48 @@ function phpDefault() {
 }
 loadPHPVersions();
 
+// 自动备份的时间表：界面上给人看"每天 / 每周 + 几点"，存下去的还是五段 cron。
+// 为什么不在界面上直接填 cron："30 4 * * *"这种东西，装面板的人一眼看不懂，
+// 填错了又不报错——等到要恢复才发现三个月没备过。这里只让人选频率和几点，
+// 换算交给面板。真懂 cron 的，选「自己写」还有原样入口。
+function parseAutoTiming(t) {
+  const raw = (t || "").trim();
+  if (!raw) return { freq: "day", hour: "4", custom: "" };
+  const f = raw.split(/\s+/);
+  if (f.length !== 5) return { freq: "custom", hour: "4", custom: raw };
+  const [mi, hh, dd, mo, wd] = f;
+  if (mi === "30" && dd === "*" && mo === "*") {
+    if (wd === "*" && /^\d+$/.test(hh)) {
+      const h = String(parseInt(hh, 10));
+      if (parseInt(h, 10) >= 0 && parseInt(h, 10) <= 23) return { freq: "day", hour: h, custom: "" };
+    }
+    if (wd === "1" && /^\d+$/.test(hh)) return { freq: "week1", hour: String(parseInt(hh, 10)), custom: "" };
+    if (wd === "0" && /^\d+$/.test(hh)) return { freq: "week0", hour: String(parseInt(hh, 10)), custom: "" };
+    if (hh === "0,12") return { freq: "12h", hour: "4", custom: "" };
+    if (hh === "0,6,12,18") return { freq: "6h", hour: "4", custom: "" };
+    if (hh === "0,4,8,12,16,20") return { freq: "4h", hour: "4", custom: "" };
+  }
+  if (mi === "30" && dd === "1" && mo === "*" && wd === "*" && /^\d+$/.test(hh)) {
+    return { freq: "month1", hour: String(parseInt(hh, 10)), custom: "" };
+  }
+  // 认不出来就原样放回「自己写」：不猜、不改写，用户填的东西一个字都不动
+  return { freq: "custom", hour: "4", custom: raw };
+}
+
+function buildAutoTiming(freq, hour, custom) {
+  if (freq === "custom") return (custom || "").trim();
+  const h = Math.min(23, Math.max(0, parseInt(hour, 10) || 0));
+  switch (freq) {
+    case "12h": return "30 0,12 * * *";
+    case "6h": return "30 0,6,12,18 * * *";
+    case "4h": return "30 0,4,8,12,16,20 * * *";
+    case "week1": return "30 " + h + " * * 1";
+    case "week0": return "30 " + h + " * * 0";
+    case "month1": return "30 " + h + " 1 * *";
+    default: return "30 " + h + " * * *";
+  }
+}
+
 // 两颗 https 开关的提示开头：先说清这个站现在的锁是什么状态。
 // 后端会拦（拦是对的），但"点保存才被拦"不如"点之前就看见"。
 // 注意：formDialog 会把 hint 整段转义，所以这里只给纯文字，别塞标签。
@@ -280,6 +332,12 @@ async function editSite(id) {
         hint: "改成某个站点管理员，他登录后就能看见并管理这个站" }];
     }
   } catch (e) { /* 非管理员忽略 */ }
+  // 自动备份那栏要能看见"上次成了没有"：备份悄悄失败三个月，谁也不会发现。
+  const ab = s.adv || {};
+  const at = parseAutoTiming(ab.auto_backup_timing);
+  const abStat = ab.auto_backup_last_err
+    ? "上次没成：" + ab.auto_backup_last_err
+    : (ab.auto_backup_last_ok ? "上次成功：" + ab.auto_backup_last_ok : (ab.auto_backup ? "还没跑过，等到点会自动备一份" : ""));
   Sanyi.formDialog({
     title: "修改网站 · " + Sanyi.esc(s.name),
     submitText: "保存修改",
@@ -303,6 +361,33 @@ async function editSite(id) {
       { name: "force_https", label: "只让 https 打开", type: "select", value: String(s.force_https || 0), advanced: true,
         options: [{ value: "0", label: "不用，http 和 https 都能开" }, { value: "1", label: "要（输 http 自动跳到 https）" }],
         hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「SSL 证书」申请" },
+      { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: String(s.isolated || 0), advanced: true,
+        options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
+        hint: "开了 PHP 才有用。选「要」之后这个站的小账本（配置文件里有数据库密码）别的网站读不到；勾了「要」的站之间彼此也看不见。还留在「不要」的站是大家共用一个身份，能读到勾了「要」的站的配置——要真防住，本站和邻居都得勾上。改完保存会当场给它建独立身份，慢一两秒" },
+      // 自动备份：给网站文件兜底。默认关，理由写在字段说明里——整站包很占盘。
+      { name: "adv_auto_backup", label: "自动备份", type: "select", value: String(ab.auto_backup || 0), advanced: true,
+        options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要，到点自己备一份" }],
+        hint: "开着就按下面的周期把整站文件连它自己的数据库打成一个包，只留最近几份。默认每天凌晨 4 点——那个点没人访问，打包读文件不会跟访客抢。" + (ab.auto_backup && abStat ? "现在：" + abStat : "") },
+      { name: "adv_auto_backup_every", label: "多久备一次", type: "select", value: at.freq, advanced: true,
+        options: [
+          { value: "day", label: "每天一次（推荐）" },
+          { value: "12h", label: "每 12 小时一次" },
+          { value: "6h", label: "每 6 小时一次" },
+          { value: "4h", label: "每 4 小时一次" },
+          { value: "week1", label: "每周一次（周一）" },
+          { value: "week0", label: "每周一次（周日）" },
+          { value: "month1", label: "每月一次（1 号）" },
+          { value: "custom", label: "自己写时间表（懂才选）" },
+        ],
+        hint: "挑个大概就行，面板自己换算成时间表。备份是它自己跑，不用你守着——挑没人访问的时候最省事" },
+      { name: "adv_auto_backup_hour", label: "几点备", type: "select", value: at.hour, advanced: true,
+        options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: h + " 点" })),
+        hint: "只对「每天 / 每周 / 每月」有用；选「每 N 小时」时从 0 点起算，这项不用管" },
+      { name: "adv_auto_backup_keep", label: "自动备份留几份", type: "select", value: String(ab.auto_backup_keep || 3), advanced: true,
+        options: [1, 2, 3, 5, 7, 10, 15, 30].map((n) => ({ value: String(n), label: n + " 份" })),
+        hint: "新的留、老的自动删，手动点的备份不会被它删掉。占多少盘：大约等于这个站的大小 × 份数，盘小就少留几份" },
+      { name: "adv_auto_backup_custom", label: "自己写时间表", value: at.custom, advanced: true,
+        hint: "现在选的不是「自己写」就别管它，空着就行。真要自己排，按「分 时 日 月 周」五段写：每 8 小时一次是 30 */8 * * *，每天凌晨 3 点是 0 3 * * *" },
       { name: "adv_anti_leech", label: "防盗链：别人网站不许直接引用我站上的图片", type: "select", value: String((s.adv || {}).anti_leech || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要（别家网站引用我的图片会打不开）" }],
         hint: (String(s.domain || "") === ""
@@ -332,6 +417,7 @@ async function editSite(id) {
         root_path: d.root_path,
         php_enabled: Number(d.php_enabled),
         php_version: d.php_version || "",
+        isolated: Number(d.isolated || 0),
         force_https: Number(d.force_https || 0),
         prefer_www: Number(d.prefer_www || 0),
         adv_anti_leech: Number(d.adv_anti_leech || 0),
@@ -339,6 +425,9 @@ async function editSite(id) {
         adv_rate_kb: Number(d.adv_rate_kb || 0),
         adv_headers: d.adv_headers || "",
         adv_rewrite: d.adv_rewrite || "",
+        adv_auto_backup: Number(d.adv_auto_backup || 0),
+        adv_auto_backup_timing: buildAutoTiming(d.adv_auto_backup_every, d.adv_auto_backup_hour, d.adv_auto_backup_custom),
+        adv_auto_backup_keep: Number(d.adv_auto_backup_keep || 3),
       };
       if (d.owner_id !== undefined) body.owner_id = Number(d.owner_id);
       await Sanyi.api("/api/sites/" + id, "PUT", body);
@@ -375,7 +464,7 @@ async function openAddSite() {
         options: phpOptions(), hint: "上面选了「要」才生效。本机装了几个版本就列几个，没装的不会出现" },
       { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: "1", advanced: true,
         options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
-        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
+        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。<b>勾了「要」的站之间彼此看不见</b>；还留在「不要」的站是大家共用一个身份，它们能读到勾了「要」的站的配置文件——要真防住，本站和邻居都得勾上。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
       { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
     ].concat(ownerField),
     onSubmit: async (data) => {
@@ -1467,6 +1556,88 @@ async function openOnboardRunning() {
 }
 
 if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
+
+// 还没独立的 PHP 站：说清风险，给一键全改的按钮。
+// 只在管理员这儿出现——站点管理员既看不到别人的站，也没权限改运行身份。
+(async function isoLoose(){
+  var box = document.getElementById("iso-tip");
+  if (!box) return;
+  var list = [];
+  try {
+    var d = await Sanyi.api("/api/sites");
+    list = Array.isArray(d) ? d : ((d && d.items) || []);
+  } catch (e) { return; }
+  var loose = list.filter(function (s) {
+    return s.php_enabled === 1 && s.php_version && s.isolated !== 1;
+  });
+  if (!loose.length) { box.classList.add("hidden"); return; }
+
+  document.getElementById("iso-tip-title").textContent =
+    "有 " + loose.length + " 个开着 PHP 的网站还在跟别人共用一个运行身份";
+  document.getElementById("iso-tip-body").innerHTML =
+    "共用身份的意思：这些网站跑在同一个系统账号下，任何一个被人挂了马，就能顺着读到别的网站的配置文件，里面可能有数据库密码。<br>" +
+    "改成各自独立之后，每个站跑在自己的账号里，读不到别人的东西。已经独立的不受影响；纯静态站没有 PHP 进程，不用改。<br>" +
+    "<span class=\"text-muted\">要改的：" + loose.map(function (s) { return Sanyi.esc(s.name); }).join("、") + "</span>";
+  box.classList.add("hint-warn");
+  box.classList.remove("hidden");
+
+  var btn = document.getElementById("iso-tip-go");
+  var stageEl = document.getElementById("iso-tip-stage");
+  var job = null;
+
+  function paintJob(j) {
+    if (!j) return;
+    if (j.running) {
+      stageEl.textContent = j.stage || "正在改…";
+      btn.disabled = true;
+      btn.textContent = "改着呢…";
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = "全部改成独立运行";
+    var r = j.result || null;
+    if (j.ok && r) {
+      var done = (r.done || []).length, failed = (r.failed || []).length;
+      if (!failed) {
+        stageEl.textContent = "改好了：" + done + " 个站都跑在自己的身份上了";
+        stageEl.style.color = "";
+        setTimeout(function () { location.reload(); }, 1200);
+      } else {
+        stageEl.textContent = "改好了 " + done + " 个，没改成 " + failed + " 个 —— " +
+          (r.failed || []).map(function (f) { return f.name + "：" + f.reason; }).join("；");
+        stageEl.style.color = "#b45309";
+      }
+    } else if (!j.ok && j.error) {
+      stageEl.textContent = j.error;
+      stageEl.style.color = "#b91c1c";
+    }
+  }
+
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+    stageEl.style.color = "";
+    stageEl.textContent = "正在起…";
+    var r;
+    try {
+      r = await Sanyi.api("/api/sites/isolate-all", "POST", {});
+    } catch (e) {
+      btn.disabled = false;
+      stageEl.textContent = (e && e.message) || "没起来";
+      return;
+    }
+    if (r && r.started === false) {
+      btn.disabled = false;
+      stageEl.textContent = r.reason || "没有要改的";
+      return;
+    }
+    job = setInterval(async function () {
+      var j;
+      try { j = await Sanyi.api("/api/sites/isolate-all/job"); } catch (e) { return; }
+      paintJob(j);
+      if (j && !j.running) { clearInterval(job); job = null; }
+    }, 2000);
+  });
+})();
 
 // 额度条：只在有上限时出现。三样都"不限"就整块藏起来，别给人添噪音。
 (async function loadQuotaBar(){

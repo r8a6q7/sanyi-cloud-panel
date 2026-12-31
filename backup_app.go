@@ -291,7 +291,7 @@ func restoreAppInPlace(cur App, m manifestApp, xdir string) (bool, string) {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return false, "程序目录建不起来：" + err.Error()
 			}
-			moved, trashed, err := swapInTree(full, dir)
+			moved, trashed, err := swapInTree(full, dir, false)
 			if err != nil {
 				return false, err.Error()
 			}

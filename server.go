@@ -707,6 +707,12 @@ func pathSelfLocked(method, path string) bool {
 		strings.HasSuffix(path, "/toggle") {
 		return true
 	}
+	// 存量站一键改独立运行：接口只占坑就回话，真活在后台上跑。但它一开始要读
+	// 一遍台账挑出哪些站没独立——外层的 storeGuard 若先拿了写锁，这里再要读锁
+	// 就是同一把锁重入（12-20 冻面板那条老路）。所以锁交给 handler 自己管。
+	if method == http.MethodPost && path == "/api/sites/isolate-all" {
+		return true
+	}
 	// 装 PHP 扩展：装包几分钟，现在丢后台任务，接口本身只做校验就回话。
 	if method == http.MethodPost && path == "/api/php/extensions" {
 		return true
@@ -1147,6 +1153,10 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites", apiAuth(adminOnly(apiSitesAdd)))
 	// 粘贴网页建站：粘一整页 HTML，建站和上线一步做完
 	mux.HandleFunc("POST /api/sites/paste", apiAuth(adminOnly(apiSitesPaste)))
+	// 存量站一键改独立运行：真活（useradd、写池、reload php-fpm、改属主、重发配置）
+	// 要几十秒，丢后台任务跑，接口只占坑。进度与结果走下面那个 GET。
+	mux.HandleFunc("POST /api/sites/isolate-all", apiAuth(adminOnly(apiSitesIsolateAll)))
+	mux.HandleFunc("GET /api/sites/isolate-all/job", apiAuth(adminOnly(apiSitesIsolateAllJob)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))
 	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
 	mux.HandleFunc("GET /api/sites/{id}/upstream", apiAuth(adminOnly(apiSiteUpstream)))
@@ -1444,7 +1454,7 @@ func buildHandler() http.Handler {
 	// 顺序有讲究：apiVersionAlias 必须在 storeGuard 外面。里面的锁策略、
 	// 只读拦截、路径豁免全是按 "/api/xxx" 判的，改写晚一步就全落空。
 	// jsonBodyGuard 排在 storeGuard 外面：坏请求不必先抢全局锁再被拒。
-	return securityHeaders(recordErrors(recoverPanic(apiVersionAlias(jsonBodyGuard(storeGuard(newServer()))))))
+	return gzipText(securityHeaders(recordErrors(recoverPanic(apiVersionAlias(jsonBodyGuard(storeGuard(newServer())))))))
 }
 
 // apiVersionAlias 让 /api/v1/xxx 走 /api/xxx 那一套。

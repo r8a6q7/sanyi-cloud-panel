@@ -157,6 +157,12 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 	copy(out, sites)
 	for i := range out {
 		out[i].WPAdmin, out[i].WPPass = "", ""
+		// 台账说独立、池其实不在（搬过机器、恢复过备份、池被手工删过）：
+		// 这个站跑的就是共享池，列表照台账发"独立运行"就是在撒谎，
+		// 而用户正是拿这句话当"已经隔离安全"的依据。按盘上真实状态发。
+		if out[i].Isolated == 1 && !siteIsolatedLive(out[i]) {
+			out[i].Isolated = 0
+		}
 		// 直接在列表里给出能点开的地址：小白不用自己拼 IP 和端口
 		out[i].AccessURL = accessURLFor(r, out[i].Domain, out[i].Port)
 		// 中文域名在台账里是 xn-- 形态，给页面一份中文写法
@@ -440,6 +446,25 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	if why := quotaSiteRefusal(owner); why != "" {
 		failJSON(w, why, 1)
 		return siteDraft{}, false
+	}
+	// 运行身份撞名。站名里的点和下划线在算系统用户名时是一个东西：
+	// my.site 和 my_site 都会变成 sw_my_site——两个站共用一个身份、一个池、
+	// 一个 socket、一个私有临时目录。后果不是"隔离弱一点"：两站互相能读对方的
+	// 文件，而且删掉其中一个，删站那套会把池和用户一起带走，另一个站当场 500，
+	// 从界面看不出是名字撞的。超长站名截到 29 个字符之后也会这样撞。
+	// 只在两边都要隔离时才拦：不隔离就没有这个身份，不必管。
+	if isolated == 1 {
+		key := sisoKey(name)
+		for _, site := range db.Sites {
+			if site.Name == name || site.Isolated != 1 {
+				continue
+			}
+			if sisoKey(site.Name) == key {
+				failJSON(w, "「"+site.Name+"」和「"+name+"」的运行身份算出来是同一个（"+sisoUserName(name)+"），"+
+					"两个站会互相读到对方的文件，删一个还会把另一个带挂。换个名字，比如把点改成横线，或者换个词", 1)
+				return siteDraft{}, false
+			}
+		}
 	}
 
 	return siteDraft{
@@ -1217,6 +1242,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		siteDocRoot(next) != siteDocRoot(orig) ||
 		next.PHPEnabled != orig.PHPEnabled ||
 		next.PHPVersion != orig.PHPVersion ||
+		next.Isolated != orig.Isolated ||
 		next.ForceHTTPS != orig.ForceHTTPS ||
 		next.PreferWWW != orig.PreferWWW ||
 		next.Adv != orig.Adv ||
@@ -1225,6 +1251,42 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	// 以前整段占着写锁，一个人改站全站页面等半秒。和建站、删站排同一队，
 	// 免得两边同时 reload 互相踩。
 	siteCreateMu.Lock()
+	// 独立运行的站换了 PHP 版本、或者把 PHP 关掉，它那套专用身份要跟着走：
+	// 池文件按版本分目录放，不搬的话配置会指到一个没人听的 socket（502）；
+	// 关掉 PHP 还留着池和账号，等于在机器上攒垃圾，还占着容量账里的进程份额。
+	isoNote := ""
+	if next.Isolated == 1 && next.PHPEnabled == 1 {
+		// 判"盘上池文件在不在"，不判"台账变没变"。逐个状态打补丁漏得太容易：
+		// 关一次 PHP 再打开、从共用身份改过来、换过版本、搬过机器、手工删过池，
+		// 每一种都会走到"池不在"这个同一个事实上。这里建不起来就拒绝落账，
+		// 绝不留"台账说独立、机器上还共用"的状态——那种站看着安全，其实没有。
+		if !sisoInstalled(next.Name) {
+			if ierr := sisoInstall(next.Name, siteDocRoot(next), next.PHPVersion); ierr != nil {
+				siteCreateMu.Unlock()
+				failJSON(w, "这个站要跑在自己的身份上，专用环境没建起来："+
+					firstLine(ierr.Error())+"。站点还是共用身份在跑，这次改动没落账", 1)
+				return
+			}
+			if oerr := sisoOwnTree(siteDocRoot(next), next.Name); oerr != nil {
+				isoNote = "专用身份建好了，但有文件的属主没交过去（" + firstLine(oerr.Error()) +
+					"），站可能报 403；再保存一次会重试"
+			}
+		} else if next.PHPVersion != orig.PHPVersion {
+			// 池在旧版本的目录里：不搬的话配置会指到一个没人听的 socket（502）
+			if rerr := sisoRebind(next.Name, siteDocRoot(next), orig.PHPVersion, next.PHPVersion); rerr != nil {
+				siteCreateMu.Unlock()
+				failJSON(w, "换 PHP 版本要把这个站独立运行的那套一起换过去，没换成："+
+					firstLine(rerr.Error())+"。站点还在原来的版本上跑，这次改动没落账", 1)
+				return
+			}
+		}
+	} else if orig.Isolated == 1 && orig.PHPEnabled == 1 {
+		// 不再跑独立身份（关了 PHP，或取消了那个勾）：池和专用账号跟着撤，
+		// 目录交回给网站用户。留着就是攒垃圾，还占着容量账里的进程份额。
+		if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
+			isoNote = "独立运行那套没撤干净（" + firstLine(derr.Error()) + "），下次打开这个站再保存一次会重试"
+		}
+	}
 	if needPublish {
 		if !publishSiteEdit(w, next) {
 			siteCreateMu.Unlock()
@@ -1282,6 +1344,9 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		_, addrNote = syncWordPressForSite(next)
 	}
 	withNote := func(msg string) string {
+		if isoNote != "" {
+			msg += "。" + isoNote
+		}
 		if addrNote == "" {
 			return msg
 		}
@@ -1407,6 +1472,19 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 		failJSON(w, "这个站点开着 PHP 但没定版本，先挑一个 PHP 版本", 1)
 		return Site{}, Site{}, false
 	}
+	// 独立运行身份建好之后也得能改：以前这一段只认识 php_enabled，用户把「独立」
+	// 关掉再打开，面板嘴上说改了，机器上什么都没动（台账里那个 1 从头到尾没变过）。
+	// 跟建站同一条规矩：只有开 PHP 的站才有意义。
+	if v, ok := m["isolated"]; ok {
+		want := intFromAny(v, 0)
+		if want > 0 && s.PHPEnabled == 1 {
+			s.Isolated = 1
+		} else {
+			s.Isolated = 0
+		}
+	}
+	// 关了 PHP 也只撤池，勾选本身留着：用户关一下 PHP 再打开，不该把这个站的
+	// 隔离设置顺手丢掉。池要不要撤由后面按"现在跑不跑 PHP"决定。
 	if v, ok := m["force_https"]; ok {
 		want := intFromAny(v, s.ForceHTTPS)
 		if want > 1 {
@@ -1468,6 +1546,29 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 	}
 	if _, ok := m["adv_rewrite"]; ok {
 		s.Adv.Rewrite = strings.TrimSpace(strings.ReplaceAll(strVal(m, "adv_rewrite"), "\r\n", "\n"))
+	}
+	// 站点自动备份：开关、周期、留几份。三项都只在传了的时候改，
+	// 老页面、脚本只改个备注时不会把已经设好的自动备份顺手关掉。
+	if v, ok := m["adv_auto_backup"]; ok {
+		want := intFromAny(v, s.Adv.AutoBackup)
+		if want != 1 {
+			want = 0
+		}
+		s.Adv.AutoBackup = want
+	}
+	if _, ok := m["adv_auto_backup_timing"]; ok {
+		s.Adv.AutoBackupTiming = strings.TrimSpace(strVal(m, "adv_auto_backup_timing"))
+	}
+	if v, ok := m["adv_auto_backup_keep"]; ok {
+		s.Adv.AutoBackupKeep = intFromAny(v, s.Adv.AutoBackupKeep)
+	}
+	// 只在这站真的打开自动备份时才校验周期和份数：关着的站不该因为这两项
+	// 把用户改备注、改伪静态的表单一起挡回来。
+	if s.Adv.AutoBackup == 1 {
+		if why := siteAutoCheck(siteAutoTiming(s.Adv), siteAutoKeep(s.Adv)); why != "" {
+			failJSON(w, why, 1)
+			return Site{}, Site{}, false
+		}
 	}
 	// 三项一起预检：不合格现在就说人话，别等发布到 nginx 才回一句看不懂的错。
 	// 这一步还没落账，改坏了也不进台账。
@@ -1721,6 +1822,81 @@ type nginxOpts struct {
 	Adv SiteAdv
 }
 
+// siteConfVerMark 站点配置的版本标记，写在文件第一行。
+//
+// 模板每长一截（比如这次加静态缓存头），存量站那份还是老样子：它们不会自己
+// 跟着变。启动自检拿这一行认版本，比"缺哪一段"的逐条判断可靠，也不用每次
+// 模板一动就再加一个判据。
+const siteConfVerMark = "# 三亿控云配置版本 20261231-c"
+
+// staticCacheBlock 让浏览器把图片、样式、脚本存住，别再一遍遍回服务器拿。
+//
+// 这类文件是流量的大头：一个页面十几张图、几个 css/js，回头客还要再下一遍。
+// 加了过期时间，第二次来直接从浏览器缓存读，一个字节都不走服务器。
+//
+// **但图片和样式脚本分两档**，这是真机想明白的：
+//   - 图片、字体、视频（`.jpg/.png/.woff2/.mp4`…）：7 天。这些是流量的绝大头，
+//     而且几乎不改，长缓存最划算。要换图就换文件名（换图不改名，访客看到旧的，
+//     这是自己该知道的事）。
+//   - 样式、脚本（`.css/.js`）：**1 小时**。站长最常干的事就是"改一下样式看看效果"，
+//     给 7 天的话改完刷不出变化，第一反应是"面板坏了/没生效"，得让他清缓存才信。
+//     1 小时既能把同一页面里反复请求的 css 挡住，又不会让改动看起来没生效。
+//     WordPress 那种带 ?ver= 的本来改了就换地址，1 小时对它们没影响。
+//
+// 这里**不关 access_log**：按站流量就是从这行日志里累加出来的，图片又是流量
+// 的大头，关掉等于让流量看板变瞎。省流量省的是出站带宽，不是那一行盘的字节。
+const staticCacheBlock = `    # 图片、字体、视频让浏览器存 7 天：回头客不再下载，省流量也省带宽。
+    location ~* \.(jpg|jpeg|png|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg)$ {
+        expires 7d;
+        try_files $uri =404;
+    }
+    # 样式和脚本只存 1 小时：改完样式立刻能看到变化，别让人以为没生效。
+    location ~* \.(css|js)$ {
+        expires 1h;
+        try_files $uri =404;
+    }
+`
+
+// phpLocationBlock 生成站点配置里处理 PHP 的那一段。
+//
+// sock 为空 = 这个站不开 PHP：所有 PHP 相关后缀一律 404。不挡的话 nginx 会把
+// wp-config.php 当普通文件递出去，库密码和 .phtml 里的源码就都公开了。
+// 只挡 .php 不够——换个后缀（.phtml/.phar）就能绕过去，所以这里一并收。
+//
+// 开 PHP 时有两条防线，缺一条就等于开门：
+//  1. 上传目录里的脚本一律不跑。这些目录是"外面能写文件"的唯一入口，
+//     传进来的东西哪怕叫 shell.php 也不许执行（图片马就栽在这）。
+//  2. try_files $fastcgi_script_name =404：只处理盘上真实存在的那一个文件。
+//     少了这一行，/uploads/a.jpg/x.php 会被当成 a.jpg 去执行——
+//     cgi.fix_pathinfo 默认开启时会往上找一个存在的文件，图片马直接变 shell。
+func phpLocationBlock(sock string) string {
+	if sock == "" {
+		return staticCacheBlock + `    location ~* \.(php|phtml|phar|php[0-9])$ {
+        return 404;
+    }
+`
+	}
+	return staticCacheBlock + `    # 上传目录里的脚本一律不执行。这些目录是"外面能写文件"的唯一入口，
+    # 传进来的东西哪怕叫 shell.php 也不许跑——WordPress 的图片马就栽在这。
+    location ~* ^/(wp-content/uploads|uploads|upload|files|attachments|images|img)/.*\.(php|phtml|phar|php[0-9])$ {
+        return 404;
+    }
+    # .php 只交给 FPM 处理"真实存在的那一个文件"。以前少了 try_files 这一行，
+    # /uploads/a.jpg/x.php 这种路径信息请求会被当成 a.jpg 去执行（cgi.fix_pathinfo
+    # 默认开启时会往上找一个存在的文件），传一张带 PHP 代码的图片就等于拿到 shell。
+    # .phtml/.phar 也交给 FPM，由池里的 security.limit_extensions 决定放不放——
+    # 不给它们这条 location，nginx 会当静态文件下载，源码直接摊出去。
+    # 用 ~*：.PHP 这种大写后缀落到 location / 会被当静态文件递出去，源码直接摊开。
+    location ~* [^/]\.(php|phtml|phar|php[0-9])$ {
+        try_files $fastcgi_script_name =404;
+        fastcgi_pass unix:` + sock + `;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+`
+}
+
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
 	preferWWW := 0
 	if len(opts) > 0 {
@@ -1764,20 +1940,10 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			sock = phpSocketFor(phpVer)
 		}
 		fallback = "/index.php?$args"
-		phpBlock = `    location ~ \.php$ {
-        fastcgi_pass unix:` + sock + `;
-        fastcgi_index index.php;
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        include fastcgi_params;
-    }
-`
+		phpBlock = phpLocationBlock(sock)
 	} else {
-		// 没开 PHP 的站，.php 文件必须挡住。否则 nginx 会把它当普通文件直接
-		// 下载，config.php、wp-config.php 里的库密码就摊在公网上了。
-		phpBlock = `    location ~ \.php$ {
-        return 404;
-    }
-`
+		// 没开 PHP 的站，PHP 相关后缀必须挡住（phpLocationBlock 传空 sock 就是这段）。
+		phpBlock = phpLocationBlock("")
 	}
 	// 域名带不带 www 都写上，两个都能访问；本来就带 www 就别再加一层 www.www
 	serverName := domain + " www." + domain
@@ -1948,7 +2114,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			advLoc +
 			"}\n"
 	}
-	return jump80 + jump443 + out, nil
+	return siteConfVerMark + "\n" + jump80 + jump443 + out, nil
 }
 
 // certCoversDomain 这张证书管不管这个域名。老记录没有 Domains 字段，

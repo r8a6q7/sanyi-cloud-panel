@@ -198,8 +198,17 @@ func TestRenderAdoptConfUsesRewriteInsteadOfDefaultLocation(t *testing.T) {
 	if !strings.Contains(conf, "rewrite ^(.*)$ /index.php last;") {
 		t.Fatalf("伪静态规则没带过来：\n%s", conf)
 	}
-	if strings.Contains(conf, "try_files") {
-		t.Fatal("用了原规则就该去掉默认的 try_files，否则两条规则打架")
+	// 只看 location / 这一段：静态缓存那个 location 自带 try_files 是正常的
+	// （它要保证文件不存在时回 404，而不是被 php 段接走），不能一棍子全禁。
+	iLoc := strings.Index(conf, "location / {")
+	if iLoc >= 0 {
+		seg := conf[iLoc:]
+		if jEnd := strings.Index(seg, "\n    }"); jEnd >= 0 {
+			seg = seg[:jEnd]
+		}
+		if strings.Contains(seg, "try_files") {
+			t.Fatal("用了原规则就该去掉 location / 里默认的 try_files，否则两条规则打架")
+		}
 	}
 }
 

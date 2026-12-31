@@ -276,6 +276,11 @@ func handleSites(w http.ResponseWriter, r *http.Request) {
 		pd.Sites[i].AccessURL = accessURLFor(r, pd.Sites[i].Domain, pd.Sites[i].Port)
 		// 中文域名在台账里存的是 xn--，页面上要给回中文
 		pd.Sites[i].DomainCN = domainDisplay(pd.Sites[i].Domain)
+		// 台账说独立、池其实不在（搬过机器、恢复过备份、池被手工删过）：
+		// 这个站现在跑的是共享池，页面上再写"独立运行"就是在撒谎。
+		if pd.Sites[i].Isolated == 1 && !siteIsolatedLive(pd.Sites[i]) {
+			pd.Sites[i].Isolated = 0
+		}
 		// 列表上直接说清"这一站有没有小锁、锁到哪天"，不用点进证书页一处处对
 		pd.Sites[i].CertState, pd.Sites[i].CertText = siteCertState(&pd.Sites[i])
 		pd.Sites[i].AdvText = siteAdvSummary(pd.Sites[i].Adv)

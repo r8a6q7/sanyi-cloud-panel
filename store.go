@@ -43,6 +43,24 @@ type SiteAdv struct {
 	RateKB int `json:"rate_kb,omitempty"`
 	// Headers 自定义响应头，一行一条，写法「名字: 值」（比如 X-Frame-Options: SAMEORIGIN）。
 	Headers string `json:"headers,omitempty"`
+	// AutoBackup 站点自动备份：1 开 / 0 关。
+	//
+	// 默认关，理由见 sitebackup.go 文件头：整站包很占盘，装机的人得知道这事才打开。
+	// 打开之后到点自己备一份，只留最近 AutoBackupKeep 份，失败会在站点页留下原因。
+	AutoBackup int `json:"auto_backup,omitempty"`
+	// AutoBackupTiming 多久备一次，5 段 cron（分 时 日 月 周），默认每天 4:30。
+	AutoBackupTiming string `json:"auto_backup_timing,omitempty"`
+	// AutoBackupKeep 留几份，默认 3，最多 30 份（再多会把盘吃穿）。
+	AutoBackupKeep int `json:"auto_backup_keep,omitempty"`
+	// 下面这些是台账，面板自己写、页面读，用户改不了。
+	AutoBackupLastRun  string `json:"auto_backup_last_run,omitempty"`
+	AutoBackupLastOK   string `json:"auto_backup_last_ok,omitempty"`
+	AutoBackupLastErr  string `json:"auto_backup_last_err,omitempty"`
+	AutoBackupLastFile string `json:"auto_backup_last_file,omitempty"`
+	AutoBackupLastSize int64  `json:"auto_backup_last_size,omitempty"`
+	AutoBackupRuns     int    `json:"auto_backup_runs,omitempty"`
+	AutoBackupFails    int    `json:"auto_backup_fails,omitempty"`
+
 	// Rewrite 自定义伪静态规则，一行一条，只认 rewrite 和 return 两种写法。
 	// 为什么不做"模板选择"：PHP 站的配置本来就是 try_files ... /index.php?$args，
 	// WordPress、Laravel、现行 ThinkPHP 靠这一条内页就能开，再摆一排模板是点了

@@ -256,6 +256,18 @@ func siteAdvSummary(adv SiteAdv) string {
 	if n := countHeaderLines(adv.Rewrite); n > 0 {
 		parts = append(parts, "伪静态规则 "+itoa(n)+" 条")
 	}
+	// 自动备份：列表上一眼能看出哪些站有兜底、哪些上次没成。
+	// 具体原因（磁盘满、打包失败）放在编辑弹窗里，列表这行只给结论。
+	if adv.AutoBackup == 1 {
+		switch {
+		case adv.AutoBackupLastErr != "":
+			parts = append(parts, "自动备份上次没成")
+		case adv.AutoBackupLastOK != "":
+			parts = append(parts, "自动备份开着")
+		default:
+			parts = append(parts, "自动备份开着（还没跑过）")
+		}
+	}
 	return strings.Join(parts, "，")
 }
 

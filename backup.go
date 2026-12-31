@@ -254,7 +254,10 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			steps := runRestoreSteps(r, staging, man)
+			// 包外多出来的文件要不要一起挪走：只有这一个分支用得着，
+			// 全量包换台账的时候清不清无所谓（台账都换回去了）。
+			clearExtra := intFromAny(jsonBody(r)["clear_extra"], 0) == 1
+			steps := runRestoreSteps(r, staging, man, clearExtra)
 			_ = os.RemoveAll(staging)
 			good, bad := 0, 0
 			for _, st := range steps {
