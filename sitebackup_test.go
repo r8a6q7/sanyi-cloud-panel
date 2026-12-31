@@ -67,11 +67,19 @@ func TestSiteAutoCheck(t *testing.T) {
 
 func TestDueSiteAutoBackups(t *testing.T) {
 	siteAutoTestEnv(t)
+	base := t.TempDir()
+	// 目录在的站才轮得到备份：目录都不在了，每晚对着它打包只会记一条看不懂的失败
+	for _, name := range []string{"on", "othertime"} {
+		if err := os.MkdirAll(filepath.Join(base, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	db.Sites = []Site{
-		{Name: "on", Status: 1, Adv: SiteAdv{AutoBackup: 1}},
-		{Name: "off", Status: 1, Adv: SiteAdv{AutoBackup: 0}},
-		{Name: "stopped", Status: 0, Adv: SiteAdv{AutoBackup: 1}},
-		{Name: "othertime", Status: 1, Adv: SiteAdv{AutoBackup: 1, AutoBackupTiming: "0 15 * * *"}},
+		{Name: "on", RootPath: filepath.Join(base, "on"), Status: 1, Adv: SiteAdv{AutoBackup: 1}},
+		{Name: "off", RootPath: filepath.Join(base, "on"), Status: 1, Adv: SiteAdv{AutoBackup: 0}},
+		{Name: "stopped", RootPath: filepath.Join(base, "on"), Status: 0, Adv: SiteAdv{AutoBackup: 1}},
+		{Name: "othertime", RootPath: filepath.Join(base, "othertime"), Status: 1, Adv: SiteAdv{AutoBackup: 1, AutoBackupTiming: "0 15 * * *"}},
+		{Name: "ghost", RootPath: filepath.Join(base, "gone"), Status: 1, Adv: SiteAdv{AutoBackup: 1}},
 	}
 	at := time.Date(2026, 1, 1, 4, 30, 0, 0, time.Local)
 	got := dueSiteAutoBackups(at)

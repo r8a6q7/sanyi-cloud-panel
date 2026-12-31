@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -351,9 +352,15 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 	}
 
 	// 1) 网站目录
+	//
+	// 目录不在的站不能静默跳过：自选备份里用户点的就是它，跳过会生成一个
+	// "备份成功、站里一个文件都没有"的包，等到真出事要恢复才发现是空的。
+	// 全量备份不一样——不能因为一个站的目录丢了就整份备不成，跳过但写进说明。
+	missingSites := []string{}
 	for _, s := range p.Sites {
 		root := siteRoot(s)
 		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			missingSites = append(missingSites, s.Name)
 			continue
 		}
 		add(root, "files/"+s.Name)
@@ -362,6 +369,16 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 			Port: s.Port, PHP: s.PHPEnabled, PHPVersion: s.PHPVersion, Remark: s.Remark,
 			DocSub: docSubOf(s), ForceHTTPS: s.ForceHTTPS, PreferWWW: s.PreferWWW, Adv: s.Adv,
 		})
+	}
+
+	if len(missingSites) > 0 {
+		if !p.All {
+			return nil, nil, fmt.Errorf("这几个站的目录在服务器上已经不在了：%s。"+
+				"先回「我的网站」给它们补一个空目录（或者把不要的站删掉）再来备份——不然备出来的是个空包",
+				strings.Join(missingSites, "、"))
+		}
+		man.Notes = append(man.Notes, "这些站的目录在服务器上已经不在了，没进这个包："+
+			strings.Join(missingSites, "、"))
 	}
 
 	// 2) 应用：程序目录（只带网站目录里的）+ 台账那一条

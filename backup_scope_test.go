@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -154,6 +156,48 @@ func TestSelectiveBackupSkipsExternalDBs(t *testing.T) {
 		}
 		if len(p.Dbs) != 1 || p.Dbs[0].Name != "localdb" {
 			t.Fatalf("外部库不该进包，实际：%+v", p.Dbs)
+		}
+	})
+}
+
+// 站目录不在了：自选备份要点名报错，全量备份跳过但要写进说明。
+// 静默跳过最坑——用户看到"备份成功"，真出事要恢复才发现包里一个文件都没有。
+func TestBackupEntriesRefuseMissingSiteDir(t *testing.T) {
+	withTestDB(t, func() {
+		base := t.TempDir()
+		have := filepath.Join(base, "have")
+		if err := os.MkdirAll(have, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		db.Sites = []Site{
+			{Name: "have", RootPath: have},
+			{Name: "ghost", RootPath: filepath.Join(base, "gone")},
+		}
+
+		p, msg := parseBackupPlan(map[string]any{"sites": []any{"ghost"}})
+		if p == nil {
+			t.Fatalf("选一个存在的站不该在解析阶段失败：%s", msg)
+		}
+		if _, _, err := p.entries(); err == nil || !strings.Contains(err.Error(), "已经不在了") {
+			t.Fatalf("自选备份的站目录不在，必须当场说清楚，不能备成空包：%v", err)
+		}
+
+		all, msg := parseBackupPlan(map[string]any{})
+		if all == nil {
+			t.Fatalf("全量备份解析失败：%s", msg)
+		}
+		_, man, err := all.entries()
+		if err != nil {
+			t.Fatalf("全量备份不该因为一个站目录丢了就整份做不成：%v", err)
+		}
+		hit := false
+		for _, n := range man.Notes {
+			if strings.Contains(n, "ghost") && strings.Contains(n, "已经不在了") {
+				hit = true
+			}
+		}
+		if !hit {
+			t.Fatalf("全量备份跳过了 ghost，却没在说明里写出来：%v", man.Notes)
 		}
 	})
 }

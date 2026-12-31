@@ -113,6 +113,12 @@ func runSiteAutoBackup(siteName string) {
 	if found == nil {
 		return // 站没了，不用备
 	}
+	// 目录不在就别打包了：报错会是 tar 的一句话，用户看不懂，
+	// 也不知道该去补目录还是删站。给一句人能照做的。
+	if siteDirMissing(*found) {
+		markSiteAuto(siteName, "", 0, "这个站的目录在服务器上已经不在了，先补一个空目录（或把这个站删掉）再备份")
+		return
+	}
 
 	// 打包清单：只这一个站（它自己的库也一并带上，不然恢复出来是空壳站）
 	plan, msg := parseBackupPlan(map[string]any{"sites": []any{siteName}})
@@ -285,6 +291,11 @@ func dueSiteAutoBackups(t time.Time) []string {
 			continue
 		}
 		if !cronMinuteMatches(siteAutoTiming(s.Adv), t) {
+			continue
+		}
+		// 目录都不在了，每晚对着一个不存在的目录打包只会天天记一条
+		// 看不懂的失败。站点页那条红标已经把事说清楚了，这里不再掺一脚。
+		if siteDirMissing(s) {
 			continue
 		}
 		out = append(out, s.Name)
