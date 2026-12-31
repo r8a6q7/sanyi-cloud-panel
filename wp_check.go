@@ -929,7 +929,7 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := os.Stat(root); err != nil {
-			failJSON(w, "站点目录不在了（"+root+"），先去「网站文件」看一眼", 1)
+			failJSON(w, "这个网站的目录在服务器上已经不在了（"+root+"）。回「我的网站」在那一行点「补一个空目录」再来归属主", 1)
 			return
 		}
 		if err := chownSiteTree(site.Name, root); err != nil {

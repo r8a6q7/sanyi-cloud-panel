@@ -210,3 +210,15 @@ func TestRebindBackOnPublishFail(t *testing.T) {
 		t.Fatal("没换过版本却去动了池")
 	}
 }
+
+// 目录不在时"交属主"必须报错，不能静默成功。
+// 以前 WalkDir 对不存在的根只回调一次带错的项、回调把它吞掉，于是
+// 一键改独立在缺目录的站上"成功了"，其实一个文件都没交过去。
+func TestSisoOwnTreeRefusesMissingDir(t *testing.T) {
+	base, _, _, _, _ := rebindEnv(t)
+	if err := sisoOwnTree(filepath.Join(base, "nope"), "od"); err == nil {
+		t.Fatal("目录不在却当成交好了，站点会打不开还写着独立")
+	} else if !strings.Contains(err.Error(), "已经不在了") {
+		t.Fatalf("要说清是目录不在：%v", err)
+	}
+}

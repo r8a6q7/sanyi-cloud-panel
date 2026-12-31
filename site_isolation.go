@@ -725,6 +725,13 @@ func sisoDropPool(siteName, phpVer, root string) error {
 //
 // 符号链接不跟进去改（Lchown），不能因为站里放了条链接就把别人目录的属主改掉。
 func sisoOwnTree(root, siteName string) error {
+	// 目录都不在，就没"交属主"这回事。以前这里会静默成功：
+	// WalkDir 对不存在的根只回调一次带错的项、而回调把它吞掉，
+	// 于是一键改独立在缺目录的站上"成功了"，其实一个文件都没交过去。
+	// 真相是站点打不开，而页面上写着独立。报出来，调用方自己决定是跳过还是拦。
+	if !dirExists(root) {
+		return fmt.Errorf("这个网站的目录在服务器上已经不在了（%s）", root)
+	}
 	u, err := sisoLookup(sisoUserName(siteName))
 	if err != nil || u == nil {
 		return fmt.Errorf("找不到站点用户 %s", sisoUserName(siteName))
