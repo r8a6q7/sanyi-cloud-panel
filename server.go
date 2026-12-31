@@ -2,11 +2,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -757,6 +759,48 @@ func isStaticAsset(path string) bool {
 	return path == "/favicon.ico"
 }
 
+// jsonBodyGuard：JSON 接口的请求体先过一遍。
+//
+// 以前 jsonBody 解析失败只是回一个空 map，接口照自己的"传了才改"逻辑往下走，
+// 于是坏 JSON、超 1MB 的 body 都会拿到 200 和一句"已保存"——面板说存了，
+// 其实一个字节都没动。这种"说得比做得多"的回应比直接报错更伤人：
+// 用户以为改好了，回头发现没生效，再也不知道该信哪一句。
+//
+// 所以在这里挡：正文超过上限回 413，解析不了回 400 并说清哪里不对，
+// 而且正文要原样放回去给下游读（jsonBody、r.FormValue 都还得能用）。
+// 只认 Content-Type 里写着 application/json 的请求：表单登录、multipart 上传、
+// 纯文本粘贴都不受影响，行为跟原来完全一样。
+func jsonBodyGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || !strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, jsonBodyMaxLen+1))
+		_ = r.Body.Close()
+		if err != nil {
+			errJSON(w, http.StatusBadRequest, codeBadParam, "请求体没读全（连接断在中途），这一次什么都没改，重发一次")
+			return
+		}
+		if len(body) > jsonBodyMaxLen {
+			errJSON(w, http.StatusRequestEntityTooLarge, codeTooLarge, fmt.Sprintf("请求内容太大了（超过 %d KB），面板不收这么大的 JSON；要传文件请走上传", jsonBodyMaxLen/1024))
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			var probe any
+			if jerr := json.Unmarshal(body, &probe); jerr != nil {
+				errJSON(w, http.StatusBadRequest, codeBadParam, fmt.Sprintf("发过来的不是合法的 JSON（%v），这一次什么都没改——检查一下引号、逗号和末尾多不多逗号", jerr))
+				return
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
+}
+
+// jsonBodyMaxLen 单个 JSON 请求体的上限，跟 jsonBody 里 LimitReader 同一个数。
+const jsonBodyMaxLen = 1 << 20
+
 func storeGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 先给"自己管锁"的请求打标，apiAuth 据此决定要不要自己拿读锁。
@@ -1399,7 +1443,8 @@ func newServer() *http.ServeMux {
 func buildHandler() http.Handler {
 	// 顺序有讲究：apiVersionAlias 必须在 storeGuard 外面。里面的锁策略、
 	// 只读拦截、路径豁免全是按 "/api/xxx" 判的，改写晚一步就全落空。
-	return securityHeaders(recordErrors(recoverPanic(apiVersionAlias(storeGuard(newServer())))))
+	// jsonBodyGuard 排在 storeGuard 外面：坏请求不必先抢全局锁再被拒。
+	return securityHeaders(recordErrors(recoverPanic(apiVersionAlias(jsonBodyGuard(storeGuard(newServer()))))))
 }
 
 // apiVersionAlias 让 /api/v1/xxx 走 /api/xxx 那一套。

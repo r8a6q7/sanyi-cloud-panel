@@ -231,21 +231,63 @@ func netIO() map[string][2]int64 {
 	return out
 }
 
-func networkSpeed() []map[string]any {
-	n1 := netIO()
-	time.Sleep(500 * time.Millisecond)
-	n2 := netIO()
-	var out []map[string]any
-	for iface, cur := range n2 {
-		prev, ok := n1[iface]
-		if !ok {
-			continue
+// netRate 网卡速率的后台账本：每秒自己采一次，算好这一秒的 KB/s 存着。
+//
+// 为什么不在 networkSpeed() 里现采：那版是「读一次 → sleep 500ms → 再读一次」，
+// 整个 500ms 都压在全局读锁里（monitor 由 storeGuard 拿锁）。首页每 2 秒轮询一次，
+// 每次占读锁约 750ms，占空比三成；撞上保存动作，用户就得多等半秒。
+// 采样是纯读 /proc，跟台账一个字节都不搭，没理由占着锁睡。
+var netRate struct {
+	mu   sync.Mutex
+	list []map[string]any
+	at   time.Time
+}
+
+// startNetRateLoop 启动后台采样，进程里只调一次。
+func startNetRateLoop() {
+	go func() {
+		prev := netIO()
+		prevAt := time.Now()
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for range t.C {
+			cur := netIO()
+			now := time.Now()
+			secs := now.Sub(prevAt).Seconds()
+			if secs <= 0 {
+				secs = 1
+			}
+			out := make([]map[string]any, 0, len(cur))
+			for iface, c := range cur {
+				p, ok := prev[iface]
+				if !ok {
+					continue
+				}
+				out = append(out, map[string]any{
+					"iface": iface,
+					"rx":    round2(float64(c[0]-p[0]) / 1024 / secs),
+					"tx":    round2(float64(c[1]-p[1]) / 1024 / secs),
+				})
+			}
+			netRate.mu.Lock()
+			netRate.list, netRate.at = out, now
+			netRate.mu.Unlock()
+			prev, prevAt = cur, now
 		}
-		out = append(out, map[string]any{
-			"iface": iface,
-			"rx":    round2(float64(cur[0]-prev[0]) / 1024 / 0.5),
-			"tx":    round2(float64(cur[1]-prev[1]) / 1024 / 0.5),
-		})
+	}()
+}
+
+// networkSpeed 直接给后台上一秒算好的结果，毫秒级返回，不在锁里等。
+// 进程刚起、还没攒出第一秒时返回空列表（界面上就是 0），不退回老办法去睡 500ms。
+func networkSpeed() []map[string]any {
+	netRate.mu.Lock()
+	defer netRate.mu.Unlock()
+	if len(netRate.list) == 0 {
+		return []map[string]any{}
+	}
+	out := make([]map[string]any, 0, len(netRate.list))
+	for _, m := range netRate.list {
+		out = append(out, map[string]any{"iface": m["iface"], "rx": m["rx"], "tx": m["tx"]})
 	}
 	return out
 }
