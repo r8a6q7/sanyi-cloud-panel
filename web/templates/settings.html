@@ -668,6 +668,16 @@ async function loadUpdateStatus() {
   }
   const r = d.result;
   if (!r) return;
+  if (r.phase === "PENDING") {
+    // 脚本跑到一半就没了（被硬杀、机器重启、脚本压根没起来）。文件可能已经换过，
+    // 也可能没换，不能一律报"失败已退回"——刷新一下看版本号最准。
+    box.style.display = "";
+    box.style.borderColor = "";
+    box.style.background = "";
+    box.innerHTML = "<b>上次升级没跑完。</b>刷新一下页面看版本：变了就是升好了；还是 <b>" +
+      Sanyi.esc(d.current) + "</b> 就再点一次升级。";
+    return;
+  }
   if (r.phase === "OK") {
     box.style.display = "";
     box.innerHTML = "上次升级成功：现在跑的是 <b>" + Sanyi.esc(r.version) + "</b>。";
@@ -790,6 +800,20 @@ function pollUpdate() {
         return;
       }
       const r = d.result;
+      // 旧结论不算这次：上一轮留下的 OK / ROLLBACK 还躺在结果文件里，这一轮刚开头
+      // 读到它就会把上次的结果说成这次的。比点击时刻早 15 秒以上的一律当旧记录。
+      if (r && r.at) {
+        const at = Date.parse(r.at);
+        if (!isNaN(at) && at < started - 15000) {
+          setTimeout(tick, 2000);
+          return;
+        }
+      }
+      if (r && r.phase === "PENDING") {
+        // 脚本还在换程序，接着等
+        setTimeout(tick, 2000);
+        return;
+      }
       if (r && (r.phase === "ROLLBACK" || r.phase === "FAIL")) {
         box.style.display = "";
         box.style.borderColor = "#e74c3c55";

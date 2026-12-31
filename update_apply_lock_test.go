@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +33,9 @@ type upgradeStub struct {
 	lockFreeDuringStage bool
 	scriptPath          string
 	scriptBody          string
+	// phaseAtStart 是起脚本那一刻结果文件里的阶段：必须是 PENDING，
+	// 否则前端在"点了按钮、脚本还没写第一行"的空档会读到上一轮的旧结论。
+	phaseAtStart string
 }
 
 func stubUpgrade(t *testing.T, s *upgradeStub) {
@@ -86,6 +90,9 @@ func stubUpgrade(t *testing.T, s *upgradeStub) {
 		s.scriptPath = scriptPath
 		if body, err := os.ReadFile(scriptPath); err == nil {
 			s.scriptBody = string(body)
+		}
+		if res := readUpdateResult(); res != nil {
+			s.phaseAtStart = res.Phase
 		}
 		if !strings.HasPrefix(unit, "sanyi-panel-upgrade-") {
 			t.Errorf("独立单元名不对：%s", unit)
@@ -258,5 +265,60 @@ func TestUpgradeScriptCleansOldWebOnSuccess(t *testing.T) {
 	tail := stub.scriptBody[idx:]
 	if !strings.Contains(tail, `"$WEB_OLD"`) {
 		t.Fatalf("成功分支没删掉旧网页副本：\n%s", tail[:200])
+	}
+}
+
+// 起脚本之前就得把结果文件写成「进行中」。
+// 反过来的话，从点了按钮到脚本写第一行之间的空档，前端轮询读到的还是上一次升级的
+// 结论（OK / ROLLBACK），于是升成功了却先红字报"已经退回旧版"——2026-12-31 真机上
+// 用户看到的就是这个：提示失败、刷新又是新版。
+func TestUpdateApplyWritesPendingBeforeStarting(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+	w := updateApplyPost(t)
+	if w.Code != http.StatusOK {
+		t.Fatalf("这次升级没启动：%s", w.Body.String())
+	}
+	if stub.phaseAtStart != "PENDING" {
+		t.Fatalf("起脚本那一刻结果文件是 %q，应该是 PENDING", stub.phaseAtStart)
+	}
+}
+
+// 脚本没起来（没有 systemd-run 之类）时要撤掉那条「进行中」，
+// 不然下一次点击会被"上一次升级还没跑完"拦住，等于点不动了。
+func TestUpdateApplyClearsPendingWhenStartFails(t *testing.T) {
+	testSite(t)
+	stub := &upgradeStub{}
+	stubUpgrade(t, stub)
+	oldStart := updateStartUnit
+	updateStartUnit = func(unit, desc, scriptPath string) error { return errors.New("没有 systemd-run") }
+	t.Cleanup(func() { updateStartUnit = oldStart })
+
+	w := updateApplyPost(t)
+	if !strings.Contains(w.Body.String(), "起不了升级进程") {
+		t.Fatalf("该回报起不了升级进程：%s", w.Body.String())
+	}
+	if res := readUpdateResult(); res != nil {
+		t.Fatalf("脚本没起来还留着记录，下次点击会被拦住：%+v", res)
+	}
+}
+
+// 脚本开头那条占位必须是「进行中」，不能是「失败」。
+// 以前这里写 FAIL，脚本正常跑的那几十秒里前端一读就把"正在升级"当成"已经退回"，
+// 用户看到红字、刷新又是新版（2026-12-31 真机）。被硬杀的情况交给 10 分钟超时兜。
+func TestUpgradeScriptPlaceholderIsPendingNotFailure(t *testing.T) {
+	p := upgradePlan{
+		Bin: "/opt/sanyi/sanyi-panel", NewBin: "/opt/sanyi/update/dl-x/sanyi-panel",
+		WebDir: "/opt/sanyi/web", NewWeb: "/opt/sanyi/update/dl-x/web.tar.gz",
+		Service: "sanyi-panel", Port: 8888, Result: "/opt/sanyi/data/update/result.txt",
+		From: "2.0.5", To: "2.0.6", Stage: "/opt/sanyi/update/dl-x", Log: "/opt/sanyi/data/update/last-upgrade.log",
+	}
+	script := p.script()
+	if !strings.Contains(script, `say PENDING "$TO"`) {
+		t.Fatalf("脚本开头的占位该写 PENDING：\n%s", script[:600])
+	}
+	if strings.Contains(script, "升级中断") {
+		t.Fatal("脚本里还留着「升级中断」那条 FAIL 占位，前端会误报失败")
 	}
 }
