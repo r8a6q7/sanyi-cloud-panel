@@ -166,7 +166,7 @@
           <details>
             <summary style="cursor:pointer;color:var(--text-2);font-size:13px">自己一个人用就不用管这里，点开看多账号怎么用</summary>
             <div class="mt-4">
-              <div class="hint-box">
+              <details class="fold"><summary><b>怎么加人、三种角色能干什么</b>管理员能改全部；站点管理员只管分给他的站；只读只能看</summary><div class="fold-body">
                 默认只有你一个账号，界面跟以前一模一样。<b>要给别人用，就在这里加账号</b>，加完把用户名和密码告诉对方。
                 <br><br>
                 <b>管理员</b>：能看能改所有东西，跟现在的你一样。<br>
@@ -174,7 +174,7 @@
                 <br><br>
                 为什么要分这两种：能自定义角色听着自由，实际最容易配出一个「看着没权限、其实能绕过去」的洞。两种固定身份足够覆盖「自己加帮手」和「给客户开个号」。
                 <br>停用<b>不会删数据</b>，站点归属都留着，随时能再打开。
-              </div>
+</div></details>
               <div style="display:flex;gap:14px;align-items:center;margin:14px 0;flex-wrap:wrap">
                 <button class="btn btn-primary btn-sm" onclick="addUser()">加一个账号</button>
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer">
@@ -203,10 +203,10 @@
           <span class="sub" id="https-badge">检查中…</span>
         </div>
         <div class="card-body">
-          <div class="hint-box" id="https-why">
+          <details class="fold" id="https-why"><summary><b>为什么开 HTTPS 得先装 Nginx</b>证书要挂在 nginx 上，面板自己去申请、装、自检</summary><div class="fold-body">
             现在打开面板用的是「明信片」的走法——<b>密码和登录状态在网上裸着走</b>，跟你同一个网里的人能看个大概。开了 HTTPS 之后，这一路就成了密信。
             HTTPS 得借 nginx 的手来挂，所以先去「应用商店」把 Nginx 装上。
-          </div>
+</div></details>
           <div id="https-error-box" class="hint-box" style="display:none;border-left:4px solid #e74c3c"></div>
 
           <!-- 已开启 -->
@@ -565,12 +565,12 @@
           <p style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin:0 0 10px">
             面板本身不装 AI 的「脑子」——这台机器内存小，装不动。它只负责「打电话」，脑子放在别处，你填哪个都行。<b>不填的话，面板所有功能照常用，只是少了会说话的那部分。</b>
           </p>
-          <div class="hint-box" style="margin-bottom:12px;font-size:12.5px;line-height:1.9">
+          <details class="fold"><summary><b>三种填法是哪三种</b>买额度、自己电脑上跑、用现成的云服务，照着填就行</summary><div class="fold-body">
             三种填法，都用下面这三个格子：<br>
             ① <b>买额度</b>：地址填 <span class="mono">https://api.deepseek.com</span>，钥匙填它给你的那串，模型名填 <span class="mono">deepseek-chat</span><br>
             ② <b>不花钱，用自己电脑</b>：在自己电脑上装 Ollama 并拉个模型，地址填 <span class="mono">http://127.0.0.1:11434</span>，<b>钥匙留空</b>，模型名填 <span class="mono">qwen2.5:1.5b</span>（内存至少 4G）<br>
             ③ <b>公司内网或别家的兼容接口</b>：地址、钥匙、模型名照它给的填
-          </div>
+</div></details>
           <div class="field">
             <label>接口地址</label>
             <input id="ai-base" placeholder="https://api.deepseek.com" autocomplete="off">
