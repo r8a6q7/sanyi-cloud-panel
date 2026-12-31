@@ -181,3 +181,32 @@ func TestGzipSkipsTinyWithLength(t *testing.T) {
 		t.Fatal("10 字节且带 Content-Length 的响应不该压")
 	}
 }
+
+// 模板是分多次写出来的，每块只有几百字节。总量够大就还得压——
+// 只看单次 Write 的大小会把整页放过去（真机上就踩到了：92K 的页面一点没压）。
+func TestGzipManySmallWrites(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/sites", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	chunk := []byte(strings.Repeat("站点列表 ", 40)) // 每块 400 字节左右
+	h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		for i := 0; i < 40; i++ {
+			if _, err := w.Write(chunk); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}))
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("16K 的页面分块写出来也必须压，实际头：%v", rec.Header())
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(zr)
+	if want := len(chunk) * 40; len(got) != want {
+		t.Fatalf("解压后长度不对：%d，应为 %d", len(got), want)
+	}
+}

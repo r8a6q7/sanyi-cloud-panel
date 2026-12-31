@@ -3,7 +3,6 @@ package main
 import (
 	"compress/gzip"
 	"net/http"
-	"strconv"
 	"strings"
 )
 
@@ -25,68 +24,119 @@ func compressibleType(ct string) bool {
 	return false
 }
 
-// gzipWriter 在真正开始写正文之前决定压不压。
-//
-// 判断放在 WriteHeader 那一刻，而不是一进中间件就决定：那时候 handler 已经
-// 把 Content-Type 设好了，才能分清是页面还是下载。
-type gzipWriter struct {
-	http.ResponseWriter
-	gz      *gzip.Writer
-	decided bool
-}
-
 // gzipMinBytes 小于这个长度的响应不压。
 //
 // 压一压是有固定开销的：gzip 头、尾各十几个字节。几十字节的小响应（重定向页、
 // 一句 {"code":0}）压完往往比原文还大——省流量变成多花钱。
 const gzipMinBytes = 1024
 
-// decide 真正决定这一次压不压，并且只决定一次。
-func (w *gzipWriter) decide(compress bool, code int) {
+// gzipWriter：先攒一点正文，攒够了再决定压不压。
+//
+// 为什么不能一进门就决定，也不能在 WriteHeader 那一刻决定：
+//   - 模板渲染是大块、分多次 Write 出来的，第一块多大说不准；
+//   - 302 跳转页、一句 {"code":0} 这类小响应常常不带 Content-Length，按头判就会把小东西也压了，
+//     gzip 头尾一加反而比原文更大，省流量变成多花钱。
+//
+// 所以先按内容类型筛一遍，能压的先攒到 gzipMinBytes；攒够了开始压，攒不够就原样发。
+type gzipWriter struct {
+	http.ResponseWriter
+	gz      *gzip.Writer
+	buf     []byte
+	code    int
+	decided bool // 响应头已经发出去了
+}
+
+// pushHeader 把攒着的头和体一次发出去（不压的路径）。
+func (w *gzipWriter) pushHeader() {
 	if w.decided {
 		return
 	}
 	w.decided = true
-	h := w.Header()
-	// 下载和流式响应一律不压：附件本来就要原样落盘，日志流压了还要等缓冲。
-	if compress &&
-		h.Get("Content-Encoding") == "" &&
-		h.Get("Content-Disposition") == "" &&
-		compressibleType(h.Get("Content-Type")) {
-		h.Del("Content-Length")
-		h.Set("Content-Encoding", "gzip")
-		h.Add("Vary", "Accept-Encoding")
-		w.gz = gzip.NewWriter(w.ResponseWriter)
+	if w.code == 0 {
+		w.code = http.StatusOK
 	}
-	w.ResponseWriter.WriteHeader(code)
+	w.ResponseWriter.WriteHeader(w.code)
+}
+
+// uncompressible 按头判断这条响应是不是压根不用考虑压缩（下载、图片、已有编码）。
+func (w *gzipWriter) uncompressible() bool {
+	h := w.Header()
+	return h.Get("Content-Encoding") != "" ||
+		h.Get("Content-Disposition") != "" ||
+		!compressibleType(h.Get("Content-Type"))
 }
 
 func (w *gzipWriter) WriteHeader(code int) {
-	// 走到这里还知道长度的（handler 自己设了 Content-Length），小了就不压。
-	size := w.Header().Get("Content-Length")
-	small := false
-	if n, err := strconv.Atoi(size); err == nil && n < gzipMinBytes {
-		small = true
+	// 只记下状态码，等正文来了再一起发——中间还可能改头。
+	if w.decided || w.code != 0 {
+		return
 	}
-	w.decide(!small, code)
+	w.code = code
 }
 
 func (w *gzipWriter) Write(p []byte) (int, error) {
-	if !w.decided {
-		// handler 没显式设类型时按内容猜一个（Go 自己也会这么干，只是在那之前我们就得决定压不压）。
-		if w.Header().Get("Content-Type") == "" && len(p) > 0 {
-			w.Header().Set("Content-Type", http.DetectContentType(p))
+	if w.decided {
+		if w.gz != nil {
+			return w.gz.Write(p)
 		}
-		w.decide(len(p) >= gzipMinBytes, http.StatusOK)
+		return w.ResponseWriter.Write(p)
+	}
+	if w.Header().Get("Content-Type") == "" && len(p) > 0 {
+		w.Header().Set("Content-Type", http.DetectContentType(p))
+	}
+	if w.uncompressible() {
+		w.pushHeader()
+		return w.ResponseWriter.Write(p)
+	}
+
+	w.buf = append(w.buf, p...)
+	if len(w.buf) < gzipMinBytes {
+		// 还不够，先攒着。handler 认为写成功了（确实是暂存）。
+		return len(p), nil
+	}
+
+	h := w.Header()
+	h.Del("Content-Length")
+	h.Set("Content-Encoding", "gzip")
+	h.Add("Vary", "Accept-Encoding")
+	w.gz = gzip.NewWriter(w.ResponseWriter)
+	w.pushHeader()
+	if _, err := w.gz.Write(w.buf); err != nil {
+		return 0, err
+	}
+	n := len(w.buf)
+	w.buf = nil
+	return n, nil
+}
+
+// finish 在 handler 返回后收尾：攒得不够就不压，原样吐出去。
+func (w *gzipWriter) finish() {
+	if !w.decided {
+		if w.Header().Get("Content-Type") == "" && len(w.buf) > 0 {
+			w.Header().Set("Content-Type", http.DetectContentType(w.buf))
+		}
+		w.pushHeader()
+		if len(w.buf) > 0 {
+			_, _ = w.ResponseWriter.Write(w.buf)
+			w.buf = nil
+		}
+		return
 	}
 	if w.gz != nil {
-		return w.gz.Write(p)
+		_ = w.gz.Close()
 	}
-	return w.ResponseWriter.Write(p)
 }
 
 // Flush 透传到底层：上传进度、长任务输出这类边跑边发的地方不能被这层壳卡住。
+// 一旦有人要 Flush，说明这是流式输出，攒着的字节立刻原样发掉，不再考虑压缩。
 func (w *gzipWriter) Flush() {
+	if !w.decided {
+		w.pushHeader()
+		if len(w.buf) > 0 {
+			_, _ = w.ResponseWriter.Write(w.buf)
+			w.buf = nil
+		}
+	}
 	if w.gz != nil {
 		_ = w.gz.Flush()
 	}
@@ -113,8 +163,6 @@ func gzipText(next http.Handler) http.Handler {
 		}
 		gw := &gzipWriter{ResponseWriter: w}
 		next.ServeHTTP(gw, r)
-		if gw.gz != nil {
-			_ = gw.gz.Close()
-		}
+		gw.finish()
 	})
 }
