@@ -43,6 +43,11 @@ type SiteAdv struct {
 	RateKB int `json:"rate_kb,omitempty"`
 	// Headers 自定义响应头，一行一条，写法「名字: 值」（比如 X-Frame-Options: SAMEORIGIN）。
 	Headers string `json:"headers,omitempty"`
+	// Rewrite 自定义伪静态规则，一行一条，只认 rewrite 和 return 两种写法。
+	// 为什么不做"模板选择"：PHP 站的配置本来就是 try_files ... /index.php?$args，
+	// WordPress、Laravel、现行 ThinkPHP 靠这一条内页就能开，再摆一排模板是点了
+	// 看不出效果的按钮。真要改老链接、把 /a/123.html 指到 /a.php?id=123，用这个框。
+	Rewrite string `json:"rewrite,omitempty"`
 }
 
 type Site struct {

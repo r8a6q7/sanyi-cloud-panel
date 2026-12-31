@@ -321,6 +321,8 @@ async function editSite(id) {
         hint: "只限制压缩包、安装包、镜像这类大文件的单个下载速度，网页和图片不受影响。防的是一个大文件把整台机器的带宽吃光" },
       { name: "adv_headers", label: "自定义响应头（一行一条，不懂别动）", type: "textarea", value: (s.adv || {}).headers || "", advanced: true,
         hint: "写法是「名字: 值」，比如 X-Frame-Options: SAMEORIGIN。最多 20 条，值里不能有引号、分号、花括号。填错了保存时会当场告诉你哪一条不对" },
+      { name: "adv_rewrite", label: "自定义伪静态规则（一行一条，不懂别动）", type: "textarea", value: (s.adv || {}).rewrite || "", advanced: true,
+        hint: "给老链接改版、整站换域名用。只认两种写法：rewrite 旧地址 新地址 permanent; 和 return 301 https://新域名$request_uri; 每行结尾要有分号，最多 20 行。PHP 站的常规内页本来就能开，这里不用填；规则里带 if 或 location 块的，这个框放不下" },
     ].concat(ownerField),
     onSubmit: async (d) => {
       const body = {
@@ -336,6 +338,7 @@ async function editSite(id) {
         adv_leech_allow: d.adv_leech_allow || "",
         adv_rate_kb: Number(d.adv_rate_kb || 0),
         adv_headers: d.adv_headers || "",
+        adv_rewrite: d.adv_rewrite || "",
       };
       if (d.owner_id !== undefined) body.owner_id = Number(d.owner_id);
       await Sanyi.api("/api/sites/" + id, "PUT", body);

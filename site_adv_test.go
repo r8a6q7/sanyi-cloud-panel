@@ -9,6 +9,7 @@ package main
 //  4. 只改备注这类无关字段，不能把用户设过的进阶顺手清空。
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -230,5 +231,157 @@ func TestSiteAdvBadValueRejectedBeforeSave(t *testing.T) {
 	}
 	if db.Sites[0].Adv.Headers != "" {
 		t.Fatalf("坏值被写进台账了：%+v", db.Sites[0].Adv)
+	}
+}
+
+// ---- 自定义伪静态规则 ----
+
+// 合法的 rewrite / return 要真进 server 块，80 和 443 都得有。
+func TestSiteAdvRewriteGoesIntoBothBlocks(t *testing.T) {
+	withTestDBPath(t, func() {
+		withTestDB(t, func() {
+			db.Certs = nil
+			root := t.TempDir()
+			putMultiCert(t, "demo.test", []string{"demo.test"})
+			adv := SiteAdv{Rewrite: "rewrite ^/old/(.*)$ /new/$1 permanent;\nreturn 301 https://new.test$request_uri;"}
+			conf, err := renderNginxConf("demo", "demo.test", root, 80, 0, "", false, nginxOpts{Adv: adv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(conf, "rewrite ^/old/(.*)$ /new/$1 permanent;"); n != 2 {
+				t.Fatalf("rewrite 规则应该 80 和 443 各一份，实际 %d 份：\n%s", n, conf)
+			}
+			if n := strings.Count(conf, "return 301 https://new.test$request_uri;"); n != 2 {
+				t.Fatalf("return 规则应该 80 和 443 各一份，实际 %d 份：\n%s", n, conf)
+			}
+			// 规则要排在 location / 之前（server 级），否则被 location 抢走就不生效。
+			if strings.Index(conf, "rewrite ^/old/") > strings.Index(conf, "location / {") {
+				t.Fatalf("伪静态规则排到 location / 后面去了：\n%s", conf)
+			}
+		})
+	})
+}
+
+// 只写「rewrite 旧 新」没带标志时补 last：不补的话 nginx 重写到报循环，页面直接 500。
+func TestSiteAdvRewriteAddsLastFlag(t *testing.T) {
+	frag, err := siteAdvRewrite("rewrite ^/a$ /b;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(frag, "rewrite ^/a$ /b last;") {
+		t.Fatalf("没补 last：%q", frag)
+	}
+}
+
+// 各种写错的都要当场说人话，不能等 reload 时整机 nginx -t 失败。
+func TestSiteAdvRewriteRejectsBadInput(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"rewrite ^/a$ /b permanent", "分号"},
+		{"if ($host = a.test) { return 301; }", "花括号"},
+		{"location /x { }", "花括号"},
+		{"proxy_pass http://127.0.0.1:8080;", "只认 rewrite 和 return"},
+		{"rewrite ^/a$ /b wrongflag;", "只能是 last、break、redirect、permanent"},
+		{"return 30x /x;", "三位状态码"},
+		{"rewrite ^/a$;", "rewrite 不完整"},
+		{"rewrite ^/a$ \"/b\" permanent;", "引号"},
+		{"rewrite ^/a$ /b permanent; # 注释", "井号"},
+		{strings.Repeat("rewrite ^/a$ /b permanent;\n", 21), "最多 20 行"},
+		{"rewrite ^/" + strings.Repeat("a", 600) + "$ /b permanent;", "太长了"},
+	}
+	for _, c := range cases {
+		_, err := siteAdvRewrite(c.in)
+		if err == nil {
+			t.Fatalf("这个居然过了：%q", c.in)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("报错没说到点子上（要含 %q）：%v", c.want, err)
+		}
+	}
+}
+
+// 走接口时坏规则不能落账，好规则要落账并进配置。
+func TestSiteAdvRewriteThroughAPI(t *testing.T) {
+	web := testSite(t)
+	// 发布链路里会真去跑 nginx -t；测试机上没有那套配置，统一当"通过"。
+	oldHook := runRootHook
+	runRootHook = func(bin string, args []string, timeout time.Duration) (string, int, error) {
+		return "", 0, nil
+	}
+	t.Cleanup(func() { runRootHook = oldHook })
+	oldListen := portListeningFn
+	portListeningFn = func(p int) bool { return false }
+	t.Cleanup(func() { portListeningFn = oldListen })
+	siteDir := filepath.Join(web, "advrw")
+	if err := os.MkdirAll(siteDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db.Sites = []Site{{ID: 34, Name: "advrw", Domain: "rw.test", RootPath: siteDir, Port: 8093, Status: 1}}
+
+	send := func(body string) string {
+		r := withAdmin(httptest.NewRequest("PUT", "/api/sites/34", strings.NewReader(body)))
+		r.SetPathValue("id", "34")
+		w := httptest.NewRecorder()
+		apiSitesUpdate(w, r)
+		return w.Body.String()
+	}
+	if got := send(`{"adv_rewrite":"location /x { }"}`); !strings.Contains(got, `"code":1`) {
+		t.Fatalf("坏规则居然过了：%s", got)
+	}
+	if db.Sites[0].Adv.Rewrite != "" {
+		t.Fatalf("坏规则进了台账：%+v", db.Sites[0].Adv)
+	}
+	if got := send(`{"adv_rewrite":"rewrite ^/p/([0-9]+)$ /post?id=$1 last;"}`); !strings.Contains(got, `"code":0`) {
+		t.Fatalf("好规则没存上：%s", got)
+	}
+	if !strings.Contains(db.Sites[0].Adv.Rewrite, "post?id=$1") {
+		t.Fatalf("台账里没有规则：%+v", db.Sites[0].Adv)
+	}
+	conf, err := os.ReadFile(filepath.Join(nginxConfDir(), "advrw.conf"))
+	if err != nil {
+		t.Fatalf("配置没写：%v", err)
+	}
+	if !strings.Contains(string(conf), `rewrite ^/p/([0-9]+)$ /post?id=$1 last;`) {
+		t.Fatalf("配置里没有伪静态规则：\n%s", string(conf))
+	}
+	if !strings.Contains(siteAdvSummary(SiteAdv{Rewrite: "rewrite ^/a$ /b permanent;"}), "伪静态规则 1 条") {
+		t.Fatalf("摘要没提伪静态：%q", siteAdvSummary(SiteAdv{Rewrite: "rewrite ^/a$ /b permanent;"}))
+	}
+}
+
+// 备份清单里要带走这四项：搬站、恢复都要按台账重建配置，
+// 清单里丢了就等于用户搬完发现规则没了。
+func TestSiteAdvBackupManifestRoundTrip(t *testing.T) {
+	adv := SiteAdv{
+		AntiLeech:  1,
+		LeechAllow: "cdn.demo.test",
+		RateKB:     512,
+		Headers:    "X-Frame-Options: SAMEORIGIN",
+		Rewrite:    "rewrite ^/old/(.*)$ /new/$1 permanent;",
+	}
+	b, err := json.Marshal(manifestSite{Name: "demo", Domain: "demo.test", Adv: adv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back manifestSite
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Adv != adv {
+		t.Fatalf("清单往返丢了设置：%+v", back.Adv)
+	}
+	// 老包（当年还没这四项）里没有 adv 这段，读出来必须是零值：
+	// 零值不往配置里加任何东西，老包导过来不会凭空多出一段。
+	var old manifestSite
+	if err := json.Unmarshal([]byte(`{"name":"old","domain":"old.test","port":80}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Adv != (SiteAdv{}) {
+		t.Fatalf("老包读出来不是零值：%+v", old.Adv)
+	}
+	if head, loc, err := siteAdvConf(old.Adv, "old.test"); err != nil || head != "" || loc != "" {
+		t.Fatalf("零值不该生成片段：%q %q %v", head, loc, err)
 	}
 }

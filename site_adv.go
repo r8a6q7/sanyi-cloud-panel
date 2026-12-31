@@ -37,7 +37,7 @@ func siteAdvConf(adv SiteAdv, domain string) (head, loc string, err error) {
 	antiLeech := adv.AntiLeech != 0
 	rateKB := adv.RateKB
 	headers := strings.TrimSpace(adv.Headers)
-	if !antiLeech && rateKB == 0 && headers == "" {
+	if !antiLeech && rateKB == 0 && headers == "" && strings.TrimSpace(adv.Rewrite) == "" {
 		return "", "", nil
 	}
 	if adv.AntiLeech != 0 && adv.AntiLeech != 1 {
@@ -81,6 +81,24 @@ func siteAdvConf(adv SiteAdv, domain string) (head, loc string, err error) {
 		}
 	}
 	head = hb.String()
+
+	// ---- 自定义伪静态规则 ----
+	//
+	// 为什么是"自己写"而不是"选模板"：PHP 站的配置本来就是
+	// try_files $uri $uri/ /index.php?$args，WordPress、Laravel、现行 ThinkPHP
+	// 靠这一条内页就能打开；摆一排"伪静态模板"挑着点，点完页面不会有任何变化，
+	// 是典型的空转按钮。真需要动的是老链接改版（把 /a/123.html 指到 /a.php?id=123）、
+	// 整站换域名 301 这类，一两条 rewrite 就说清了。
+	//
+	// 只认 rewrite 和 return：if、location、proxy_pass 这些会把配置结构改坏，
+	// 写错不是"这个站打不开"，而是整台机器 nginx -t 失败、所有站一起起不来。
+	if strings.TrimSpace(adv.Rewrite) != "" {
+		rw, rerr := siteAdvRewrite(adv.Rewrite)
+		if rerr != nil {
+			return "", "", rerr
+		}
+		head += rw
+	}
 
 	// ---- 防盗链 ----
 	var lb strings.Builder
@@ -138,6 +156,82 @@ func siteAdvConf(adv SiteAdv, domain string) (head, loc string, err error) {
 	return head, loc, nil
 }
 
+// 自定义伪静态规则的边界。行数和长度卡死，是为了让"配置有多大"这件事始终有上限：
+// 这个框的内容会被塞进每个 server 块，写一篇小作文进来，reload 一次就够呛。
+const (
+	maxAdvRuleLines = 20
+	maxAdvRuleBytes = 512
+)
+
+var rewriteFlags = map[string]bool{
+	"last": true, "break": true, "redirect": true, "permanent": true,
+}
+
+// return 的状态码只认三位数。
+var reRewriteStatus = regexp.MustCompile(`^[2-5][0-9][0-9]$`)
+
+// siteAdvRewrite 把用户自己写的伪静态规则变成 server 块里的几行。
+//
+// 一行一条，必须以分号结尾。花括号、引号、井号一律不收：它们能把 server 块
+// 的结构改坏，坏掉之后不是"这个站打不开"，而是整台机器 nginx -t 失败、
+// 所有站一起起不来——这跟"只在生成配置这一层校验"是同一条理由。
+func siteAdvRewrite(s string) (string, error) {
+	var b strings.Builder
+	b.WriteString("    # 自定义伪静态规则（自己填的）\n")
+	n := 0
+	for _, raw := range strings.Split(s, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" {
+			continue
+		}
+		n++
+		if n > maxAdvRuleLines {
+			return "", fmt.Errorf("伪静态规则最多 %d 行", maxAdvRuleLines)
+		}
+		if len(line) > maxAdvRuleBytes {
+			return "", fmt.Errorf("第 %d 行太长了，一行最多 %d 个字符", n, maxAdvRuleBytes)
+		}
+		if strings.ContainsAny(line, "{}") {
+			return "", fmt.Errorf("第 %d 行带花括号。花括号等于自己另开一块，会把整台机器的配置弄坏，这里不收；规则本来带 if 或 location 块的，这个框放不下", n)
+		}
+		if strings.ContainsAny(line, "\"'#`") {
+			return "", fmt.Errorf("第 %d 行带引号、井号或反引号，这里不收", n)
+		}
+		if !strings.HasSuffix(line, ";") {
+			return "", fmt.Errorf("第 %d 行结尾少了分号", n)
+		}
+		body := strings.TrimSpace(strings.TrimSuffix(line, ";"))
+		f := strings.Fields(body)
+		if len(f) == 0 {
+			return "", fmt.Errorf("第 %d 行是空的", n)
+		}
+		switch f[0] {
+		case "rewrite":
+			if len(f) < 3 {
+				return "", fmt.Errorf("第 %d 行的 rewrite 不完整，写法是「rewrite 旧地址 新地址 permanent;」", n)
+			}
+			// 四段以上，最后一段必须是允许的标志。
+			if len(f) >= 4 && !rewriteFlags[f[len(f)-1]] {
+				return "", fmt.Errorf("第 %d 行的 rewrite 结尾「%s」不对，只能是 last、break、redirect、permanent", n, f[len(f)-1])
+			}
+			// 只写了「rewrite 旧 新」，没带标志：nginx 会一路重写到报
+			// 「rewrite or internal redirection cycle」，页面直接 500。
+			// 这里替用户补一个 last——补的是默认该有的行为，不是改他写的规则。
+			if len(f) == 3 {
+				body += " last"
+			}
+		case "return":
+			if len(f) < 2 || !reRewriteStatus.MatchString(f[1]) {
+				return "", fmt.Errorf("第 %d 行的 return 要写三位状态码，比如「return 301 https://新域名$request_uri;」", n)
+			}
+		default:
+			return "", fmt.Errorf("第 %d 行以「%s」开头，这个框只认 rewrite 和 return 两种写法", n, f[0])
+		}
+		b.WriteString("    " + body + ";\n")
+	}
+	return b.String(), nil
+}
+
 // siteAdvSummary 把人能看懂的一句"这个站设了什么"给页面用。
 // 全默认返回空串，页面上就不显示那一行。
 func siteAdvSummary(adv SiteAdv) string {
@@ -158,6 +252,9 @@ func siteAdvSummary(adv SiteAdv) string {
 	}
 	if n := countHeaderLines(adv.Headers); n > 0 {
 		parts = append(parts, "自定义响应头 "+itoa(n)+" 条")
+	}
+	if n := countHeaderLines(adv.Rewrite); n > 0 {
+		parts = append(parts, "伪静态规则 "+itoa(n)+" 条")
 	}
 	return strings.Join(parts, "，")
 }

@@ -1466,6 +1466,9 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 	if _, ok := m["adv_headers"]; ok {
 		s.Adv.Headers = strings.TrimSpace(strings.ReplaceAll(strVal(m, "adv_headers"), "\r\n", "\n"))
 	}
+	if _, ok := m["adv_rewrite"]; ok {
+		s.Adv.Rewrite = strings.TrimSpace(strings.ReplaceAll(strVal(m, "adv_rewrite"), "\r\n", "\n"))
+	}
 	// 三项一起预检：不合格现在就说人话，别等发布到 nginx 才回一句看不懂的错。
 	// 这一步还没落账，改坏了也不进台账。
 	if _, _, aerr := siteAdvConf(s.Adv, strings.TrimSpace(s.Domain)); aerr != nil {
