@@ -1254,8 +1254,21 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	// 池文件按版本分目录放，不搬的话配置会指到一个没人听的 socket（502）；
 	// 关掉 PHP 还留着池和账号，等于在机器上攒垃圾，还占着容量账里的进程份额。
 	isoNote := ""
-	if next.Isolated == 1 && orig.Isolated == 1 {
+	if next.Isolated == 1 {
 		switch {
+		case orig.Isolated == 0:
+			// 从共用身份改成独立：勾上就得当场建。以前这条漏了，用户关一次 PHP 再开回来，
+			// 面板嘴上答应、机器上什么都没建，站还在共用身份里跑——看着隔离、其实没有。
+			if ierr := sisoInstall(next.Name, siteDocRoot(next), next.PHPVersion); ierr != nil {
+				siteCreateMu.Unlock()
+				failJSON(w, "这个站要跑在自己的身份上，专用环境没建起来："+
+					firstLine(ierr.Error())+"。站点还是共用身份在跑，这次改动没落账", 1)
+				return
+			}
+			if oerr := sisoOwnTree(siteDocRoot(next), next.Name); oerr != nil {
+				isoNote = "专用身份建好了，但有文件的属主没交过去（" + firstLine(oerr.Error()) +
+					"），站可能报 403；再保存一次会重试"
+			}
 		case next.PHPEnabled == 0:
 			if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
 				isoNote = "独立运行那套没撤干净（" + firstLine(derr.Error()) + "），下次打开这个站再保存一次会重试"
@@ -1267,6 +1280,13 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 					firstLine(rerr.Error())+"。站点还在原来的版本上跑，这次改动没落账", 1)
 				return
 			}
+		}
+	} else if orig.Isolated == 1 && orig.PHPEnabled == 1 {
+		// 取消勾选：池和专用账号跟着撤，目录交回给网站用户，否则机器上攒一堆
+		// 没人用的系统账号和池文件，还占着容量账里的进程份额。
+		if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
+			isoNote = "改用共用身份了，但独立运行那套没撤干净（" + firstLine(derr.Error()) +
+				"），下次打开这个站再保存一次会重试"
 		}
 	}
 	if needPublish {
