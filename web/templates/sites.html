@@ -69,6 +69,16 @@
 </details>
 <!-- 按人限量：站点管理员看得到自己还剩多少站、多少空间、多少流量。
      管理员没上限，这一块不显示。 -->
+<!-- 还有 PHP 站在共用运行身份：给一条"一次全改"的路。
+     不自动做（改运行身份是整站换人跑），只把风险说清楚、给个按钮。 -->
+{{if .IsAdmin}}<div class="hint-box" id="iso-tip" style="display:none;margin-bottom:12px">
+  <b id="iso-tip-title"></b>
+  <div id="iso-tip-body" class="mt-1" style="font-size:13px;line-height:1.7"></div>
+  <div class="row mt-2">
+    <button class="btn btn-sm btn-primary" id="iso-tip-go">全部改成独立运行</button>
+    <span class="help-text flat" id="iso-tip-stage"></span>
+  </div>
+</div>{{end}}
 <div class="hint-box" id="quota-bar" style="display:none;margin-bottom:12px">
   <b>你的额度：</b><span id="quota-text">正在读…</span>
 </div>
@@ -1471,6 +1481,88 @@ async function openOnboardRunning() {
 }
 
 if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
+
+// 还没独立的 PHP 站：说清风险，给一键全改的按钮。
+// 只在管理员这儿出现——站点管理员既看不到别人的站，也没权限改运行身份。
+(async function isoLoose(){
+  var box = document.getElementById("iso-tip");
+  if (!box) return;
+  var list = [];
+  try {
+    var d = await Sanyi.api("/api/sites");
+    list = Array.isArray(d) ? d : ((d && d.items) || []);
+  } catch (e) { return; }
+  var loose = list.filter(function (s) {
+    return s.php_enabled === 1 && s.php_version && s.isolated !== 1;
+  });
+  if (!loose.length) { box.style.display = "none"; return; }
+
+  document.getElementById("iso-tip-title").textContent =
+    "有 " + loose.length + " 个开着 PHP 的网站还在跟别人共用一个运行身份";
+  document.getElementById("iso-tip-body").innerHTML =
+    "共用身份的意思：这些网站跑在同一个系统账号下，任何一个被人挂了马，就能顺着读到别的网站的配置文件，里面可能有数据库密码。<br>" +
+    "改成各自独立之后，每个站跑在自己的账号里，读不到别人的东西。已经独立的不受影响；纯静态站没有 PHP 进程，不用改。<br>" +
+    "<span class=\"text-muted\">要改的：" + loose.map(function (s) { return Sanyi.esc(s.name); }).join("、") + "</span>";
+  box.classList.add("hint-warn");
+  box.style.display = "";
+
+  var btn = document.getElementById("iso-tip-go");
+  var stageEl = document.getElementById("iso-tip-stage");
+  var job = null;
+
+  function paintJob(j) {
+    if (!j) return;
+    if (j.running) {
+      stageEl.textContent = j.stage || "正在改…";
+      btn.disabled = true;
+      btn.textContent = "改着呢…";
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = "全部改成独立运行";
+    var r = j.result || null;
+    if (j.ok && r) {
+      var done = (r.done || []).length, failed = (r.failed || []).length;
+      if (!failed) {
+        stageEl.textContent = "改好了：" + done + " 个站都跑在自己的身份上了";
+        stageEl.style.color = "";
+        setTimeout(function () { location.reload(); }, 1200);
+      } else {
+        stageEl.textContent = "改好了 " + done + " 个，没改成 " + failed + " 个 —— " +
+          (r.failed || []).map(function (f) { return f.name + "：" + f.reason; }).join("；");
+        stageEl.style.color = "#b45309";
+      }
+    } else if (!j.ok && j.error) {
+      stageEl.textContent = j.error;
+      stageEl.style.color = "#b91c1c";
+    }
+  }
+
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+    stageEl.style.color = "";
+    stageEl.textContent = "正在起…";
+    var r;
+    try {
+      r = await Sanyi.api("/api/sites/isolate-all", "POST", {});
+    } catch (e) {
+      btn.disabled = false;
+      stageEl.textContent = (e && e.message) || "没起来";
+      return;
+    }
+    if (r && r.started === false) {
+      btn.disabled = false;
+      stageEl.textContent = r.reason || "没有要改的";
+      return;
+    }
+    job = setInterval(async function () {
+      var j;
+      try { j = await Sanyi.api("/api/sites/isolate-all/job"); } catch (e) { return; }
+      paintJob(j);
+      if (j && !j.running) { clearInterval(job); job = null; }
+    }, 2000);
+  });
+})();
 
 // 额度条：只在有上限时出现。三样都"不限"就整块藏起来，别给人添噪音。
 (async function loadQuotaBar(){
