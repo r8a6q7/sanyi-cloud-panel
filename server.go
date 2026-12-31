@@ -1444,7 +1444,7 @@ func buildHandler() http.Handler {
 	// 顺序有讲究：apiVersionAlias 必须在 storeGuard 外面。里面的锁策略、
 	// 只读拦截、路径豁免全是按 "/api/xxx" 判的，改写晚一步就全落空。
 	// jsonBodyGuard 排在 storeGuard 外面：坏请求不必先抢全局锁再被拒。
-	return securityHeaders(recordErrors(recoverPanic(apiVersionAlias(jsonBodyGuard(storeGuard(newServer()))))))
+	return gzipText(securityHeaders(recordErrors(recoverPanic(apiVersionAlias(jsonBodyGuard(storeGuard(newServer())))))))
 }
 
 // apiVersionAlias 让 /api/v1/xxx 走 /api/xxx 那一套。

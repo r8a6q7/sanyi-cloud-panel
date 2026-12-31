@@ -361,8 +361,18 @@ window.addEventListener("resize", () => {
 if (IS_ADMIN) loadSelfCheck();
 loadOverview();
 loadMonitor();
-setInterval(loadMonitor, 2000);
-setInterval(loadOverview, 15000);
-if (IS_ADMIN) setInterval(loadSelfCheck, 60000);
+// 轮询间隔按"够用"来定，不按"看着灵"来定：CPU 和网速这些小数字，
+// 2 秒刷一次和 5 秒刷一次，肉眼没区别，但挂一天差着一个数量级的请求数。
+// 页面切到后台就别刷了——那是纯烧服务器资源，没人看。
+setInterval(() => { if (!document.hidden) loadMonitor(); }, 5000);
+setInterval(() => { if (!document.hidden) loadOverview(); }, 30000);
+if (IS_ADMIN) setInterval(() => { if (!document.hidden) loadSelfCheck(); }, 120000);
+// 切回来立刻刷一次，免得用户看到的是离开那一刻的旧数字。
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  loadMonitor();
+  loadOverview();
+  if (IS_ADMIN) loadSelfCheck();
+});
 </script>
 {{end}}

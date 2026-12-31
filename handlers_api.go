@@ -1799,6 +1799,30 @@ type nginxOpts struct {
 	Adv SiteAdv
 }
 
+// siteConfVerMark 站点配置的版本标记，写在文件第一行。
+//
+// 模板每长一截（比如这次加静态缓存头），存量站那份还是老样子：它们不会自己
+// 跟着变。启动自检拿这一行认版本，比"缺哪一段"的逐条判断可靠，也不用每次
+// 模板一动就再加一个判据。
+const siteConfVerMark = "# 三亿控云配置版本 20261231-a"
+
+// staticCacheBlock 让浏览器把图片、样式、脚本存住（7 天）。
+//
+// 这类文件是流量的大头：一个页面十几张图、几个 css/js，复发访问还要再下一遍。
+// 加过期时间之后，第二次来就直接从浏览器缓存读，一个字节都不走服务器。
+// 7 天是个折中：站长改了样式，最迟一周生效；带 ?ver= 的（WordPress 默认带）
+// 改了地址就变，当场生效。
+//
+// access_log off：图片请求通常占日志的九成，关掉它日志页里剩下的才是
+// "谁在访问页面"，也不再为每张图写一行盘。
+const staticCacheBlock = `    # 图片、样式、脚本让浏览器存 7 天：复发访问不再下载，省流量也省带宽。
+    location ~* \.(jpg|jpeg|png|gif|webp|avif|svg|ico|bmp|css|js|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg)$ {
+        expires 7d;
+        access_log off;
+        try_files $uri =404;
+    }
+`
+
 // phpLocationBlock 生成站点配置里处理 PHP 的那一段。
 //
 // sock 为空 = 这个站不开 PHP：所有 PHP 相关后缀一律 404。不挡的话 nginx 会把
@@ -1813,12 +1837,12 @@ type nginxOpts struct {
 //     cgi.fix_pathinfo 默认开启时会往上找一个存在的文件，图片马直接变 shell。
 func phpLocationBlock(sock string) string {
 	if sock == "" {
-		return `    location ~* \.(php|phtml|phar|php[0-9])$ {
+		return staticCacheBlock + `    location ~* \.(php|phtml|phar|php[0-9])$ {
         return 404;
     }
 `
 	}
-	return `    # 上传目录里的脚本一律不执行。这些目录是"外面能写文件"的唯一入口，
+	return staticCacheBlock + `    # 上传目录里的脚本一律不执行。这些目录是"外面能写文件"的唯一入口，
     # 传进来的东西哪怕叫 shell.php 也不许跑——WordPress 的图片马就栽在这。
     location ~* ^/(wp-content/uploads|uploads|upload|files|attachments|images|img)/.*\.(php|phtml|phar|php[0-9])$ {
         return 404;
@@ -2056,7 +2080,7 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			advLoc +
 			"}\n"
 	}
-	return jump80 + jump443 + out, nil
+	return siteConfVerMark + "\n" + jump80 + jump443 + out, nil
 }
 
 // certCoversDomain 这张证书管不管这个域名。老记录没有 Domains 字段，

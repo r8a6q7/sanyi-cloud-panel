@@ -1238,7 +1238,8 @@ func renderNginxConfAdopt(name, domain, root string, port int, php bool, phpVer,
 	if php {
 		idx = "index index.php index.html;"
 	}
-	return "# 三亿控云生成 - 从旧面板接管 " + name + "\n" +
+	return siteConfVerMark + "\n" +
+		"# 三亿控云生成 - 从旧面板接管 " + name + "\n" +
 		"server {\n" +
 		"    listen " + itoa(port) + ";\n" +
 		"    server_name " + serverName + ";\n" +

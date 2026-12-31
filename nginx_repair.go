@@ -43,6 +43,15 @@ func confMissingPHPGuard(raw []byte) bool {
 // 1.10.4 才有站点日志，从老版本升上来的站，配置是旧的，日志页会一直说
 // "日志还没生成"，用户以为是坏了。启动时顺手补上。
 // 日志目录都不可用的时候不折腾——补了也是空指令，还每回启动都重发一遍。
+// confStaleConf 模板版本比面板里的旧（或者根本没有版本行）。
+//
+// 加这一段是因为模板会长：这次给站点补了静态缓存头，存量站那份还是老样子，
+// 它们不会自己跟着变。以前每加一截就得再加一条"缺不缺"的判据，判据越攒越多、
+// 越容易互相打脸；用一个版本号统一认，模板再动只改这个常量。
+func confStaleConf(raw []byte) bool {
+	return !strings.Contains(string(raw), siteConfVerMark)
+}
+
 func confMissingLog(raw []byte) bool {
 	if !siteLogReady() {
 		return false
@@ -75,7 +84,7 @@ func repairSiteConfsHeld() (fixed int, failed int) {
 		if err != nil {
 			continue // 本地没有这份配置，不是面板管的，跳过
 		}
-		if !confMissingPHPGuard(raw) && !confMissingLog(raw) {
+		if !confMissingPHPGuard(raw) && !confMissingLog(raw) && !confStaleConf(raw) {
 			continue
 		}
 		// 只认面板自己的文件头，别人放在同名位置的概不覆盖。
@@ -139,6 +148,13 @@ func repairSiteConfsOnBoot() {
 	if made > 0 || mfail > 0 {
 		log.Printf("启动自检：补建了 %d 份缺失的站点配置，%d 份没建成", made, mfail)
 		db.logOp("系统", "补建站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（台账里有、配置不在）", made, mfail))
+	}
+	// 站点出站压缩：一次装好对全机站点生效（含不是面板建的站）。
+	if ok, perr := ensurePerfConf(); ok {
+		log.Printf("启动自检：装上了站点压缩配置（省流量，nginx 已重载）")
+		db.logOp("系统", "开启站点压缩", "装上了全局 gzip 配置，这台机器上所有站点都生效")
+	} else if perr != nil {
+		log.Printf("启动自检：站点压缩配置没装上：%v", perr)
 	}
 	// 独立运行环境要比补齐配置更早修：配置里写的 socket 得先有人听。
 	if iso := sisoRepairOnBoot(); iso > 0 {

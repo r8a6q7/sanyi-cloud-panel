@@ -1,0 +1,150 @@
+package main
+
+import (
+	"compress/gzip"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func gzGet(t *testing.T, h http.Handler, method string, hdr map[string]string) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(method, "/", nil)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result()
+}
+
+func readBody(t *testing.T, r *http.Response) string {
+	t.Helper()
+	defer r.Body.Close()
+	var rd io.Reader = r.Body
+	if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Fatalf("说压缩了却解不开：%v", err)
+		}
+		defer zr.Close()
+		rd = zr
+	}
+	b, err := io.ReadAll(rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// 页面和 JSON 要压，压完还得能解回原样。
+func TestGzipCompressesText(t *testing.T) {
+	body := strings.Repeat("三亿控云，压一压更省流量。", 200)
+	for _, ct := range []string{"text/html; charset=utf-8", "application/json", "text/css"} {
+		h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", ct)
+			_, _ = w.Write([]byte(body))
+		}))
+		resp := gzGet(t, h, "GET", map[string]string{"Accept-Encoding": "gzip"})
+		if !strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+			t.Fatalf("%s 没被压缩", ct)
+		}
+		if got := readBody(t, resp); got != body {
+			t.Fatalf("%s 解开后内容不对", ct)
+		}
+	}
+}
+
+// 客户端没说要 gzip、带 Range、或者本来就是下载，一律不压：
+// 压了下载包等于让用户多解一层，带 Range 的分片根本拼不回去。
+func TestGzipSkips(t *testing.T) {
+	body := strings.Repeat("x", 4000)
+	cases := []struct {
+		name string
+		hdr  map[string]string
+		ct   string
+		cd   string
+	}{
+		{"客户端不支持", map[string]string{}, "text/html", ""},
+		{"带 Range", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-99"}, "text/html", ""},
+		{"附件下载", map[string]string{"Accept-Encoding": "gzip"}, "application/octet-stream", ""},
+		{"附件头", map[string]string{"Accept-Encoding": "gzip"}, "text/plain", `attachment; filename="a.txt"`},
+		{"图片", map[string]string{"Accept-Encoding": "gzip"}, "image/png", ""},
+	}
+	for _, c := range cases {
+		h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", c.ct)
+			if c.cd != "" {
+				w.Header().Set("Content-Disposition", c.cd)
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		resp := gzGet(t, h, "GET", c.hdr)
+		if resp.Header.Get("Content-Encoding") == "gzip" {
+			t.Fatalf("%s 不该被压缩", c.name)
+		}
+		if got := readBody(t, resp); got != body {
+			t.Fatalf("%s 内容被改动了", c.name)
+		}
+	}
+}
+
+// handler 没显式设 Content-Type 时按内容猜：JSON 走 text/plain，仍要压。
+func TestGzipSniffsType(t *testing.T) {
+	body := `{"code":0,"data":"` + strings.Repeat("a", 3000) + `"}`
+	h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	resp := gzGet(t, h, "GET", map[string]string{"Accept-Encoding": "gzip"})
+	if !strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		t.Fatal("没设类型的 JSON 响应也该被压缩")
+	}
+	if got := readBody(t, resp); got != body {
+		t.Fatal("猜类型压完之后内容不对")
+	}
+}
+
+// 全局压缩配置该有的几行不能少；级别别写成 9（2 核机器上白烧 CPU）。
+func TestPerfConfBody(t *testing.T) {
+	for _, want := range []string{"gzip on;", "gzip_vary on;", "gzip_proxied any;", "text/css", "application/javascript", "application/json"} {
+		if !strings.Contains(perfConfBody, want) {
+			t.Fatalf("压缩配置缺 %q", want)
+		}
+	}
+	if strings.Contains(perfConfBody, "gzip_comp_level 9") {
+		t.Fatal("压缩级别不该取 9")
+	}
+}
+
+// 站点配置要有静态缓存头和版本行；图片/样式/脚本要能被缓存，php 不能被当成静态文件发出去。
+func TestSiteConfHasStaticCache(t *testing.T) {
+	conf, err := renderNginxConf("a.com", "a.com", "/www/wwwroot/a.com", 80, 1, "8.3", false, nginxOpts{Sock: "/run/php-fpm/www.sock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(conf, siteConfVerMark) {
+		t.Fatal("站点配置第一行应该是版本标记")
+	}
+	if !strings.Contains(conf, "expires 7d;") {
+		t.Fatal("缺静态缓存过期时间")
+	}
+	for _, ext := range []string{"jpg", "png", "css", "js", "woff2"} {
+		if !strings.Contains(conf, ext) {
+			t.Fatalf("静态缓存段没覆盖 %s", ext)
+		}
+	}
+	// 静态段的 location 不能把 .php 吃进去
+	i := strings.Index(conf, "location ~* \\.(jpg")
+	j := strings.Index(conf, "location ~* [^/]\\.(php")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("静态缓存段应该排在 php 段之前：i=%d j=%d", i, j)
+	}
+	if confStaleConf([]byte(conf)) {
+		t.Fatal("刚生成的新配置不该被判成旧版本")
+	}
+	if !confStaleConf([]byte("# 三亿控云生成 - 站点 a.com\nserver{}\n")) {
+		t.Fatal("没有版本行的老配置应该被判成旧版本")
+	}
+}
