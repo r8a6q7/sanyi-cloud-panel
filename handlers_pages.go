@@ -278,6 +278,7 @@ func handleSites(w http.ResponseWriter, r *http.Request) {
 		pd.Sites[i].DomainCN = domainDisplay(pd.Sites[i].Domain)
 		// 列表上直接说清"这一站有没有小锁、锁到哪天"，不用点进证书页一处处对
 		pd.Sites[i].CertState, pd.Sites[i].CertText = siteCertState(&pd.Sites[i])
+		pd.Sites[i].AdvText = siteAdvSummary(pd.Sites[i].Adv)
 	}
 	// 数据库台账里有库账号和密码，站点管理员不需要，一点都别往下发
 	if pd.IsAdmin {

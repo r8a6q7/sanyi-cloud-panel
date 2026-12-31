@@ -89,6 +89,9 @@ type manifestSite struct {
 	// 用 omitempty，老面板读新包、新面板读老包都不出事。
 	ForceHTTPS int `json:"force_https,omitempty"`
 	PreferWWW  int `json:"prefer_www,omitempty"`
+	// Adv 进阶三项也带走：防盗链、限速、响应头都是这个站对外怎么表现的一部分，
+	// 搬完新机器上没了，站长只会说搬丢了。老包没这一段 → 零值 → 什么都不加。
+	Adv SiteAdv `json:"adv,omitempty"`
 }
 
 type manifestDB struct {
@@ -357,7 +360,7 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 		man.Sites = append(man.Sites, manifestSite{
 			Name: s.Name, Domain: s.Domain, RootPath: root,
 			Port: s.Port, PHP: s.PHPEnabled, PHPVersion: s.PHPVersion, Remark: s.Remark,
-			DocSub: docSubOf(s), ForceHTTPS: s.ForceHTTPS, PreferWWW: s.PreferWWW,
+			DocSub: docSubOf(s), ForceHTTPS: s.ForceHTTPS, PreferWWW: s.PreferWWW, Adv: s.Adv,
 		})
 	}
 
