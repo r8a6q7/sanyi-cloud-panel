@@ -1804,7 +1804,7 @@ type nginxOpts struct {
 // 模板每长一截（比如这次加静态缓存头），存量站那份还是老样子：它们不会自己
 // 跟着变。启动自检拿这一行认版本，比"缺哪一段"的逐条判断可靠，也不用每次
 // 模板一动就再加一个判据。
-const siteConfVerMark = "# 三亿控云配置版本 20261231-a"
+const siteConfVerMark = "# 三亿控云配置版本 20261231-b"
 
 // staticCacheBlock 让浏览器把图片、样式、脚本存住（7 天）。
 //
@@ -1813,12 +1813,11 @@ const siteConfVerMark = "# 三亿控云配置版本 20261231-a"
 // 7 天是个折中：站长改了样式，最迟一周生效；带 ?ver= 的（WordPress 默认带）
 // 改了地址就变，当场生效。
 //
-// access_log off：图片请求通常占日志的九成，关掉它日志页里剩下的才是
-// "谁在访问页面"，也不再为每张图写一行盘。
+// 这里**不关 access_log**：按站流量就是从这行日志里累加出来的，图片又是流量
+// 的大头，关掉等于让流量看板变瞎。省流量省的是出站带宽，不是那一行盘的字节。
 const staticCacheBlock = `    # 图片、样式、脚本让浏览器存 7 天：复发访问不再下载，省流量也省带宽。
     location ~* \.(jpg|jpeg|png|gif|webp|avif|svg|ico|bmp|css|js|woff2?|ttf|otf|eot|mp4|webm|mp3|ogg)$ {
         expires 7d;
-        access_log off;
         try_files $uri =404;
     }
 `
