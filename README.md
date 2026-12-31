@@ -97,6 +97,24 @@ curl -fsSL https://gitee.com/sanyijituan/sanyi-cloud-panel/raw/main/install.sh \
 
 ---
 
+## 升级到新版本
+
+面板里点两下就能升：设置页「更新和维护」→「查一下有没有新版」→ 点「升级到 vX」；有新版本时顶栏也会亮一个「升到 vX」。它会自己下载、核对校验值、换文件、重启，一分钟左右，新版本起不来会自动退回你现在这版，不会把面板弄坏。
+
+**跑的是 2.0.4 或更早的版本，可能压根看不到那个按钮。** 这是老版本页面自己的毛病，2.0.5 已经修好；但老版本靠界面升不上来，得在服务器上执行一次下面这三条（`你的面板密码` 换成真的，管理员用户名不是 `admin` 的也改一下）：
+
+```sh
+curl -s -c /tmp/ck --data-urlencode "username=admin" --data-urlencode "password=你的面板密码" http://127.0.0.1:8888/login -o /dev/null -w "登录 %{http_code}\n"
+curl -s -b /tmp/ck -X POST -H "X-Sanyi-Confirm: 1" http://127.0.0.1:8888/api/update/apply
+sleep 90; curl -s http://127.0.0.1:8888/healthz
+```
+
+第一条回 `登录 302` 是登进去了；第二条回 `{"code":0, ..., "from":"2.0.3", "to":"2.0.5"}` 是开始装了；等一分多钟第三条回 `ok 2.0.5`，就升好了，浏览器刷新一下就是新版。
+
+几个提醒：端口不是 8888 的（装的时候用 `-port` 改过）把地址一起改掉；升级那几十秒面板打不开是正常的，别重复点；老版本升完会在面板目录留一个 `web.old`，几百 KB，删了没事；用完 `rm -f /tmp/ck` 把登录凭据清掉。
+
+---
+
 ## 长啥样
 
 <table>
