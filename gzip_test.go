@@ -130,7 +130,14 @@ func TestSiteConfHasStaticCache(t *testing.T) {
 		t.Fatal("站点配置第一行应该是版本标记")
 	}
 	if !strings.Contains(conf, "expires 7d;") {
-		t.Fatal("缺静态缓存过期时间")
+		t.Fatal("缺图片/字体的长缓存")
+	}
+	// 样式和脚本必须短缓存：站长改完样式刷不出来会当成面板坏了。
+	if !strings.Contains(conf, "expires 1h;") {
+		t.Fatal("样式和脚本该只存 1 小时，改完要能立刻看到变化")
+	}
+	if strings.Contains(conf, "\\.(css|js|woff") {
+		t.Fatal("css/js 不该跟图片混在同一条长缓存规则里")
 	}
 	for _, ext := range []string{"jpg", "png", "css", "js", "woff2"} {
 		if !strings.Contains(conf, ext) {
