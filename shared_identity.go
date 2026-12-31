@@ -35,6 +35,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -87,6 +88,38 @@ func sharedIdentitySites() []Site {
 			continue
 		}
 		out = append(out, s)
+	}
+	return out
+}
+
+// sharedSitesStale 共用身份的站里，根目录属主还不是 sw_shared 的那些。
+//
+// 为什么要看属主：池已经换了身份、属主还没交的站，症状是"站能打开、后台上传
+// 报无法创建目录"——只池文件说"拆完了"会把这种半成品当成做完了。
+// 只看根目录不递归：交属主是一趟整树走的，根对了树就对了；之后站里新产生的
+// 文件是 PHP 自己写的，属主天生就是它。
+func sharedSitesStale() []Site {
+	var out []Site
+	uid := 0
+	if u, err := sisoLookup(sisoSharedUser); err == nil && u != nil {
+		uid, _ = strconv.Atoi(u.Uid)
+	}
+	for _, st := range sharedIdentitySites() {
+		root := siteDocRoot(st)
+		if root == "" {
+			continue
+		}
+		fi, err := os.Stat(root)
+		if err != nil {
+			continue // 目录不在（台账残留），跳过，别把它算成"还没交"
+		}
+		sys, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok {
+			continue
+		}
+		if int(sys.Uid) != uid {
+			out = append(out, st)
+		}
 	}
 	return out
 }
@@ -428,8 +461,8 @@ func apiSitesSharedIdentity(w http.ResponseWriter, r *http.Request) {
 		okJSON(w, map[string]any{"started": false, "reason": "这台机器还没装 PHP，没有要拆的"}, "ok")
 		return
 	}
-	if sharedIdentityState() == "split" && len(sharedIdentitySites()) == 0 {
-		okJSON(w, map[string]any{"started": false, "reason": "PHP 已经在用自己的身份跑了，没有要改的"}, "ok")
+	if sharedIdentityState() == "split" && len(sharedSitesStale()) == 0 {
+		okJSON(w, map[string]any{"started": false, "reason": "PHP 已经在用自己的身份跑了，网站文件也都交过去了，没有要改的"}, "ok")
 		return
 	}
 	if !startBGJob(sharedIdentityJob, "shared-identity", "拆共享运行身份",

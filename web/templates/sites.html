@@ -363,7 +363,7 @@ async function editSite(id) {
         hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「SSL 证书」申请" },
       { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: String(s.isolated || 0), advanced: true,
         options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
-        hint: "开了 PHP 才有用。选「要」之后这个站的小账本（配置文件里有数据库密码）别的网站读不到；勾了「要」的站之间彼此也看不见。还留在「不要」的站是大家共用一个身份，能读到勾了「要」的站的配置——要真防住，本站和邻居都得勾上。改完保存会当场给它建独立身份，慢一两秒" },
+        hint: "开了 PHP 才有用。选「要」之后这个站跑在自己的账号下，别的网站（包括共用身份的那些）都读不到它的配置文件（里面有数据库密码）。还留在「不要」的站是大家共用一个身份，这些站之间彼此能读。改完保存会当场给它建独立身份，慢一两秒" },
       // 自动备份：给网站文件兜底。默认关，理由写在字段说明里——整站包很占盘。
       { name: "adv_auto_backup", label: "自动备份", type: "select", value: String(ab.auto_backup || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要，到点自己备一份" }],
@@ -464,7 +464,7 @@ async function openAddSite() {
         options: phpOptions(), hint: "上面选了「要」才生效。本机装了几个版本就列几个，没装的不会出现" },
       { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: "1", advanced: true,
         options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
-        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。<b>勾了「要」的站之间彼此看不见</b>；还留在「不要」的站是大家共用一个身份，它们能读到勾了「要」的站的配置文件——要真防住，本站和邻居都得勾上。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
+        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。<b>勾了「要」的站之间彼此看不见，共用身份的站也读不到它</b>；还留在「不要」的站是大家共用一个身份，这些站之间彼此能读，可以在「设置 → 安全体检」里一次把它们全拆开。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
       { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
     ].concat(ownerField),
     onSubmit: async (data) => {
