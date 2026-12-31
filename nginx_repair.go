@@ -6,6 +6,7 @@ package main
 // 手写的、别的工具的、已经完整的，一个都不动。
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
@@ -145,11 +146,17 @@ func repairSiteConfsOnBoot() {
 		db.logOp("系统", "重建独立运行环境", fmt.Sprintf("重建 %d 个（台账勾了独立、机器上没有池：搬机或恢复备份常见）", iso))
 	}
 	fixed, failed := repairSiteConfs()
-	if fixed == 0 && failed == 0 {
-		return
+	if fixed > 0 || failed > 0 {
+		log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段或站点日志）", fixed, failed)
+		db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段或站点日志）", fixed, failed))
 	}
-	log.Printf("启动自检：补齐了 %d 份站点配置，%d 份没补成（老配置缺 .php 拦截段或站点日志）", fixed, failed)
-	db.logOp("系统", "补齐站点配置", fmt.Sprintf("补上 %d 份，失败 %d 份（老配置缺 .php 拦截段或站点日志）", fixed, failed))
+	// 系统目录那份跟面板目录那份对不上（升级时发布半途失败、被手工改过、换机只恢复了
+	// 数据目录）：以面板目录为准重发。排在"补老配置"后面——先补正文，再对系统，
+	// 顺序反了会把刚补好的正文跟系统里的老文件判成不一致，白 reload 一次。
+	if sfix, sfail := syncSystemConfs(); sfix > 0 || sfail > 0 {
+		log.Printf("启动自检：把 %d 份站点配置重新发到系统 nginx，%d 份没发成", sfix, sfail)
+		db.logOp("系统", "重发站点配置", fmt.Sprintf("重发 %d 份，失败 %d 份（系统目录里的那份和面板里的对不上）", sfix, sfail))
+	}
 }
 
 // ensureSiteConfs 台账里有站、配置却不在了的，补一份。
@@ -374,4 +381,42 @@ func portsContain(ports []int, want int) bool {
 		}
 	}
 	return false
+}
+
+// syncSystemConfs 让系统 nginx 目录里的站点配置跟面板目录里那份对齐。
+//
+// 补的是"面板这边已经是最新的、系统那边还是老的/没了"这一种：升级时发布半途失败、
+// 有人手工改过 /etc/nginx/conf.d 里的面板文件、换机后从备份只恢复了数据目录。
+// 不补的话，面板的加固只写在数据目录里，机器上跑的还是老配置——看着改了，实际没生效。
+//
+// 只处理"台账里正常运行"的站；内容一样就跳过，不在启动时无谓地 reload nginx。
+func syncSystemConfs() (fixed int, failed int) {
+	if DemoMode {
+		return 0, 0
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+	for _, s := range sites {
+		if s.Name == "" || s.Status != 1 {
+			continue
+		}
+		local := filepath.Join(nginxConfDir(), s.Name+".conf")
+		// #nosec G304 -- local 是「数据目录/nginx/站点名.conf」，站点名已由 safeToken 把关
+		want, err := os.ReadFile(local)
+		if err != nil {
+			continue // ensureSiteConfs 负责"压根没有"的那种
+		}
+		// #nosec G304 -- 目标路径由固定目录 + 校验过的站点名拼出
+		got, gerr := os.ReadFile(systemNginxConf(s.Name))
+		if gerr == nil && bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(want)) {
+			continue
+		}
+		if perr := publishNginx(s.Name, local); perr != nil {
+			failed++
+			continue
+		}
+		fixed++
+	}
+	return fixed, failed
 }
