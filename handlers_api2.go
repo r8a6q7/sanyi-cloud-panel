@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ---------- 文件 ----------
@@ -1690,6 +1691,9 @@ func apiSettingsGet(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, resp, "ok")
 }
 
+// 面板名会印在每页标题、侧栏和通知里，长度总得有个头。
+const panelNameMaxLen = 60
+
 func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
 	// 只读期间这个接口只认一件事：把它自己关掉。要是放开了改别的字段，
@@ -1705,6 +1709,12 @@ func apiSettingsPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name := strings.TrimSpace(strVal(m, "panel_name")); name != "" {
+		// 面板名会出现在每个页面的标题、侧栏和 IM 通知里，长度得有个头。
+		// 之前只挡空值，有人写过上万字符，之后每渲染一页都得背着它。
+		if utf8.RuneCountInString(name) > panelNameMaxLen {
+			failJSON(w, fmt.Sprintf("面板名太长了，%d 个字以内（现在 %d 个）——它会印在每页标题和侧栏上", panelNameMaxLen, utf8.RuneCountInString(name)), 1)
+			return
+		}
 		db.setSetting("panel_name", name)
 	}
 	// 档位本身不设闸门：设成「只看不动」以后还得能改回来，否则面板就锁死了。

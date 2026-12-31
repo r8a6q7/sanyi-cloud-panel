@@ -477,7 +477,7 @@
         <div class="card-body">
           <div class="settings-group">
             <h3>想改名字就改这里</h3>
-            <div class="field"><label>面板名称</label><input id="set-name" value="{{.PanelName}}"></div>
+            <div class="field"><label>面板名称</label><input id="set-name" maxlength="60" value="{{.PanelName}}"><span class="form-desc">最多 60 个字。这个名字会印在每页标题、侧栏和通知里。</span></div>
             <button class="btn btn-primary" onclick="savePanel()">保存面板信息</button>
           </div>
         </div>
