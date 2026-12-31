@@ -400,3 +400,43 @@ func TestClientHelpButtonOnPages(t *testing.T) {
 		}
 	}
 }
+
+// 章号也能取到内容：第 4 章界面地图没有 ### 小节，以前 topic=4 直接被判"没有这一节"，
+// 等于把整章正文（菜单对照表）对 AI 藏了。现在按章号回整章。
+func TestAPIHelpByChapterNumber(t *testing.T) {
+	w := httptest.NewRecorder()
+	apiHelp(w, httptest.NewRequest("GET", "/api/help?topic=4", nil))
+	var ch struct {
+		Code int `json:"code"`
+		Data struct {
+			Kind      string           `json:"kind"`
+			Title     string           `json:"title"`
+			IntroHTML string           `json:"intro_html"`
+			Sections  []map[string]any `json:"sections"`
+			Note      string           `json:"note"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &ch); err != nil {
+		t.Fatalf("章号不是 JSON：%s", w.Body.String())
+	}
+	if ch.Code != 0 || ch.Data.Kind != "chapter" {
+		t.Fatalf("章号 4 应该回整章：%s", w.Body.String())
+	}
+	if !strings.Contains(ch.Data.Title, "界面地图") {
+		t.Fatalf("章标题不对：%q", ch.Data.Title)
+	}
+	// 章首那段必须真的带正文（菜单对照表在里面），不能只回一个标题。
+	if !strings.Contains(ch.Data.IntroHTML, "菜单名") || len(ch.Data.IntroHTML) < 300 {
+		t.Fatalf("章首正文太短或没内容：%d 字", len(ch.Data.IntroHTML))
+	}
+	if ch.Data.Note == "" {
+		t.Fatalf("整章返回要说明这是整章，不然 AI 会以为漏了小节")
+	}
+
+	// 真没有的编号仍然要说人话，不能因为加了章号回退就一律放行。
+	w = httptest.NewRecorder()
+	apiHelp(w, httptest.NewRequest("GET", "/api/help?topic=99", nil))
+	if !strings.Contains(w.Body.String(), "没有") {
+		t.Fatalf("不存在的章号应该给一句人话：%s", w.Body.String())
+	}
+}

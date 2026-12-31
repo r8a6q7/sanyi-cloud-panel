@@ -747,6 +747,16 @@ func pathSelfLocked(method, path string) bool {
 // storeGuard：面板数据是内存切片 + JSON 落盘，多请求并发读写会触发
 // "concurrent map read and map write" 直接崩进程，或写坏数据。
 // 统一用读写锁包住整个 mux：GET/HEAD 走读锁（可并发），写请求串行。
+// isStaticAsset 判断这条请求是不是纯静态文件：不读台账、不写台账，可以不进全局锁。
+// 只放两类：/static/ 下的一切（含说明书截图 /static/help/），和站点图标兜底。
+// 注意 /brand/logo 不算：它要去设置里查有没有上传白标 logo，得走锁。
+func isStaticAsset(path string) bool {
+	if strings.HasPrefix(path, "/static/") {
+		return true
+	}
+	return path == "/favicon.ico"
+}
+
 func storeGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 先给"自己管锁"的请求打标，apiAuth 据此决定要不要自己拿读锁。
@@ -759,6 +769,14 @@ func storeGuard(next http.Handler) http.Handler {
 		//    自检会卡在它自己持有的写锁上，非死即超时；
 		// 2) 外部监控探活也不该被面板的长写操作（建站、备份）连带卡死。
 		if r.URL.Path == "/healthz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 静态资源（css / js / 说明书截图 / 站点图标）一个字节都不碰台账，没有理由排队。
+		// 它们以前也拿读锁，而且是"进锁 → 读文件 → 往慢客户端写"整段不撒手：
+		// 测试机日志里 `GET /static/help/xxx.png` 占着锁 1.5~3.4 秒，说明书一开就十几张，
+		// 这期间任何保存动作都得在外面等。读锁能并发、写锁不能，所以真正被堵的是写请求。
+		if isStaticAsset(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1355,6 +1373,13 @@ func newServer() *http.ServeMux {
 	})
 	// 使用说明里的截图：跟说明书一起编在二进制里，不靠 web 目录，
 	// 所以换机器、只换程序都不会看到一排裂图。
+	// 有些浏览器（尤其直接打开接口地址、老内核、收藏栏）不看页面里的 <link rel="icon">，
+	// 上来就请求 /favicon.ico。以前这里回 404，白记一条错；现在直接给同一个 svg。
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFile(w, r, filepath.Join(StaticDir, "img", "logo.svg"))
+	})
 	mux.HandleFunc("GET /static/help/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		http.StripPrefix("/static/help/", http.FileServer(http.FS(helpShots))).ServeHTTP(w, r)

@@ -663,6 +663,34 @@ func handleClientHelp(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "client_help", pd)
 }
 
+// helpChapterByKey 按章号找一章（"4"、"13"）。留着给那几章没有 ### 小节的书：
+// 目录里它们 sections 是空，内容却都在章首那段（第 4 章的菜单对照表就是）。
+func helpChapterByKey(book *helpBook, key string) *helpChapter {
+	for _, ch := range book.Chapters {
+		if ch.Key == key {
+			return ch
+		}
+	}
+	return nil
+}
+
+// helpChapterView 把整章包成给 AI 的返回：章首原文（HTML）+ 小节清单 + 原文正文。
+// 只认章号，不认 "4.1" 这种小节号——小节号由上面的 byKey 处理。
+func helpChapterView(ch *helpChapter) map[string]any {
+	secs := make([]map[string]any, 0, len(ch.Sections))
+	for _, s := range ch.Sections {
+		secs = append(secs, map[string]any{"topic": s.Key, "title": s.Title})
+	}
+	return map[string]any{
+		"topic":      ch.Key,
+		"kind":       "chapter",
+		"title":      ch.Title,
+		"intro_html": string(ch.Intro),
+		"sections":   secs,
+		"note":       "这是整章：这一章没有单独的小节编号，章首这段就是全文；下面 sections 里的小节可以按 topic 再取原文。",
+	}
+}
+
 // apiHelp 给 AI 用：不带参数给章节目录，带 topic 给那一节原文，带 q 给搜索结果。
 func apiHelp(w http.ResponseWriter, r *http.Request) {
 	book := loadHelpBook()
@@ -685,6 +713,12 @@ func apiHelp(w http.ResponseWriter, r *http.Request) {
 	}
 	s, ok := book.byKey[topic]
 	if !ok {
+		// 章号（"4"）不是小节号：第 4 章界面地图这类章没有 ### 小节，
+		// 内容全在章首那段。以前这里直接报"没有这一节"，等于把整章内容对 AI 藏了。
+		if ch := helpChapterByKey(book, topic); ch != nil {
+			okJSON(w, helpChapterView(ch), "")
+			return
+		}
 		failJSON(w, "说明书里没有「"+topic+"」这一节。先不带 topic 拉一次目录看看有哪些", codeNotFound)
 		return
 	}
@@ -740,6 +774,9 @@ var mcpHelpTools = []mcpTool{
 			}
 			s, ok := book.byKey[topic]
 			if !ok {
+				if ch := helpChapterByKey(book, topic); ch != nil {
+					return helpChapterView(ch), nil
+				}
 				return nil, fmt.Errorf("说明书里没有「%s」这一节，先不带参数拉一次目录", topic)
 			}
 			return map[string]any{"topic": s.Key, "title": s.Title, "text": s.Raw}, nil
