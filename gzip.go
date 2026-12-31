@@ -3,6 +3,7 @@ package main
 import (
 	"compress/gzip"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -34,14 +35,22 @@ type gzipWriter struct {
 	decided bool
 }
 
-func (w *gzipWriter) WriteHeader(code int) {
+// gzipMinBytes 小于这个长度的响应不压。
+//
+// 压一压是有固定开销的：gzip 头、尾各十几个字节。几十字节的小响应（重定向页、
+// 一句 {"code":0}）压完往往比原文还大——省流量变成多花钱。
+const gzipMinBytes = 1024
+
+// decide 真正决定这一次压不压，并且只决定一次。
+func (w *gzipWriter) decide(compress bool, code int) {
 	if w.decided {
 		return
 	}
 	w.decided = true
 	h := w.Header()
 	// 下载和流式响应一律不压：附件本来就要原样落盘，日志流压了还要等缓冲。
-	if h.Get("Content-Encoding") == "" &&
+	if compress &&
+		h.Get("Content-Encoding") == "" &&
 		h.Get("Content-Disposition") == "" &&
 		compressibleType(h.Get("Content-Type")) {
 		h.Del("Content-Length")
@@ -52,13 +61,23 @@ func (w *gzipWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
+func (w *gzipWriter) WriteHeader(code int) {
+	// 走到这里还知道长度的（handler 自己设了 Content-Length），小了就不压。
+	size := w.Header().Get("Content-Length")
+	small := false
+	if n, err := strconv.Atoi(size); err == nil && n < gzipMinBytes {
+		small = true
+	}
+	w.decide(!small, code)
+}
+
 func (w *gzipWriter) Write(p []byte) (int, error) {
 	if !w.decided {
 		// handler 没显式设类型时按内容猜一个（Go 自己也会这么干，只是在那之前我们就得决定压不压）。
 		if w.Header().Get("Content-Type") == "" && len(p) > 0 {
 			w.Header().Set("Content-Type", http.DetectContentType(p))
 		}
-		w.WriteHeader(http.StatusOK)
+		w.decide(len(p) >= gzipMinBytes, http.StatusOK)
 	}
 	if w.gz != nil {
 		return w.gz.Write(p)

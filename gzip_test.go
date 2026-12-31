@@ -148,3 +148,36 @@ func TestSiteConfHasStaticCache(t *testing.T) {
 		t.Fatal("没有版本行的老配置应该被判成旧版本")
 	}
 }
+
+// 小的响应（重定向页、一句 JSON）压完反而更大，不该压。
+func TestGzipSkipsTinyBody(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write([]byte("请先登录"))
+	}))
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Encoding") == "gzip" {
+		t.Fatalf("11 字节的响应不该压：%s", rec.Header().Get("Content-Encoding"))
+	}
+}
+
+// 显式给了 Content-Length 且很小的，也不压。
+func TestGzipSkipsTinyWithLength(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	body := []byte("{\"code\":0}")
+	h := gzipText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+		w.Write(body)
+	}))
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Encoding") == "gzip" {
+		t.Fatal("10 字节且带 Content-Length 的响应不该压")
+	}
+}
