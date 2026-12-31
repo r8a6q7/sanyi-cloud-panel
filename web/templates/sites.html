@@ -324,7 +324,7 @@ async function editSite(id) {
       // 自动备份：给网站文件兜底。默认关，理由写在字段说明里——整站包很占盘。
       { name: "adv_auto_backup", label: "自动备份", type: "select", value: String(ab.auto_backup || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要，到点自己备一份" }],
-        hint: "开着就按下面的周期把整站文件连它自己的数据库打成一个包，只留最近几份。默认每天凌晨 4:30——那个点没人访问，打包读文件不会跟访客抢。" + (abStat ? "现在：" + abStat : "") },
+        hint: "开着就按下面的周期把整站文件连它自己的数据库打成一个包，只留最近几份。默认每天凌晨 4:30——那个点没人访问，打包读文件不会跟访客抢。" + (ab.auto_backup && abStat ? "现在：" + abStat : "") },
       { name: "adv_auto_backup_timing", label: "多久备一次", value: ab.auto_backup_timing || "30 4 * * *", advanced: true,
         hint: "按「分 时 日 月 周」五段写：每天凌晨 4:30 是 30 4 * * *，每 6 小时一次是 0 */6 * * *，每周一凌晨 3 点是 0 3 * * 1" },
       { name: "adv_auto_backup_keep", label: "自动备份留几份", type: "select", value: String(ab.auto_backup_keep || 3), advanced: true,
