@@ -1242,6 +1242,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		siteDocRoot(next) != siteDocRoot(orig) ||
 		next.PHPEnabled != orig.PHPEnabled ||
 		next.PHPVersion != orig.PHPVersion ||
+		next.Isolated != orig.Isolated ||
 		next.ForceHTTPS != orig.ForceHTTPS ||
 		next.PreferWWW != orig.PreferWWW ||
 		next.Adv != orig.Adv ||
@@ -1254,11 +1255,12 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	// 池文件按版本分目录放，不搬的话配置会指到一个没人听的 socket（502）；
 	// 关掉 PHP 还留着池和账号，等于在机器上攒垃圾，还占着容量账里的进程份额。
 	isoNote := ""
-	if next.Isolated == 1 {
-		switch {
-		case orig.Isolated == 0:
-			// 从共用身份改成独立：勾上就得当场建。以前这条漏了，用户关一次 PHP 再开回来，
-			// 面板嘴上答应、机器上什么都没建，站还在共用身份里跑——看着隔离、其实没有。
+	if next.Isolated == 1 && next.PHPEnabled == 1 {
+		// 判"盘上池文件在不在"，不判"台账变没变"。逐个状态打补丁漏得太容易：
+		// 关一次 PHP 再打开、从共用身份改过来、换过版本、搬过机器、手工删过池，
+		// 每一种都会走到"池不在"这个同一个事实上。这里建不起来就拒绝落账，
+		// 绝不留"台账说独立、机器上还共用"的状态——那种站看着安全，其实没有。
+		if !sisoInstalled(next.Name) {
 			if ierr := sisoInstall(next.Name, siteDocRoot(next), next.PHPVersion); ierr != nil {
 				siteCreateMu.Unlock()
 				failJSON(w, "这个站要跑在自己的身份上，专用环境没建起来："+
@@ -1269,11 +1271,8 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 				isoNote = "专用身份建好了，但有文件的属主没交过去（" + firstLine(oerr.Error()) +
 					"），站可能报 403；再保存一次会重试"
 			}
-		case next.PHPEnabled == 0:
-			if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
-				isoNote = "独立运行那套没撤干净（" + firstLine(derr.Error()) + "），下次打开这个站再保存一次会重试"
-			}
-		case next.PHPVersion != orig.PHPVersion:
+		} else if next.PHPVersion != orig.PHPVersion {
+			// 池在旧版本的目录里：不搬的话配置会指到一个没人听的 socket（502）
 			if rerr := sisoRebind(next.Name, siteDocRoot(next), orig.PHPVersion, next.PHPVersion); rerr != nil {
 				siteCreateMu.Unlock()
 				failJSON(w, "换 PHP 版本要把这个站独立运行的那套一起换过去，没换成："+
@@ -1282,11 +1281,10 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else if orig.Isolated == 1 && orig.PHPEnabled == 1 {
-		// 取消勾选：池和专用账号跟着撤，目录交回给网站用户，否则机器上攒一堆
-		// 没人用的系统账号和池文件，还占着容量账里的进程份额。
+		// 不再跑独立身份（关了 PHP，或取消了那个勾）：池和专用账号跟着撤，
+		// 目录交回给网站用户。留着就是攒垃圾，还占着容量账里的进程份额。
 		if derr := sisoDropPool(next.Name, orig.PHPVersion, siteDocRoot(next)); derr != nil {
-			isoNote = "改用共用身份了，但独立运行那套没撤干净（" + firstLine(derr.Error()) +
-				"），下次打开这个站再保存一次会重试"
+			isoNote = "独立运行那套没撤干净（" + firstLine(derr.Error()) + "），下次打开这个站再保存一次会重试"
 		}
 	}
 	if needPublish {
@@ -1474,6 +1472,19 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 		failJSON(w, "这个站点开着 PHP 但没定版本，先挑一个 PHP 版本", 1)
 		return Site{}, Site{}, false
 	}
+	// 独立运行身份建好之后也得能改：以前这一段只认识 php_enabled，用户把「独立」
+	// 关掉再打开，面板嘴上说改了，机器上什么都没动（台账里那个 1 从头到尾没变过）。
+	// 跟建站同一条规矩：只有开 PHP 的站才有意义。
+	if v, ok := m["isolated"]; ok {
+		want := intFromAny(v, 0)
+		if want > 0 && s.PHPEnabled == 1 {
+			s.Isolated = 1
+		} else {
+			s.Isolated = 0
+		}
+	}
+	// 关了 PHP 也只撤池，勾选本身留着：用户关一下 PHP 再打开，不该把这个站的
+	// 隔离设置顺手丢掉。池要不要撤由后面按"现在跑不跑 PHP"决定。
 	if v, ok := m["force_https"]; ok {
 		want := intFromAny(v, s.ForceHTTPS)
 		if want > 1 {
