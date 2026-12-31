@@ -1547,6 +1547,29 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 	if _, ok := m["adv_rewrite"]; ok {
 		s.Adv.Rewrite = strings.TrimSpace(strings.ReplaceAll(strVal(m, "adv_rewrite"), "\r\n", "\n"))
 	}
+	// 站点自动备份：开关、周期、留几份。三项都只在传了的时候改，
+	// 老页面、脚本只改个备注时不会把已经设好的自动备份顺手关掉。
+	if v, ok := m["adv_auto_backup"]; ok {
+		want := intFromAny(v, s.Adv.AutoBackup)
+		if want != 1 {
+			want = 0
+		}
+		s.Adv.AutoBackup = want
+	}
+	if _, ok := m["adv_auto_backup_timing"]; ok {
+		s.Adv.AutoBackupTiming = strings.TrimSpace(strVal(m, "adv_auto_backup_timing"))
+	}
+	if v, ok := m["adv_auto_backup_keep"]; ok {
+		s.Adv.AutoBackupKeep = intFromAny(v, s.Adv.AutoBackupKeep)
+	}
+	// 只在这站真的打开自动备份时才校验周期和份数：关着的站不该因为这两项
+	// 把用户改备注、改伪静态的表单一起挡回来。
+	if s.Adv.AutoBackup == 1 {
+		if why := siteAutoCheck(siteAutoTiming(s.Adv), siteAutoKeep(s.Adv)); why != "" {
+			failJSON(w, why, 1)
+			return Site{}, Site{}, false
+		}
+	}
 	// 三项一起预检：不合格现在就说人话，别等发布到 nginx 才回一句看不懂的错。
 	// 这一步还没落账，改坏了也不进台账。
 	if _, _, aerr := siteAdvConf(s.Adv, strings.TrimSpace(s.Domain)); aerr != nil {

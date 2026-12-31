@@ -196,6 +196,9 @@ func main() {
 	// 数据库定时备份：按每个库配的周期自己跑，不用系统 cron 掺和。
 	startDBBackupLoop()
 
+	// 站点自动备份：给网站文件兜底，到点自己备一份，只留最近几份。
+	startSiteAutoBackupLoop()
+
 	// 到期巡检：到期自动换提示页、续费自动恢复。
 	startExpiryLoop()
 
