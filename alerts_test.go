@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -622,5 +623,49 @@ func TestQuietHoldsOnlyAutoRound(t *testing.T) {
 	}
 	if got := loadAlertState(); len(got.Records) == 0 {
 		t.Fatal("发出去以后状态该记上，否则下一轮同一个问题还会再喊一遍")
+	}
+}
+
+// 告警设置一次带多个字段时，有一项不合法就得整体不生效。
+// 以前是边验边写：磁盘线写进去了、端口报错，用户看到"保存失败"，刷新却见一半生效。
+func TestAlertsSaveAllOrNothing(t *testing.T) {
+	guardStore(t, map[string]string{})
+	stores := []string{"alert_enabled", "alert_disk_percent", "alert_mail_port"}
+	old := map[string]string{}
+	for _, k := range stores {
+		old[k] = db.getSetting(k)
+	}
+	t.Cleanup(func() {
+		for k, v := range old {
+			db.setSetting(k, v)
+		}
+	})
+
+	rec := httptest.NewRecorder()
+	apiAlertsSave(rec, roSession(httptest.NewRequest("POST", "/api/alerts",
+		strings.NewReader(`{"enabled":false,"disk_percent":"80","mail_port":"70000"}`))))
+	m := guardResp(t, rec)
+	if m["code"] == float64(0) {
+		t.Fatalf("端口越界应该整体拒掉：%s", rec.Body.String())
+	}
+	if msg, _ := m["msg"].(string); !strings.Contains(msg, "什么都没改") {
+		t.Fatalf("提示里得写清没改：%q", msg)
+	}
+	if db.getSetting("alert_disk_percent") == "80" {
+		t.Fatal("磁盘线不该被写进去")
+	}
+	if db.getSetting("alert_enabled") == "0" && old["alert_enabled"] != "0" {
+		t.Fatal("开关不该被写进去")
+	}
+
+	// 全合法：一起生效
+	rec = httptest.NewRecorder()
+	apiAlertsSave(rec, roSession(httptest.NewRequest("POST", "/api/alerts",
+		strings.NewReader(`{"enabled":false,"disk_percent":"80","mail_port":"465"}`))))
+	if m := guardResp(t, rec); m["code"] != float64(0) {
+		t.Fatalf("合法组合应该过：%s", rec.Body.String())
+	}
+	if db.getSetting("alert_disk_percent") != "80" || db.getSetting("alert_mail_port") != "465" {
+		t.Fatal("合法组合没写进去")
 	}
 }

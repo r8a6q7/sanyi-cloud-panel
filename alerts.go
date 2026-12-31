@@ -1123,87 +1123,96 @@ func apiAlerts(w http.ResponseWriter, r *http.Request) {
 
 func apiAlertsSave(w http.ResponseWriter, r *http.Request) {
 	m := jsonBody(r)
+	// 跟面板设置一个道理：一次可能带一大堆字段，以前边验边写，
+	// 中间第 4 项不合格就 return，前 3 项已经进台账——用户看到"保存失败"，
+	// 刷新却发现一半生效了，不知道该信哪一句。现在先全部验完攒进 writes，
+	// 有一项不过就整体拒绝、一个字节不动，全过才一次性落库。
+	writes := map[string]string{}
 	if v, ok := m["enabled"]; ok {
 		if b, ok := v.(bool); ok {
 			if b {
-				db.setSetting("alert_enabled", "1")
+				writes["alert_enabled"] = "1"
 			} else {
-				db.setSetting("alert_enabled", "0")
+				writes["alert_enabled"] = "0"
 			}
 		}
 	}
 	if v := strings.TrimSpace(strVal(m, "disk_percent")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 50 || n > 99 {
-			failJSON(w, "磁盘提醒线要在 50 到 99 之间", 1)
+			failJSON(w, "磁盘提醒线要在 50 到 99 之间；这一次什么都没改", 1)
 			return
 		}
-		db.setSetting("alert_disk_percent", strconv.Itoa(n))
+		writes["alert_disk_percent"] = strconv.Itoa(n)
 	}
 	if v := strings.TrimSpace(strVal(m, "cert_days")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 90 {
-			failJSON(w, "证书提前提醒天数要在 1 到 90 之间", 1)
+			failJSON(w, "证书提前提醒天数要在 1 到 90 之间；这一次什么都没改", 1)
 			return
 		}
-		db.setSetting("alert_cert_days", strconv.Itoa(n))
+		writes["alert_cert_days"] = strconv.Itoa(n)
 	}
 	if _, ok := m["quiet"]; ok {
 		q := strings.TrimSpace(strVal(m, "quiet"))
 		if q == "" {
-			db.setSetting(alertQuietKey, "")
+			writes[alertQuietKey] = ""
 		} else {
 			st, en, ok := parseQuiet(q)
 			if !ok {
-				failJSON(w, "免打扰时段要写成「23:00-07:00」这样，起点和终点不能一样；不分免打扰就留空", 1)
+				failJSON(w, "免打扰时段要写成「23:00-07:00」这样，起点和终点不能一样；不分免打扰就留空；这一次什么都没改", 1)
 				return
 			}
 			// 存回规范样子：7:0 这种草稿也归一成 07:00
-			db.setSetting(alertQuietKey, clockText(st)+"-"+clockText(en))
+			writes[alertQuietKey] = clockText(st) + "-" + clockText(en)
 		}
 	}
 	if _, ok := m["webhook"]; ok {
 		hook := strings.TrimSpace(strVal(m, "webhook"))
 		if hook != "" && !strings.HasPrefix(hook, "https://") && !strings.HasPrefix(hook, "http://") {
-			failJSON(w, "webhook 地址要以 http:// 或 https:// 开头（从机器人设置里复制那个完整网址）", 1)
+			failJSON(w, "webhook 地址要以 http:// 或 https:// 开头（从机器人设置里复制那个完整网址）；这一次什么都没改", 1)
 			return
 		}
-		db.setSetting("alert_webhook", hook)
+		writes["alert_webhook"] = hook
 	}
 	// 邮件：传了字段才改，空字符串表示"清空"，密码留空表示"不改"
 	for _, k := range []string{"alert_mail_server", "alert_mail_user", "alert_mail_to", "alert_mail_from"} {
 		short := strings.TrimPrefix(k, "alert_mail_")
 		if _, ok := m[short]; ok {
-			db.setSetting(k, strings.TrimSpace(strVal(m, short)))
+			writes[k] = strings.TrimSpace(strVal(m, short))
 		}
 	}
 	if _, ok := m["mail_port"]; ok {
 		p := strings.TrimSpace(strVal(m, "mail_port"))
 		if p != "" {
 			if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
-				failJSON(w, "邮件端口不对", 1)
+				failJSON(w, "邮件端口不对；这一次什么都没改", 1)
 				return
 			}
 		}
-		db.setSetting("alert_mail_port", p)
+		writes["alert_mail_port"] = p
 	}
 	if _, ok := m["mail_mode"]; ok {
 		mode := strings.ToLower(strings.TrimSpace(strVal(m, "mail_mode")))
 		switch mode {
 		case "", "ssl", "starttls", "plain":
-			db.setSetting("alert_mail_mode", mode)
+			writes["alert_mail_mode"] = mode
 		default:
-			failJSON(w, "加密方式只有三种：SSL、STARTTLS、不加密", 1)
+			failJSON(w, "加密方式只有三种：SSL、STARTTLS、不加密；这一次什么都没改", 1)
 			return
 		}
 	}
 	if v, ok := m["mail_pass"]; ok {
 		if s, _ := v.(string); s != "" {
-			db.setSetting("alert_mail_pass", s)
+			writes["alert_mail_pass"] = s
 		}
 	}
 	if b, _ := m["mail_pass_clear"].(bool); b {
-		db.setSetting("alert_mail_pass", "")
+		writes["alert_mail_pass"] = ""
+	}
+	// 校验都过了，这里才开始动台账
+	for k, v := range writes {
+		db.setSetting(k, v)
 	}
 	db.logOp(sessionOf(r).Username, "修改告警设置", "")
 	okJSON(w, nil, "告警设置已保存")
