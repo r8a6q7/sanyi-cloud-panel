@@ -180,6 +180,40 @@ func runSecurityChecks() []secCheck {
 		})
 	}
 
+	// 6) PHP 跟网页服务器是不是同一个身份
+	//
+	// 这条不是理论风险：同一个系统账号意味着任何一个共用身份的站里被塞了一句
+	// exec("cat .../别人站/wp-config.php")，读的就是"自己的文件"——库密码在里面。
+	// 而且隔离站的目录要让网页服务器递文件，属组是 nginx；共享池也是 nginx，
+	// 隔离就漏了这一边。拆开之后两边才各是各的。
+	switch sharedIdentityState() {
+	case "none":
+		out = append(out, secCheck{
+			Key: "phpuser", Title: "PHP 跑在哪个账号下", Status: "ok",
+			Detail: "这台机器还没装 PHP，没有这个担心。装上之后面板会在这里告诉你。", Fix: "",
+		})
+	case "split":
+		out = append(out, secCheck{
+			Key: "phpuser", Title: "PHP 跑在哪个账号下", Status: "ok",
+			Detail: "PHP 跑在自己的专用账号（" + sisoSharedUser + "）里，跟网页服务器分开了。网站照常打开，代码拿不到网页服务器能读的东西。", Fix: "",
+		})
+	case "loose":
+		n := len(sharedIdentitySites())
+		if n > 0 {
+			out = append(out, secCheck{
+				Key: "phpuser", Title: "PHP 跑在哪个账号下", Status: "risk",
+				Detail: strconv.Itoa(n) + " 个开 PHP 的网站，代码跟网页服务器跑在同一个系统账号下。任何一个站被人挂了马，就能读到网页服务器能读的一切；这些站之间也互相读得到。",
+				Fix:    "点下面的按钮，把 PHP 换成一个不能登录的专用账号。整机只做一次，网站不停，之后新建的站自动沿用。",
+			})
+		} else {
+			out = append(out, secCheck{
+				Key: "phpuser", Title: "PHP 跑在哪个账号下", Status: "warn",
+				Detail: "PHP 的进程池现在跟网页服务器用同一个账号。眼下没有网站开着 PHP，所以还没什么可读的——但第一个 PHP 站建起来就是这个状态。",
+				Fix:    "点下面的按钮先把它分开，以后建站就省心。整机只做一次，网站不停。",
+			})
+		}
+	}
+
 	return out
 }
 

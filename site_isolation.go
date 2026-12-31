@@ -528,7 +528,9 @@ func sisoInstall(siteName, root, phpVer string) error {
 			_ = os.RemoveAll(sisoSiteLogDir(siteName))
 		}
 	}()
-	acc := webUserInfo()
+	// socket 要让网页服务器连得上，所以这里问的是"网页服务器是谁"，不是"PHP 是谁"。
+	// 两个身份已经分开了，问错就把 socket 交给 PHP 自己，nginx 连不上——全站 502。
+	acc := webServerInfo()
 	nginxUser, nginxGroup := "nginx", "nginx"
 	if acc != nil {
 		nginxUser = acc.Name
@@ -732,9 +734,13 @@ func sisoOwnTree(root, siteName string) error {
 	if e1 != nil || e2 != nil {
 		return fmt.Errorf("站点用户 %s 的 uid/gid 读不出来", sisoUserName(siteName))
 	}
+	// 属组给网页服务器：静态文件要靠它递出去。
+	// 这里必须是 webServerInfo 而不是 webUserInfo：后者是 PHP 身份（共享池换上
+	// 独立身份之后就不再是 nginx 了），把目录属组给 PHP 自己的组，等于让
+	// "所有共用身份的站"又能读这一站，隔离就白做了。
 	ngid := gid
-	if acc := webUserInfo(); acc != nil {
-		ngid = acc.GID // 属组给 nginx：静态文件要靠它递出去
+	if acc := webServerInfo(); acc != nil {
+		ngid = acc.GID
 	}
 	var firstErr error
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
@@ -835,7 +841,7 @@ func chownSiteFile(siteName, p string) {
 			gid, e2 := strconv.Atoi(u.Gid)
 			if e1 == nil && e2 == nil {
 				ngid := gid
-				if acc := webUserInfo(); acc != nil {
+				if acc := webServerInfo(); acc != nil {
 					ngid = acc.GID
 				}
 				_ = os.Lchown(p, uid, ngid)

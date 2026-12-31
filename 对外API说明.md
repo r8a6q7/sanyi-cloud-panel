@@ -281,6 +281,8 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | --- | --- |
 | `POST /api/sites/isolate-all` | 把还开着 PHP、但没跑在自己身份上的站，一批改成各自独立（各自的系统账号 + 自己的 php-fpm 池 + 站点目录交给它自己）。只占坑就回话：`started` 告诉你起没起、`total` 是这一批要改几个；没有要改的回 `started:false` 加一句原因 |
 | `GET /api/sites/isolate-all/job` | 看这一批跑到哪了：`running`/`stage` 是进度，跑完 `result` 里逐站有账——`done` 是改好的站名，`failed` 每项带 `name` 和 `reason` |
+| `POST /api/sites/shared-identity` | 把 PHP 从一个「不能登录的专用系统账号」跑起来，跟网页服务器分开（整机一次的事）。只占坑就回话：`started` 说明起没起；没装 PHP 或已经拆过会回 `started:false` 加一句原因。网站不停 |
+| `GET /api/sites/shared-identity/job` | 看这一趟跑到哪了：`running`/`stage` 是进度；跑完 `result` 里有 `pools`（换了身份的池文件）、`sites`（属主交过去的站）、`failed`（每项 `name` + `reason`）和 `note`（这台机器没有 setfacl 时的兜底说明） |
 
 这一批是**一站一站**改的：某台失败只记在它自己名下，后面的照旧走完。失败的那台当场把池和账号撤掉、台账退回没独立，不会留「界面说独立、机器上还共用」的状态。改的过程中建站、改站、删站会排队等着（都在改同一批目录的属主），所以别在它跑的时候去建站。
 

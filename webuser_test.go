@@ -11,8 +11,8 @@ import (
 // 以前这里写死 www-data：旧面板是 www、OpenCloudOS 是 nginx，两边都 chown 失败，
 // 表现是"WordPress 装好了，但文件权限没改对"——站其实装好了，用户以为整块坏了。
 
-func TestDetectWebUserFindsRealAccount(t *testing.T) {
-	a := detectWebUser()
+func TestDetectWebServerFindsRealAccount(t *testing.T) {
+	a := webServerInfo()
 	if a == nil {
 		t.Skip("这台机器上没有 nginx/php 常用的运行用户，跳过")
 	}

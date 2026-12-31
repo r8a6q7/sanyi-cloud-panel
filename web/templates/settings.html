@@ -1606,8 +1606,57 @@ async function runSecCheck() {
         '<div style="font-weight:600;font-size:13.5px">' + Sanyi.esc(it.title) + '</div>' +
         '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:2px">' + Sanyi.esc(it.detail) + '</div>' +
         (it.fix ? '<div style="font-size:12.5px;color:var(--text-2);line-height:1.7;margin-top:4px">→ ' + Sanyi.esc(it.fix) + '</div>' : '') +
+        (it.key === "phpuser" && it.status !== "ok"
+          ? '<div class="mt-2"><button class="btn btn-sm" data-sec-act="split-php">把 PHP 拆成独立身份</button>' +
+            '<span class="sub" data-sec-stage="split-php"></span></div>'
+          : '') +
         '</div></div>';
     }).join("");
+
+    // 「把 PHP 拆成独立身份」：整机一次的事，点一下后台跑，页面轮询看进度。
+    // 事件委托挂一次就够，重复渲染不会叠监听。
+    if (!box.dataset.wired) {
+      box.dataset.wired = "1";
+      box.addEventListener("click", async function (ev) {
+        const btn = ev.target.closest('[data-sec-act="split-php"]');
+        if (!btn) return;
+        const st = box.querySelector('[data-sec-stage="split-php"]');
+        const idle = "把 PHP 拆成独立身份";
+        btn.disabled = true;
+        btn.textContent = "正在拆…";
+        if (st) st.textContent = "";
+        let r;
+        try { r = await Sanyi.api("/api/sites/shared-identity", "POST", {}); }
+        catch (e) {
+          btn.disabled = false; btn.textContent = idle;
+          if (st) st.textContent = (e && e.message) || "没起来";
+          return;
+        }
+        if (r && r.started === false) {
+          btn.disabled = false; btn.textContent = idle;
+          if (st) st.textContent = r.reason || "没有要改的";
+          return;
+        }
+        const timer = setInterval(async function () {
+          let j;
+          try { j = await Sanyi.api("/api/sites/shared-identity/job"); } catch (e) { return; }
+          if (j && j.running) {
+            if (st) st.textContent = j.stage || "正在拆…";
+            return;
+          }
+          clearInterval(timer);
+          btn.disabled = false;
+          btn.textContent = idle;
+          if (j && j.ok) {
+            if (st) st.textContent = j.stage || "拆好了";
+            Sanyi.toast("拆好了");
+            setTimeout(runSecCheck, 900);
+          } else if (st) {
+            st.textContent = (j && j.error) || "没成，看面板日志";
+          }
+        }, 1500);
+      });
+    }
   } catch (e) {
     sum.textContent = "没查成";
     box.innerHTML = '<div class="sub">' + Sanyi.esc(e.message || "查不了，刷新再试") + '</div>';

@@ -713,6 +713,11 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/sites/isolate-all" {
 		return true
 	}
+	// 把 PHP 从网页服务器身份里拆出来：同样只占坑就回话，活在后台上跑；
+	// 而且开头要读一遍台账和池文件，外层先拿写锁就会自锁。
+	if method == http.MethodPost && path == "/api/sites/shared-identity" {
+		return true
+	}
 	// 装 PHP 扩展：装包几分钟，现在丢后台任务，接口本身只做校验就回话。
 	if method == http.MethodPost && path == "/api/php/extensions" {
 		return true
@@ -1157,6 +1162,10 @@ func newServer() *http.ServeMux {
 	// 要几十秒，丢后台任务跑，接口只占坑。进度与结果走下面那个 GET。
 	mux.HandleFunc("POST /api/sites/isolate-all", apiAuth(adminOnly(apiSitesIsolateAll)))
 	mux.HandleFunc("GET /api/sites/isolate-all/job", apiAuth(adminOnly(apiSitesIsolateAllJob)))
+	// 把 PHP 从网页服务器身份里拆出来（只做一次，机器级）：建 sw_shared、换共享池、
+	// 把共用身份那些站的文件属主交给它。慢活在后台，接口只占坑。
+	mux.HandleFunc("POST /api/sites/shared-identity", apiAuth(adminOnly(apiSitesSharedIdentity)))
+	mux.HandleFunc("GET /api/sites/shared-identity/job", apiAuth(adminOnly(apiSitesSharedIdentityJob)))
 	mux.HandleFunc("DELETE /api/sites/{id}", apiAuth(adminOnly(apiSitesDelete)))
 	mux.HandleFunc("PUT /api/sites/{id}", apiAuth(adminOnly(apiSitesUpdate)))
 	mux.HandleFunc("GET /api/sites/{id}/upstream", apiAuth(adminOnly(apiSiteUpstream)))
