@@ -163,6 +163,7 @@ func apiSitesList(w http.ResponseWriter, r *http.Request) {
 		out[i].DomainCN = domainDisplay(out[i].Domain)
 		// 顺带把证书状态带上，AI/脚本拿列表就能知道哪个站还没加锁
 		out[i].CertState, out[i].CertText = siteCertState(&out[i])
+		out[i].AdvText = siteAdvSummary(out[i].Adv)
 	}
 	okJSON(w, paginate(r, out), "ok")
 }
@@ -1218,6 +1219,7 @@ func apiSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		next.PHPVersion != orig.PHPVersion ||
 		next.ForceHTTPS != orig.ForceHTTPS ||
 		next.PreferWWW != orig.PreferWWW ||
+		next.Adv != orig.Adv ||
 		next.Status != orig.Status
 	// 第二段：发布 nginx 放在全局写锁外面——nginx -t、reload、再故意等 400ms 验真，
 	// 以前整段占着写锁，一个人改站全站页面等半秒。和建站、删站排同一队，
@@ -1442,6 +1444,34 @@ func siteEditForm(w http.ResponseWriter, r *http.Request, id int, m map[string]a
 		}
 		s.PreferWWW = want
 	}
+	// 进阶三项：防盗链、下载限速、自定义响应头。传了才改，没传保持原值——
+	// 这样老页面、脚本、MCP 只改个备注时，不会把用户设过的防盗链顺手清空。
+	if v, ok := m["adv_anti_leech"]; ok {
+		want := intFromAny(v, s.Adv.AntiLeech)
+		if want > 1 {
+			want = 1
+		}
+		if want == 1 && strings.TrimSpace(s.Domain) == "" {
+			failJSON(w, "这个站还没绑域名，防盗链会把你自己的页面也挡住（用 IP 打开时认不出是自己）。先绑上域名再开", 1)
+			return Site{}, Site{}, false
+		}
+		s.Adv.AntiLeech = want
+	}
+	if _, ok := m["adv_leech_allow"]; ok {
+		s.Adv.LeechAllow = strings.TrimSpace(strVal(m, "adv_leech_allow"))
+	}
+	if v, ok := m["adv_rate_kb"]; ok {
+		s.Adv.RateKB = intFromAny(v, s.Adv.RateKB)
+	}
+	if _, ok := m["adv_headers"]; ok {
+		s.Adv.Headers = strings.TrimSpace(strings.ReplaceAll(strVal(m, "adv_headers"), "\r\n", "\n"))
+	}
+	// 三项一起预检：不合格现在就说人话，别等发布到 nginx 才回一句看不懂的错。
+	// 这一步还没落账，改坏了也不进台账。
+	if _, _, aerr := siteAdvConf(s.Adv, strings.TrimSpace(s.Domain)); aerr != nil {
+		failJSON(w, aerr.Error(), 1)
+		return Site{}, Site{}, false
+	}
 	// 改归属：把站点分给某个站点管理员，或者收回自己名下（传 0）。
 	// 只管台账里的归属关系，不碰网站本身，改完对方刷新就能看见。
 	if v, ok := m["owner_id"]; ok {
@@ -1503,7 +1533,7 @@ func publishSiteEditErr(next Site) error {
 		return fmt.Errorf("%s", why)
 	}
 	conf, cerr := renderNginxConf(next.Name, next.Domain, siteDocRoot(next), sitePortOf(next),
-		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW, Sock: sitePHPSock(next)})
+		next.PHPEnabled, next.PHPVersion, next.ForceHTTPS == 1, nginxOpts{PreferWWW: next.PreferWWW, Sock: sitePHPSock(next), Adv: next.Adv})
 	if cerr != nil {
 		return cerr
 	}
@@ -1683,6 +1713,9 @@ type nginxOpts struct {
 	// Sock 这个站该用哪个 PHP socket。空 = 用全局那个（没隔离的站）。
 	// 隔离的站必须传自己的：不传就静悄悄退回共享池，页面上还写着"独立"。
 	Sock string
+	// Adv 站点进阶三项（防盗链、限速、响应头）。不传 = 三项都不加，
+	// 生成的配置与加这个能力之前一模一样。
+	Adv SiteAdv
 }
 
 func renderNginxConf(name, domain, root string, port int, php int, phpVer string, forceHTTPS bool, opts ...nginxOpts) (string, error) {
@@ -1697,6 +1730,17 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 		if ascii, derr := domainToASCII(domain); derr == nil && ascii != "" {
 			domain = ascii
 		}
+	}
+	// 进阶三项（防盗链、限速、响应头）在这里一次算好：哪项没设就是空串，
+	// 下面拼装时加进去等于没加。校验也在这里——配置要 reload 进系统，
+	// 少校验一处，坏的那一行就是整台机器 nginx -t 失败、所有站一起起不来。
+	advHead, advLoc := "", ""
+	if len(opts) > 0 {
+		h, l, aerr := siteAdvConf(opts[0].Adv, domain)
+		if aerr != nil {
+			return "", aerr
+		}
+		advHead, advLoc = h, l
 	}
 	phpBlock := ""
 	// 开了 PHP 时，找不到文件回退给 index.php，WordPress 伪静态才能用。
@@ -1867,10 +1911,12 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			"    " + idx + "\n" +
 			"    client_max_body_size 100m;\n" +
 			notFound +
+			advHead +
 			"    location / {\n" +
 			"        try_files $uri $uri/ " + fallback + ";\n" +
 			"    }\n" +
 			phpBlock +
+			advLoc +
 			"}\n"
 	}
 
@@ -1891,10 +1937,12 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 			"    " + idx + "\n" +
 			"    client_max_body_size 100m;\n" +
 			notFound +
+			advHead +
 			"    location / {\n" +
 			"        try_files $uri $uri/ " + fallback + ";\n" +
 			"    }\n" +
 			phpBlock +
+			advLoc +
 			"}\n"
 	}
 	return jump80 + jump443 + out, nil

@@ -28,6 +28,23 @@ type User struct {
 	QuotaTrafficGB int64 `json:"quota_traffic_gb,omitempty"` // 每月出流量上限（GB）
 }
 
+// SiteAdv 站点「进阶」三项：防盗链、下载限速、自定义响应头。
+// 三项都空 = 生成的配置跟以前一模一样，一个字节都不多。字段一律用标量，
+// 因为 Site 要能整条比较（apiSitesUpdate 靠 != 判断这半秒有没有人改过它），
+// 塞进切片就会编译不过。
+type SiteAdv struct {
+	// AntiLeech=1：站上的图片、音视频只许本站页面引用，别人网站直接引用会被挡。
+	// 没绑域名的站默认不给开——它靠 IP 打开，referer 是 IP，认不出来，会把自己也挡住。
+	AntiLeech int `json:"anti_leech,omitempty"`
+	// LeechAllow 额外允许引用的域名，逗号分隔（自己的另一个站、CDN 域名之类）。
+	LeechAllow string `json:"leech_allow,omitempty"`
+	// RateKB 下载限速，单位 KB/s，0 = 不限。只对图片以外的下载类文件生效，
+	// 网页本身不受影响——限速是为了别让一个大文件把整台机器的带宽吃光。
+	RateKB int `json:"rate_kb,omitempty"`
+	// Headers 自定义响应头，一行一条，写法「名字: 值」（比如 X-Frame-Options: SAMEORIGIN）。
+	Headers string `json:"headers,omitempty"`
+}
+
 type Site struct {
 	ID       int    `json:"id"`
 	Name     string `json:"name"`
@@ -85,6 +102,11 @@ type Site struct {
 	// 证书续了、删了，列表上还写着旧的。
 	CertState string `json:"cert_state,omitempty"`
 	CertText  string `json:"cert_text,omitempty"`
+	// Adv 进阶三项（防盗链、限速、响应头）。默认零值，老台账读出来就是"什么都没加"。
+	Adv SiteAdv `json:"adv,omitempty"`
+	// AdvText 给列表看的一句话摘要（"防盗链开着，大文件限速 1 MB/s"）。
+	// 跟 CertText 一样现场算、不落盘：落盘就成了会过期的副本。
+	AdvText string `json:"adv_text,omitempty"`
 }
 
 // App 是「应用托管」里的一条：一条反代规则（一期），二期会有常驻进程。
@@ -433,6 +455,7 @@ func (s *Store) save() {
 		s.Sites[i].AccessURL = ""
 		s.Sites[i].CertState = ""
 		s.Sites[i].CertText = ""
+		s.Sites[i].AdvText = ""
 	}
 	for i := range s.Certs {
 		s.Certs[i].DomainCN = ""

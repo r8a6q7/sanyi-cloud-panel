@@ -465,7 +465,7 @@ func rebuildSiteFromTrash(item TrashItem) (string, error) {
 			return "", fmt.Errorf("兜底页让不出 80 的默认位：%v", yerr)
 		}
 	}
-	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s)})
+	conf, cerr := renderNginxConf(s.Name, s.Domain, siteDocRoot(s), sitePortOf(s), s.PHPEnabled, s.PHPVersion, s.ForceHTTPS == 1, nginxOpts{PreferWWW: s.PreferWWW, Sock: sitePHPSock(s), Adv: s.Adv})
 	if cerr != nil {
 		return "", cerr
 	}

@@ -105,6 +105,7 @@
             <div class="mono text-xs">{{.RootPath}}</div>
             <div class="text-xs text-muted mt-1">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span class="text-danger">PHP 版本没设</span>{{end}}{{if .Isolated}} · <span class="text-info">独立运行</span>{{end}}{{else}}没开 PHP{{end}}</div>
             {{if and (not .Domain) (ne .Port 80)}}<div class="text-warn text-xs mt-1" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
+            {{if .AdvText}}<div class="text-xs text-muted mt-1">{{.AdvText}}</div>{{end}}
           </td>
           <td>
             {{if eq .SuspendedBy "expired"}}
@@ -302,6 +303,24 @@ async function editSite(id) {
       { name: "force_https", label: "只让 https 打开", type: "select", value: String(s.force_https || 0), advanced: true,
         options: [{ value: "0", label: "不用，http 和 https 都能开" }, { value: "1", label: "要（输 http 自动跳到 https）" }],
         hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「网站加密锁」申请" },
+      { name: "adv_anti_leech", label: "防盗链：别人网站不许直接引用我站上的图片", type: "select", value: String((s.adv || {}).anti_leech || 0), advanced: true,
+        options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要（别家网站引用我的图片会打不开）" }],
+        hint: (String(s.domain || "") === ""
+          ? "这个站没绑域名、是用 IP 打开的，现在开不了——认不出哪个请求是你自己的页面。先绑上域名再回来开。"
+          : "开了以后，别人的网页里直接放你站上的图片、视频，访客那边会打不开；你自己页面里照常用。") },
+      { name: "adv_leech_allow", label: "防盗链额外放行的域名", placeholder: "比如 cdn.example.com，逗号隔开", advanced: true,
+        hint: "一般不用填。自己有 CDN、或者同一个站在别的域名下也要引用这些图片，才写在这里。最多 10 个" },
+      { name: "adv_rate_kb", label: "大文件下载限速", type: "select", value: String((s.adv || {}).rate_kb || 0), advanced: true,
+        options: [
+          { value: "0", label: "不限（默认）" },
+          { value: "512", label: "512 KB/s（一台人下载大约 2M 带宽）" },
+          { value: "1024", label: "1 MB/s" },
+          { value: "2048", label: "2 MB/s" },
+          { value: "5120", label: "5 MB/s" },
+        ],
+        hint: "只限制压缩包、安装包、镜像这类大文件的单个下载速度，网页和图片不受影响。防的是一个大文件把整台机器的带宽吃光" },
+      { name: "adv_headers", label: "自定义响应头（一行一条，不懂别动）", type: "textarea", value: (s.adv || {}).headers || "", advanced: true,
+        hint: "写法是「名字: 值」，比如 X-Frame-Options: SAMEORIGIN。最多 20 条，值里不能有引号、分号、花括号。填错了保存时会当场告诉你哪一条不对" },
     ].concat(ownerField),
     onSubmit: async (d) => {
       const body = {
@@ -313,6 +332,10 @@ async function editSite(id) {
         php_version: d.php_version || "",
         force_https: Number(d.force_https || 0),
         prefer_www: Number(d.prefer_www || 0),
+        adv_anti_leech: Number(d.adv_anti_leech || 0),
+        adv_leech_allow: d.adv_leech_allow || "",
+        adv_rate_kb: Number(d.adv_rate_kb || 0),
+        adv_headers: d.adv_headers || "",
       };
       if (d.owner_id !== undefined) body.owner_id = Number(d.owner_id);
       await Sanyi.api("/api/sites/" + id, "PUT", body);
