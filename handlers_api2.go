@@ -162,6 +162,16 @@ func apiFilesList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rel = strings.Trim(rel, "/")
+	// 范围根自己就不在了：先说这件事。往下走只会得到一句"无权访问"——
+	// 软链校验拿一个不存在的路径去比，必然越界，用户看到的就是莫名其妙的拒绝。
+	if sc.Base != "" && !dirExists(sc.Base) {
+		if sc.SiteName != "" {
+			failJSON(w, "这个网站的目录在服务器上已经找不到了（"+sc.Base+"）。回「我的网站」在那一行点「补一个空目录」，补完再回来传文件", 1)
+		} else {
+			failJSON(w, "这个位置在服务器上已经不在了（"+sc.Base+"），先确认路径对不对", 1)
+		}
+		return
+	}
 	p, err := sc.pathIn(rel)
 	if err != nil {
 		failJSON(w, "无权访问", 1)
@@ -180,6 +190,20 @@ func apiFilesList(w http.ResponseWriter, r *http.Request) {
 		SizeStr string `json:"size_str"`
 		Mtime   string `json:"mtime"`
 		Rel     string `json:"rel"`
+	}
+	// 目录本身不在了，就别往下当成"空目录"返回。
+	// 以前这里把读目录的错误吞成空列表：用户看到一页"这个文件夹是空的"，
+	// 以为文件被自己弄丢了，其实是整个目录都没了（换机器只搬台账、手删过）。
+	if !dirExists(p) {
+		switch {
+		case rel == "" && sc.SiteName != "":
+			failJSON(w, "这个网站的目录在服务器上已经找不到了（"+p+"）。回「我的网站」在那一行点「补一个空目录」，补完再回来传文件", 1)
+		case rel == "":
+			failJSON(w, "这个位置在服务器上已经不在了（"+p+"）", 1)
+		default:
+			failJSON(w, "这个目录不在了（"+rel+"），回上一级看看", 1)
+		}
+		return
 	}
 	entries := []fe{}
 	names, err := siteReadDirIn(sc.Base, p)
