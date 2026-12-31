@@ -383,11 +383,11 @@ async function editSite(id) {
       { name: "adv_auto_backup_hour", label: "几点备", type: "select", value: at.hour, advanced: true,
         options: Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: h + " 点" })),
         hint: "只对「每天 / 每周 / 每月」有用；选「每 N 小时」时从 0 点起算，这项不用管" },
-      { name: "adv_auto_backup_custom", label: "自己写时间表", value: at.custom, advanced: true,
-        hint: "上面选了「自己写」才用这里。按「分 时 日 月 周」五段写：每 8 小时一次是 30 */8 * * *，每天凌晨 3 点是 0 3 * * *" },
       { name: "adv_auto_backup_keep", label: "自动备份留几份", type: "select", value: String(ab.auto_backup_keep || 3), advanced: true,
         options: [1, 2, 3, 5, 7, 10, 15, 30].map((n) => ({ value: String(n), label: n + " 份" })),
         hint: "新的留、老的自动删，手动点的备份不会被它删掉。占多少盘：大约等于这个站的大小 × 份数，盘小就少留几份" },
+      { name: "adv_auto_backup_custom", label: "自己写时间表", value: at.custom, advanced: true,
+        hint: "现在选的不是「自己写」就别管它，空着就行。真要自己排，按「分 时 日 月 周」五段写：每 8 小时一次是 30 */8 * * *，每天凌晨 3 点是 0 3 * * *" },
       { name: "adv_anti_leech", label: "防盗链：别人网站不许直接引用我站上的图片", type: "select", value: String((s.adv || {}).anti_leech || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要（别家网站引用我的图片会打不开）" }],
         hint: (String(s.domain || "") === ""
