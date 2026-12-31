@@ -40,9 +40,14 @@ func findOrphanConfs() []orphanConf {
 			continue
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(n, systemNginxPrefix), ".conf")
-		// 「default」是面板自己的兜底站（没绑域名的请求一律 404 提示），
-		// 不是台账里的站，但它必须存在——别把它当垃圾清掉。
-		if name == defaultConfName || siteExistsByName(name) {
+		// 面板自己管、但**不对应任何站**的系统配置文件，一律跳过：
+		//   default：兜底站（没绑域名的请求一律 404 提示），必须存在；
+		//   perf：全机出站压缩那一段（见 perf.go）。它不是站点，扫进来就会
+		//         被页面上一条"有旧配置挡着，会让新站建不起来"报出来，
+		//         用户按提示点一下"清理"，压缩配置就被改名停用了——省流量的
+		//         活干完又被自己人一键关掉，还查不出为什么。
+		// 以后再加这类"面板自己的系统配置"（限流、WAF 之类），名单在这里加。
+		if name == defaultConfName || name == perfConfName || siteExistsByName(name) {
 			continue
 		}
 		out = append(out, orphanConf{File: n, Site: name, Path: filepath.Join(systemNginxConfDir, n)})

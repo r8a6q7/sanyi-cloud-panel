@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -208,5 +210,40 @@ func TestGzipManySmallWrites(t *testing.T) {
 	got, _ := io.ReadAll(zr)
 	if want := len(chunk) * 40; len(got) != want {
 		t.Fatalf("解压后长度不对：%d，应为 %d", len(got), want)
+	}
+}
+
+// 全机压缩配置叫 sanyi-perf.conf，名字跟站点配置一个前缀。孤儿扫描必须跳过它，
+// 否则页面会把它当"上一版留下的挡路配置"报出来，用户点一下清理就改名停用了——
+// 省流量的活干完，被面板自己一键关掉。
+func TestOrphanScanSkipsPerfConf(t *testing.T) {
+	testSite(t)
+	dir := t.TempDir()
+	oldDir := systemNginxConfDir
+	systemNginxConfDir = dir
+	defer func() { systemNginxConfDir = oldDir }()
+
+	for _, n := range []string{
+		"sanyi-perf.conf",    // 全机压缩：不是站
+		"sanyi-default.conf", // 兜底站：不是台账里的站，但必须留着
+		"sanyi-真没这个站.conf",   // 这个才是真孤儿
+	} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("server { listen 80; }"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := findOrphanConfs()
+	names := map[string]bool{}
+	for _, o := range got {
+		names[o.File] = true
+	}
+	if names["sanyi-perf.conf"] {
+		t.Fatal("压缩配置被当成孤儿了，清理一下就把全机压缩关掉")
+	}
+	if names["sanyi-default.conf"] {
+		t.Fatal("兜底站被当成孤儿了")
+	}
+	if !names["sanyi-真没这个站.conf"] {
+		t.Fatalf("真孤儿反而没扫出来：%v", names)
 	}
 }
