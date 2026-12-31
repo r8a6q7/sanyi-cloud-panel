@@ -199,6 +199,7 @@ var actionNames = map[string]string{
 	"POST /api/sites/{id}/ai/deployments/{x}/cancel":   "AI 发布 → 作废发布单",
 	"POST /api/sites/paste":                            "网站 → 粘贴建立",
 	"POST /api/sites/orphans/disable":                  "网站 → 停用野站",
+	"POST /api/backups/encryption/code":                "备份 → 看迁移码",
 }
 
 var numberSeg = regexp.MustCompile(`/[0-9]+`)
