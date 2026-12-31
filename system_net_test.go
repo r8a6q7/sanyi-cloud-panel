@@ -16,9 +16,18 @@ func TestNetworkSpeedReturnsImmediately(t *testing.T) {
 	}
 }
 
-// 后台采样跑起来之后要真能拿到值（进程刚起的那一秒可以是空）。
+// CPU 占用以前也是"采一次 → sleep 250ms → 再采一次"，同样压在全局读锁里。
+func TestCPUPercentReturnsImmediately(t *testing.T) {
+	start := time.Now()
+	_ = cpuPercent()
+	if d := time.Since(start); d > 50*time.Millisecond {
+		t.Fatalf("取 CPU 占用用了 %v，说明还在现采现睡", d)
+	}
+}
+
+// 后台采样跑起来之后要真能拿到值（进程刚起的那一秒可以是空/0）。
 func TestNetRateLoopFillsCache(t *testing.T) {
-	startNetRateLoop()
+	startSysRateLoop()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if list := networkSpeed(); len(list) > 0 {

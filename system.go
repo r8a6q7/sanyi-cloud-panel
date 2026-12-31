@@ -94,16 +94,69 @@ func sumInt64(v []int64) int64 {
 
 var cpuPercentCache sync.Once
 
+// sysRate 后台每秒采一次整机负载账：CPU 占用和网卡速率都在这里算好存着。
+//
+// 这两项原来都是"采一次 → sleep → 再采一次"的现算（CPU 250ms、网速 500ms），
+// 而调用它们的 overview / monitor 是在全局读锁里跑的。首页每 2 秒轮询一次，
+// 等于每 2 秒把台账锁住大半个 750ms，用户点保存只能排在后面等。
+// 采样本身就是读 /proc，跟台账无关，所以挪到后台，接口只读缓存。
+var sysRate struct {
+	mu    sync.Mutex
+	cpu   float64
+	noCPU bool
+	net   []map[string]any
+}
+
+// startSysRateLoop 启动后台采样，进程里只调一次。
+func startSysRateLoop() {
+	go func() {
+		prevCpu, prevIdle := cpuTimes()
+		prevNet := netIO()
+		prevAt := time.Now()
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for range t.C {
+			curCpu, curIdle := cpuTimes()
+			curNet := netIO()
+			now := time.Now()
+			secs := now.Sub(prevAt).Seconds()
+			if secs <= 0 {
+				secs = 1
+			}
+			cpu := 0.0
+			okCPU := false
+			if dTotal := curCpu - prevCpu; dTotal > 0 {
+				cpu = round1((1 - float64(curIdle-prevIdle)/float64(dTotal)) * 100)
+				okCPU = true
+			}
+			list := make([]map[string]any, 0, len(curNet))
+			for iface, c := range curNet {
+				p, ok := prevNet[iface]
+				if !ok {
+					continue
+				}
+				list = append(list, map[string]any{
+					"iface": iface,
+					"rx":    round2(float64(c[0]-p[0]) / 1024 / secs),
+					"tx":    round2(float64(c[1]-p[1]) / 1024 / secs),
+				})
+			}
+			sysRate.mu.Lock()
+			sysRate.cpu, sysRate.noCPU, sysRate.net = cpu, !okCPU, list
+			sysRate.mu.Unlock()
+			prevCpu, prevIdle, prevNet, prevAt = curCpu, curIdle, curNet, now
+		}
+	}()
+}
+
+// cpuPercent 读后台上一秒算好的占用率。进程刚起、还没攒出第一个间隔时回 0。
 func cpuPercent() float64 {
-	t1, i1 := cpuTimes()
-	time.Sleep(250 * time.Millisecond)
-	t2, i2 := cpuTimes()
-	dTotal := t2 - t1
-	dIdle := i2 - i1
-	if dTotal <= 0 {
+	sysRate.mu.Lock()
+	defer sysRate.mu.Unlock()
+	if sysRate.noCPU {
 		return 0
 	}
-	return round1((1 - float64(dIdle)/float64(dTotal)) * 100)
+	return sysRate.cpu
 }
 
 func cpuCores() int { return runtime.NumCPU() }
@@ -231,62 +284,16 @@ func netIO() map[string][2]int64 {
 	return out
 }
 
-// netRate 网卡速率的后台账本：每秒自己采一次，算好这一秒的 KB/s 存着。
-//
-// 为什么不在 networkSpeed() 里现采：那版是「读一次 → sleep 500ms → 再读一次」，
-// 整个 500ms 都压在全局读锁里（monitor 由 storeGuard 拿锁）。首页每 2 秒轮询一次，
-// 每次占读锁约 750ms，占空比三成；撞上保存动作，用户就得多等半秒。
-// 采样是纯读 /proc，跟台账一个字节都不搭，没理由占着锁睡。
-var netRate struct {
-	mu   sync.Mutex
-	list []map[string]any
-	at   time.Time
-}
-
-// startNetRateLoop 启动后台采样，进程里只调一次。
-func startNetRateLoop() {
-	go func() {
-		prev := netIO()
-		prevAt := time.Now()
-		t := time.NewTicker(time.Second)
-		defer t.Stop()
-		for range t.C {
-			cur := netIO()
-			now := time.Now()
-			secs := now.Sub(prevAt).Seconds()
-			if secs <= 0 {
-				secs = 1
-			}
-			out := make([]map[string]any, 0, len(cur))
-			for iface, c := range cur {
-				p, ok := prev[iface]
-				if !ok {
-					continue
-				}
-				out = append(out, map[string]any{
-					"iface": iface,
-					"rx":    round2(float64(c[0]-p[0]) / 1024 / secs),
-					"tx":    round2(float64(c[1]-p[1]) / 1024 / secs),
-				})
-			}
-			netRate.mu.Lock()
-			netRate.list, netRate.at = out, now
-			netRate.mu.Unlock()
-			prev, prevAt = cur, now
-		}
-	}()
-}
-
 // networkSpeed 直接给后台上一秒算好的结果，毫秒级返回，不在锁里等。
-// 进程刚起、还没攒出第一秒时返回空列表（界面上就是 0），不退回老办法去睡 500ms。
+// 进程刚起、还没攒出第一秒时返回空列表（界面上就是 0）。
 func networkSpeed() []map[string]any {
-	netRate.mu.Lock()
-	defer netRate.mu.Unlock()
-	if len(netRate.list) == 0 {
+	sysRate.mu.Lock()
+	defer sysRate.mu.Unlock()
+	if len(sysRate.net) == 0 {
 		return []map[string]any{}
 	}
-	out := make([]map[string]any, 0, len(netRate.list))
-	for _, m := range netRate.list {
+	out := make([]map[string]any, 0, len(sysRate.net))
+	for _, m := range sysRate.net {
 		out = append(out, map[string]any{"iface": m["iface"], "rx": m["rx"], "tx": m["tx"]})
 	}
 	return out
