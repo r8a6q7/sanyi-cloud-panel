@@ -665,17 +665,22 @@ func apiUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unit := fmt.Sprintf("sanyi-panel-upgrade-%d", time.Now().Unix())
-	if err := updateStartUnit(unit, "sanyi-panel upgrade to "+latest, scriptPath); err != nil {
-		failJSON(w, "起不了升级进程："+err.Error()+"。这台机器可能没有 systemd-run，请按说明书手动升级", 1)
-		return
-	}
-	keepStage = true
-
+	// 先把结果文件写成「进行中」，再起脚本。顺序反了会出事：从点了按钮到脚本写第一行
+	// 之间那一小段，前端轮询读到的还是上一次升级留下的结论（可能是 OK 或 ROLLBACK），
+	// 就会拿旧结论当这次的结果（2026-12-31 真机：升成功了却先报"已经退回旧版"）。
 	if err := writeUpdateResult("PENDING", latest, "正在换程序，大约一分钟"); err != nil {
 		// 结果文件写不进去不影响升级本身，只是前端看不到进度
 		_ = err
 	}
+
+	unit := fmt.Sprintf("sanyi-panel-upgrade-%d", time.Now().Unix())
+	if err := updateStartUnit(unit, "sanyi-panel upgrade to "+latest, scriptPath); err != nil {
+		// 脚本没起来，这条「进行中」得撤掉：留着会让下一次点击被"上一次还没跑完"拦住
+		_ = os.Remove(updateResultPath())
+		failJSON(w, "起不了升级进程："+err.Error()+"。这台机器可能没有 systemd-run，请按说明书手动升级", 1)
+		return
+	}
+	keepStage = true
 	// 记一条操作日志。写锁只包这一下（内存追加 + 落盘），升级本身几十秒全在锁外。
 	// 以前这条没跟 save：只在内存里躺着，面板一重启就没了——升级本来就要重启，
 	// 等于"升级记录永远不会留在台账里"。
@@ -799,8 +804,13 @@ func (p upgradePlan) script() string {
 	w("  exit 1")
 	w("}")
 	w("")
-	w("# 先写一条「中断」占位：万一脚本被硬杀，前端至少能看到「没升成」")
-	w("say FAIL \"$FROM\" \"升级中断（脚本没跑完），程序可能已换，请在设置页重新点一次升级\"")
+	// 占位必须是"进行中"，不能是"失败"：脚本跑到一半的每一秒前端都在轮询，
+	// 写成 FAIL 的话，在"文件已换、服务已重启、脚本还在等 /healthz"这几秒里，
+	// 前端读到的 FAIL 就被当成这次升级失败，红字报"已经退回旧版"，
+	// 用户刷新一看又是新版（2026-12-31 真机遇到的就是这个）。
+	// 脚本被硬杀的那种，靠 /api/update/status 的 10 分钟超时认出来。
+	w("# 先写一条「进行中」占位：万一脚本被硬杀，前端靠超时认出来，不会误报成功或失败")
+	w("say PENDING \"$TO\" \"升级脚本正在换程序，别重复点\"")
 	w("log \"开始升级 $FROM -> $TO，服务名 $SVC\"")
 	w("")
 	w("# 1) 留旧版（同目录，回滚时直接搬回去）")
