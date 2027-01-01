@@ -147,12 +147,11 @@ internal/panel/backup.go	apiBackupRestore	RemoveAll	_ = os.RemoveAll(staging)
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(from, to); rerr != nil {
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(srcStore, DBPath); rerr != nil {
 internal/panel/backup.go	orphanBackups	ReadDir	ents, err := os.ReadDir(backupsDir())
-internal/panel/backup_app.go	appRestoreDir	Stat	if fi, err := os.Stat(wd); err == nil && fi.IsDir() {
 internal/panel/backup_app.go	chownAppTree	Lchown	if e := os.Lchown(p, uid, gid); e != nil && firstErr == nil {
 internal/panel/backup_app.go	importOneApp	MkdirAll	if err := os.MkdirAll(wd, 0o755); err != nil {
-internal/panel/backup_app.go	importOneApp	Stat	if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+internal/panel/backup_app.go	importOneApp	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
 internal/panel/backup_app.go	restoreAppInPlace	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
-internal/panel/backup_app.go	restoreAppInPlace	Stat	if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+internal/panel/backup_app.go	restoreAppInPlace	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
 internal/panel/backup_check.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil {
 internal/panel/backup_check.go	apiBackupCheck	Lstat	if _, err := os.Lstat(archive); err != nil {
 internal/panel/backup_crypt.go	backupFileEncrypted	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录

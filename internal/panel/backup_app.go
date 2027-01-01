@@ -34,19 +34,42 @@ import (
 //  2. 台账里的工作目录还在，或者它落在允许的根下面（/www /opt /srv /home）：沿用。
 //  3. 都不行：退回网站目录下的同名子目录——至少能建出来，不会往系统目录里写。
 func appRestoreDir(m manifestApp) string {
+	// 兜底总是这条路：网站目录 + 洗干净的名字。包里给的东西再离谱，也落在网站目录里。
+	fallback := filepath.Join(NginxWebRoot, safeFileBase(m.Name))
 	if sub := strings.TrimSpace(m.WebSub); sub != "" {
-		return filepath.Join(NginxWebRoot, filepath.FromSlash(sub))
+		if p, ok := safeSubJoin(NginxWebRoot, sub); ok {
+			return p
+		}
+		return fallback
 	}
 	if wd := strings.TrimSpace(m.WorkDir); wd != "" {
-		if fi, err := os.Stat(wd); err == nil && fi.IsDir() {
-			return wd
-		}
-		// 安全边界不因为「写在备份里」就放开：原路径不在允许的根下面，一律不照它建。
+		// 安全边界不因为「写在备份里」就放开：只认白名单根下面的目录。
+		// 这里不能只判"这个目录存在"——恶意包把 workdir 写成 /etc，那目录当然存在。
 		if err := appSvcValidateWorkDir(wd); err == nil {
 			return wd
 		}
 	}
-	return filepath.Join(NginxWebRoot, m.Name)
+	return fallback
+}
+
+// safeSubJoin 把备份包里记的相对段拼到 base 下面。
+//
+// 备份包是外部文件，可能是别人给的、也可能被改过。清单里写 web_sub="../.."，
+// 拼出来的目录就跑到网站目录外面去了，恢复时还会往那儿 MkdirAll、往里写程序文件。
+// 所以拼完必须复核仍在 base 内，否则这个段一律不认，由调用方退回安全兜底。
+func safeSubJoin(base, sub string) (string, bool) {
+	sub = strings.TrimSpace(sub)
+	if sub == "" {
+		return "", false
+	}
+	if filepath.IsAbs(filepath.FromSlash(sub)) {
+		return "", false
+	}
+	p := filepath.Join(base, filepath.FromSlash(sub))
+	if !withinDir(p, base) {
+		return "", false
+	}
+	return p, true
 }
 
 // rewriteAppCommand 启动命令里把工作目录写死了的（/www/order/server），
@@ -207,8 +230,10 @@ func importOneApp(m manifestApp, xdir string) (*App, string) {
 	}
 	notes := []string{}
 	if src := strings.TrimSpace(m.FilesSub); src != "" {
-		full := filepath.Join(xdir, filepath.FromSlash(src))
-		if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+		full, ok := safeSubJoin(xdir, src)
+		if !ok {
+			notes = append(notes, "包里写的程序文件位置越界，没照它拷")
+		} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
 			notes = append(notes, "包里写着有程序文件但找不着，目录是空的")
 		} else if err := copyTree(full, wd); err != nil {
 			return nil, "程序文件没拷完：" + err.Error()
@@ -288,8 +313,10 @@ func importOneApp(m manifestApp, xdir string) (*App, string) {
 func restoreAppInPlace(cur App, m manifestApp, xdir string) (bool, string) {
 	notes := []string{}
 	if src := strings.TrimSpace(m.FilesSub); src != "" {
-		full := filepath.Join(xdir, filepath.FromSlash(src))
-		if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+		full, ok := safeSubJoin(xdir, src)
+		if !ok {
+			notes = append(notes, "包里写的程序文件位置越界，文件保持原样")
+		} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
 			notes = append(notes, "包里没有这条应用的程序文件，文件保持原样")
 		} else {
 			dir := appDir(cur)
