@@ -105,6 +105,15 @@ func findOrphanCrons(known map[int]bool) []cronOrphan {
 		if timing == "" {
 			continue // 不是面板生成的，不认领
 		}
+		// 同一台机器上可能装着两个面板（新老并存、或一份测试一份正式），
+		// 它们的片段前缀和 id 都会撞。判据是片段里那句"把执行时间写进哪个文件"——
+		// 那是各面板自己的 DataDir 下的路径，一模一样才算自己写的。
+		// 真机上就这么撞过一次：老面板一年一跑的那条升级任务，被这边当成了孤儿。
+		// 按 applyCron 拼出来的确切样子比，不做宽松的子串包含：
+		// 万一将来格式变了，结果是"看不见"（安全），而不是"认领错、删掉别人的"（危险）。
+		if !strings.Contains(string(b), "> "+escapedSingle(cronLastFile(id))) {
+			continue
+		}
 		out = append(out, cronOrphan{ID: id, Path: p, Timing: timing, Command: cmd})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

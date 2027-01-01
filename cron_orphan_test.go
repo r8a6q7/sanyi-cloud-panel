@@ -27,18 +27,30 @@ func withTempCronDir(t *testing.T) string {
 	return dir
 }
 
-// cronFake 是 applyCron 写出来的样子（照抄 cron_system.go 的格式）。
-func cronFake(timing, cmd string) string {
+// cronFake 是 applyCron 写出来的样子（照抄 cron_system.go 的格式，连执行时间那段也照抄）。
+func cronFake(id int, timing, cmd string) string {
 	return "# 由三亿控云生成，请勿手动修改\n" +
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
-		timing + " root bash -c '" + cmd + "; date +\\%F\\ \\%T > /tmp/last'\n"
+		timing + " root bash -c '" + cmd + "; date +\\%F\\ \\%T > " +
+		escapedSingle(cronLastFile(id)) + "'\n"
+}
+
+// withTempDataDir 把 DataDir 指到临时目录：片段里记执行时间的路径跟着它走，
+// 这也是判断"这条片段是不是本面板写的"的依据。
+func withTempDataDir(t *testing.T) string {
+	t.Helper()
+	old := DataDir
+	DataDir = t.TempDir()
+	t.Cleanup(func() { DataDir = old })
+	return DataDir
 }
 
 func TestFindOrphanCrons(t *testing.T) {
 	dir := withTempCronDir(t)
-	isoWrite(t, filepath.Join(dir, "sanyi-cron-7"), cronFake("0 3 * * *", "tar czf /root/b.tgz /www"))
+	withTempDataDir(t)
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-7"), cronFake(7, "0 3 * * *", "tar czf /root/b.tgz /www"))
 	// 台账里还在的：不该报
-	isoWrite(t, filepath.Join(dir, "sanyi-cron-8"), cronFake("0 4 * * *", "echo keep"))
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-8"), cronFake(8, "0 4 * * *", "echo keep"))
 	// 别人放的同前缀文件：没有面板文件头，不认领
 	isoWrite(t, filepath.Join(dir, "sanyi-cron-9"), "0 5 * * * root echo 别人的任务\n")
 	// 系统自带的 / 别人的：连前缀都不对
@@ -62,10 +74,8 @@ func TestFindOrphanCrons(t *testing.T) {
 
 func TestPurgeOrphanCrons(t *testing.T) {
 	dir := withTempCronDir(t)
-	oldData := DataDir
-	DataDir = t.TempDir()
-	t.Cleanup(func() { DataDir = oldData })
-	isoWrite(t, filepath.Join(dir, "sanyi-cron-11"), cronFake("*/5 * * * *", "echo hi"))
+	withTempDataDir(t)
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-11"), cronFake(11, "*/5 * * * *", "echo hi"))
 	// 它的"上次执行"小文件也一起收
 	last := cronLastFile(11)
 	if err := os.MkdirAll(filepath.Dir(last), 0o755); err != nil {
@@ -91,7 +101,7 @@ func TestApiCronOrphansHandlers(t *testing.T) {
 	DataDir = t.TempDir()
 	t.Cleanup(func() { DataDir = oldData })
 	dir := withTempCronDir(t)
-	isoWrite(t, filepath.Join(dir, "sanyi-cron-21"), cronFake("0 1 * * *", "echo old"))
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-21"), cronFake(21, "0 1 * * *", "echo old"))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/cron/orphans", nil)
 	w := httptest.NewRecorder()
@@ -116,5 +126,26 @@ func TestApiCronOrphansHandlers(t *testing.T) {
 	apiCronOrphansPurge(w, withSession(req, &Session{UID: 1, Username: "admin", Role: RoleAdmin}))
 	if body := w.Body.String(); !strings.Contains(body, "没有要清的") {
 		t.Fatalf("空场景该回人话，实际：%s", body)
+	}
+}
+
+// 同一台机器上两个面板（新老并存）：前缀和 id 都会撞，靠片段里写的
+// "执行时间存到哪个文件"来分辨——那是各面板自己 DataDir 下的路径。
+func TestFindOrphanCronsOtherPanelNotClaimed(t *testing.T) {
+	dir := withTempCronDir(t)
+	withTempDataDir(t)
+	// 另一份面板（DataDir 是兄弟目录）写的那条：前缀、文件头、连 id 都一样，
+	// 只有"执行时间存到哪个文件"里的目录不同。
+	otherLast := filepath.Join(DataDir+"-other", "cron", "last-258")
+	other := "# 由三亿控云生成，请勿手动修改\n" +
+		"PATH=/usr/bin:/bin\n" +
+		"0 0 1 1 * root bash -c 'echo upgrade; date +\\%F\\ \\%T > " +
+		escapedSingle(otherLast) + "'\n"
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-258"), other)
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-259"), cronFake(259, "0 1 * * *", "echo mine"))
+
+	got := findOrphanCrons(map[int]bool{})
+	if len(got) != 1 || got[0].ID != 259 {
+		t.Fatalf("只该认领自己写的那条（259），实际 %+v", got)
 	}
 }
