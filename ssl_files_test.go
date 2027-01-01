@@ -137,3 +137,24 @@ func TestHandleSitesDoesNotTouchLedger(t *testing.T) {
 		t.Fatalf("台账里的独立运行标记被页面改掉了（Isolated=%d）", db.Sites[0].Isolated)
 	}
 }
+
+// 老版本打开一次证书页会把中文域名写进台账。加载时统一转回 ASCII，
+// 否则配置里的 server_name、按证书改台账全都对不上，页面上还看着正常。
+func TestNormalizeCertDomains(t *testing.T) {
+	s := &Store{Settings: map[string]string{}, Seq: map[string]int{}}
+	s.Certs = []SSLCert{
+		{ID: 1, Domain: "xn--fiqs8s", Domains: []string{"测试.中国", "www.测试.中国"}},
+		{ID: 2, Domain: "Plain.COM", Domains: []string{"plain.com", "PLAIN.com"}},
+	}
+	s.normalizeCertDomains()
+
+	if s.Certs[0].Domains[0] != "xn--0zwm56d.xn--fiqs8s" {
+		t.Fatalf("中文域名该转成 xn-- 形态，实际 %q", s.Certs[0].Domains[0])
+	}
+	if s.Certs[1].Domain != "plain.com" {
+		t.Fatalf("大小写该统一成小写，实际 %q", s.Certs[1].Domain)
+	}
+	if len(s.Certs[1].Domains) != 1 {
+		t.Fatalf("同一个名字写两遍该去重，实际 %v", s.Certs[1].Domains)
+	}
+}

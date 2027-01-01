@@ -440,6 +440,10 @@ func loadStore() *Store {
 			"\n\n首次登录必须先改掉这个密码，改完这个文件就没用了。\n"), 0o600)
 		log.Printf("【首次启动】已生成随机管理员密码，查看：cat %s", pwFile)
 	}
+	// 迁移：证书台账里的域名只许存 ASCII（中文域名存 xn-- 形态）。
+	// 老版本打开一次证书页会把中文显示值写回台账，中文域名一进台账就全乱：
+	// nginx 配置里的 server_name 对不上证书、按证书改台账对不上、列表上还显示得很正常。
+	s.normalizeCertDomains()
 	// 迁移：为旧数据中缺少会话令牌的用户补齐
 	for i := range s.Users {
 		if s.Users[i].SessToken == "" {
@@ -465,6 +469,33 @@ func loadStore() *Store {
 	}
 	s.save()
 	return s
+}
+
+// normalizeCertDomains 把证书台账里的域名统一成 ASCII 形态。
+// 只动"能转"的：转不了的（乱填的、带空格的）原样留着，交给页面去提示，
+// 私下丢字段比留着更容易让人查不出问题。
+func (s *Store) normalizeCertDomains() {
+	for i := range s.Certs {
+		if a, err := domainToASCII(s.Certs[i].Domain); err == nil && a != "" {
+			s.Certs[i].Domain = a
+		}
+		if len(s.Certs[i].Domains) == 0 {
+			continue
+		}
+		out := make([]string, 0, len(s.Certs[i].Domains))
+		seen := map[string]bool{}
+		for _, d := range s.Certs[i].Domains {
+			a, err := domainToASCII(d)
+			if err != nil || a == "" || seen[a] {
+				continue
+			}
+			seen[a] = true
+			out = append(out, a)
+		}
+		if len(out) > 0 {
+			s.Certs[i].Domains = out
+		}
+	}
 }
 
 // save 原子落盘：先写临时文件再 rename，避免进程被杀时把 store.json 写坏；
