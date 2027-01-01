@@ -155,6 +155,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertDatabase(dbCount)...)
 	out = append(out, alertExternalDBs(exts)...)
 	out = append(out, alertApps(apps)...)
+	out = append(out, alertAppOrphans()...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -357,11 +358,30 @@ func alertApps(apps []App) []Alert {
 			Key: "app:" + name, Level: stError, Kind: "app",
 			Title:  "应用「" + name + "」打不开：它后面的程序没在跑",
 			Detail: "访客打开 " + host + " 会看到「502 网关错误」。面板到本机 " + r.a.Target + " 连不上——那个程序没启动、崩了，或者换端口了。",
-			Action: "去「应用」页看它的状态：面板管着进程的点重启；自己跑的把程序起起来",
-			Page:   "/apps",
+			Action: "去「应用托管」页看它的状态：面板管着进程的点重启；自己跑的把程序起起来",
+			Page:   "/hosting",
 		})
 	}
 	return out
+}
+
+// alertAppOrphans 机器上还有台账不认的应用服务（删应用没卸干净、搬机器搬过来的）。
+//
+// 只数目录里的单元文件和悬空软链，不问 systemd——告警扫描是定时跑的、首页还走缓存，
+// 不能每条单元都去 systemctl show 一次。细节留给「应用托管」页去列。
+func alertAppOrphans() []Alert {
+	n := len(scanOrphanAppRefs(orphanAppScope()))
+	if n == 0 {
+		return nil
+	}
+	return []Alert{{
+		Key: "app:orphan", Level: stWarn, Kind: "app",
+		Title: fmt.Sprintf("机器上还有 %d 个面板不认的应用服务", n),
+		Detail: "以前删掉的应用、或者改成「自己跑」时没卸干净留下的。它们开机时会被系统拉起来、" +
+			"占着端口，以后再建同名应用会绑不上端口，还查不出谁占的。",
+		Action: "去「应用托管」页看一眼，点一下就能清掉",
+		Page:   "/hosting",
+	}}
 }
 
 // 自检 4：证书

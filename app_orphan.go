@@ -79,21 +79,32 @@ func appSvcUserExists(name string) bool {
 	return err == nil && code == 0 && strings.TrimSpace(out) != ""
 }
 
-// findOrphanAppSvcs 扫单元目录，挑出不该有的那些。纯扫盘 + 问 systemd，不读台账，
-// 所以可以在锁外慢慢来。
+// orphanAppRef 纯扫盘扫到的一条"不该有的服务"。还没问 systemd、没查账号。
+//
+// 为什么分两层：告警扫描（定时 + 首页）只需要知道"有几条"，它跑得勤，
+// 不能每条都去 systemctl show 一次、id 一次；页面要细节时才补状态。
+type orphanAppRef struct {
+	Name     string
+	Unit     string
+	Link     string
+	Dangling bool
+	InLedger bool
+}
+
+// scanOrphanAppRefs 只读目录，不问 systemd、不查账号。调用方要持着 storeMu 备好 scope。
 //
 // 两支都要扫：
 //   - 目录里的单元文件本体（删应用没卸干净、搬机器搬过来的）
 //   - *.wants / *.requires 里的开机自启软链（`systemctl enable` 建的就是它）。
 //     单元文件被手工删掉、disable 又没跑成的时候，软链会留在那儿——开机时 systemd
 //     按它去加载、找不到文件就报一条失败，页面上什么也看不见。
-func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
+func scanOrphanAppRefs(scope appOrphanScope) []orphanAppRef {
 	dir := appSvcUnitDir()
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	out := []orphanAppSvc{}
+	out := []orphanAppRef{}
 	seen := map[string]bool{}
 	for _, e := range ents {
 		n := e.Name()
@@ -104,31 +115,18 @@ func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
 		if name == "" || scope.svc[name] {
 			continue
 		}
-		it := orphanAppSvc{
-			Name: name, Unit: n, InLedger: scope.all[name], User: appSvcUserName(name),
-		}
-		st := appSvcReadState(name)
-		it.Active = st.Active
-		if it.Active == "" {
-			// 这台机器没跑 systemd（容器里常见）：单元文件在，但它永远不会生效。
-			// 页面上得说成"问不到状态"，不能写成"没在跑"——那是在编。
-			it.Active = "unknown"
-		}
-		it.Running = st.Sub == "running"
-		it.Enabled = st.Enabled
-		it.UserExists = appSvcUserExists(name)
 		seen[name] = true
-		out = append(out, it)
+		out = append(out, orphanAppRef{Name: name, Unit: n, InLedger: scope.all[name]})
 	}
-	out = append(out, findAppSvcsLooseLinks(dir, scope, seen)...)
+	out = append(out, scanAppSvcLooseLinks(dir, scope, seen)...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-// findAppSvcsLooseLinks 找"单元文件已经不在、开机自启的软链还在"的那些。
-// seen 是上一支已经列过的名字：本体在的走上面那条路（disable 会顺手删软链），这里不重复。
-func findAppSvcsLooseLinks(dir string, scope appOrphanScope, seen map[string]bool) []orphanAppSvc {
-	var out []orphanAppSvc
+// scanAppSvcLooseLinks 找"单元文件已经不在、开机自启的软链还在"的那些。
+// seen 是本层已经列过的名字：本体在的走上面那条路（disable 会顺手删软链），这里不重复。
+func scanAppSvcLooseLinks(dir string, scope appOrphanScope, seen map[string]bool) []orphanAppRef {
+	var out []orphanAppRef
 	dirs, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -155,17 +153,42 @@ func findAppSvcsLooseLinks(dir string, scope appOrphanScope, seen map[string]boo
 			if name == "" || scope.svc[name] || seen[name] {
 				continue
 			}
-			// 本体在的话上面已经列出来了，这里别再报一遍
+			// 本体还在的话上面已经列了，这里别再报一遍
 			if _, serr := os.Stat(appSvcUnitPathFn(name)); serr == nil {
 				continue
 			}
 			seen[name] = true
-			out = append(out, orphanAppSvc{
-				Name: name, Unit: n, Link: filepath.Join(wd, n), Dangling: true,
-				Active: "unknown", InLedger: scope.all[name],
-				User: appSvcUserName(name), UserExists: appSvcUserExists(name),
+			out = append(out, orphanAppRef{
+				Name: name, Unit: n, Link: filepath.Join(wd, n),
+				Dangling: true, InLedger: scope.all[name],
 			})
 		}
+	}
+	return out
+}
+
+// findOrphanAppSvcs 在扫盘结果上补状态（问 systemd、查账号），给页面用。
+func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
+	refs := scanOrphanAppRefs(scope)
+	out := make([]orphanAppSvc, 0, len(refs))
+	for _, ref := range refs {
+		it := orphanAppSvc{
+			Name: ref.Name, Unit: ref.Unit, Link: ref.Link, Dangling: ref.Dangling,
+			InLedger: ref.InLedger, User: appSvcUserName(ref.Name),
+			// 单元文件不在、或这台机器没跑 systemd：状态都问不到，就写 unknown。
+			// 不能顺手写成"没在跑"——那是在编。
+			Active: "unknown",
+		}
+		if !ref.Dangling {
+			st := appSvcReadState(ref.Name)
+			if st.Active != "" {
+				it.Active = st.Active
+			}
+			it.Running = st.Sub == "running"
+			it.Enabled = st.Enabled
+		}
+		it.UserExists = appSvcUserExists(ref.Name)
+		out = append(out, it)
 	}
 	return out
 }

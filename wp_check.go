@@ -637,7 +637,7 @@ func healthUploads(siteName, root string) WPHealthItem {
 // 为什么不用 root：root 连得上不代表站点账号密码对，而站点连不上的表现
 // 就是首页一片"数据库连接错误"，用户完全看不懂。
 func healthDB(rec *Database, root string) WPHealthItem {
-	it := WPHealthItem{Key: "db", Label: "数据库连不连得上", Page: "/database"}
+	it := WPHealthItem{Key: "db", Label: "数据库连不连得上", Page: "/databases"}
 	if rec == nil {
 		// 台账里没这条，不代表这站没库：用户可能把外部库的记录「忘掉」了，
 		// wp-config 里照样指着人家那台机器，站跑得好好的。这时候喊"没有配数据库、

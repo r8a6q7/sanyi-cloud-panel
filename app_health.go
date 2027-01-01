@@ -84,7 +84,7 @@ func appHealthAnswer(a App) (int, error) {
 
 // healthAppAnswer 后端到底回不回话。这是这次补的核心一条。
 func healthAppAnswer(a App) WPHealthItem {
-	it := WPHealthItem{Key: "answer", Label: "后端回不回话", Page: "/apps"}
+	it := WPHealthItem{Key: "answer", Label: "后端回不回话", Page: "/hosting"}
 	if !appTargetUp(a.Target) {
 		it.Status = healthBad
 		it.Detail = "本机 " + a.Target + " 连不上：程序没在跑，或者它只听别的地址。访客打开会看到 502。"
@@ -118,7 +118,7 @@ func healthAppAnswer(a App) WPHealthItem {
 
 // healthAppProcess 谁来管这个进程、现在什么状态。
 func healthAppProcess(a App) WPHealthItem {
-	it := WPHealthItem{Key: "process", Label: "进程谁管、活着没", Page: "/apps"}
+	it := WPHealthItem{Key: "process", Label: "进程谁管、活着没", Page: "/hosting"}
 	if a.Run != appSvcRunService {
 		it.Status = healthWarn
 		it.Detail = "进程由你自己起，面板不碰它——重启机器之后它不会自己回来。"
@@ -158,7 +158,7 @@ func healthAppProcess(a App) WPHealthItem {
 // healthAppDb 挂的库还连不连得上，用这个应用自己的账号连——不是 root。
 // root 连得上不代表程序账号能用；程序报"连不上库"时，这一项要能指到真正的原因。
 func healthAppDb(a App) WPHealthItem {
-	it := WPHealthItem{Key: "db", Label: "连的库通不通", Page: "/database"}
+	it := WPHealthItem{Key: "db", Label: "连的库通不通", Page: "/databases"}
 	if strings.TrimSpace(a.Db) == "" {
 		it.Status = healthOK
 		it.Detail = "没挂库。不需要库的程序这样就行。"
@@ -205,7 +205,7 @@ func healthAppDb(a App) WPHealthItem {
 
 // healthAppConf 反代配置还在不在系统里。台账有、配置没了，访客直接 404。
 func healthAppConf(a App) WPHealthItem {
-	it := WPHealthItem{Key: "conf", Label: "反代配置在不在", Page: "/apps"}
+	it := WPHealthItem{Key: "conf", Label: "反代配置在不在", Page: "/hosting"}
 	want, err := renderAppConf(a)
 	if err != nil {
 		it.Status = healthBad

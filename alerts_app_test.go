@@ -43,7 +43,7 @@ func TestAlertAppsReportsDeadPort(t *testing.T) {
 	if a.Key != "app:crm" || a.Level != stError {
 		t.Fatalf("告警条目不对：%+v", a)
 	}
-	if a.Page != "/apps" {
+	if a.Page != "/hosting" {
 		t.Fatalf("要去应用页处理，实际：%s", a.Page)
 	}
 	// 详情里要有域名和它连的地址：用户照着这两样就能判断是自己把程序停了还是程序崩了

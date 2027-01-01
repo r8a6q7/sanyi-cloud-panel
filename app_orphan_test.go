@@ -237,6 +237,30 @@ func TestDropDanglingLink(t *testing.T) {
 	}
 }
 
+// 首页/告警里也要说一声：不打开应用托管页就看不见。只数条数，不去问 systemd。
+func TestAlertAppOrphans(t *testing.T) {
+	withTestStore(t)
+	dir := withTempUnitDir(t)
+	withFakeSvc(t, false, nil, func(args ...string) (string, int, error) { return "", 1, nil })
+
+	if got := alertAppOrphans(); len(got) != 0 {
+		t.Fatalf("没有孤儿时不该报，实际：%+v", got)
+	}
+	writeUnit(t, dir, "ghost")
+	got := alertAppOrphans()
+	if len(got) != 1 {
+		t.Fatalf("该报一条，实际 %d 条：%+v", len(got), got)
+	}
+	if got[0].Key != "app:orphan" || got[0].Page != "/hosting" {
+		t.Fatalf("告警的键和落点不对：%+v", got[0])
+	}
+	// 台账里「让面板管着」的应用，有单元是应该的，不许报
+	db.Apps = []App{{ID: 1, Name: "ghost", Run: appSvcRunService}}
+	if got := alertAppOrphans(); len(got) != 0 {
+		t.Fatalf("正常应用不该报，实际：%+v", got)
+	}
+}
+
 // 页面上点「清掉这些」走的就是这个接口：条目都清掉，回话里要说清程序文件没动。
 func TestApiAppOrphansPurgeHandler(t *testing.T) {
 	withTestStore(t)
