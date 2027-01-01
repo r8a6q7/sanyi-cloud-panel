@@ -78,7 +78,10 @@
           <td>{{if .Issuer}}{{.Issuer}}{{else}}-{{end}}</td>
           <td class="text-muted mono">{{if .ValidFrom}}{{.ValidFrom}}{{else}}-{{end}} 至 {{if .ValidTo}}{{.ValidTo}}{{else}}-{{end}}</td>
           <td>
-            {{if eq .Status "valid"}}
+            {{if .FileGone}}
+              <span class="tag tag-red"><i class="t-dot"></i>文件不在了</span>
+              <div class="text-xs text-muted mt-1">台账还记着这张证，服务器上的证书文件却没了。这个站现在打不开 HTTPS，点「续期」重新签一张。</div>
+            {{else if eq .Status "valid"}}
               <span class="tag tag-green"><i class="t-dot"></i>有效</span>
             {{else if eq .Status "expired"}}
               <span class="tag tag-red"><i class="t-dot"></i>已过期</span>

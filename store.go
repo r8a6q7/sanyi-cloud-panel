@@ -240,6 +240,10 @@ type SSLCert struct {
 	// 26 年 12 月那批"名单带 www、证书里没有 www"的老记录就是这个样子：
 	// 页面上写着"这一张还管 www.xxx"，实际一打开浏览器就报证书不对。
 	CoverNote string `json:"cover_note,omitempty"`
+	// FileGone 台账上写着证书文件在哪，磁盘上却没有了（被人清过证书目录、换机器只搬了台账）。
+	// 这时候页面上还显示"有效"，可站点其实起不来 HTTPS——nginx 找不到证书直接不起来。
+	// 只算给页面用，不落盘。
+	FileGone bool `json:"file_gone,omitempty"`
 }
 
 type LoginLog struct {

@@ -1075,7 +1075,31 @@ func apiFirewallDelete(w http.ResponseWriter, r *http.Request) {
 
 // ---------- SSL ----------
 func apiSSLList(w http.ResponseWriter, r *http.Request) {
-	okJSON(w, paginate(r, visibleCerts(r)), "ok")
+	// 必须拷一份再往字段上写：管理员那条路 visibleCerts 直接把 db.Certs 递出来，
+	// 在它上面写字就是把"文件不在了"烙进台账，文件恢复了页面也还红着，直到重启。
+	certs := append([]SSLCert(nil), visibleCerts(r)...)
+	// 台账和磁盘对一遍：证书文件不在的，页面上不能还挂着"有效"。
+	// 这比"显示得难看"严重得多——nginx 找不到证书文件会整个起不来，
+	// 那时候所有站一起打不开，而面板上看着一切正常。
+	for i := range certs {
+		certs[i].FileGone = !certFilesOnDisk(certs[i])
+	}
+	okJSON(w, paginate(r, certs), "ok")
+}
+
+// certFilesOnDisk 这张证书的证书文件和私钥是不是都还在。
+// 路径为空算"不在了"：没有路径的台账本来就不该给 nginx 用。
+func certFilesOnDisk(c SSLCert) bool {
+	if c.CertPath == "" || c.KeyPath == "" {
+		return false
+	}
+	if _, err := os.Lstat(c.CertPath); err != nil {
+		return false
+	}
+	if _, err := os.Lstat(c.KeyPath); err != nil {
+		return false
+	}
+	return true
 }
 
 // certBelongsTo 判断某个域名是不是当前用户能管的（管理员一律能管）。
