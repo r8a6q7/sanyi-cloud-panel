@@ -315,6 +315,31 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "备份文件已经不在了（可能被清过），列表上这条点删除就行", 1)
 		return
 	}
+	// 「恢复前快照」不是整站包：它只有台账 + 面板站点配置，没有 manifest.json。
+	// 用整站包那套体检去看它，会得出"认不出清单，多半是旧版包"这种驴唇不对马嘴的结论，
+	// 用户看了以为这份退路是坏的。所以单独按快照的标准判。
+	if item.Kind == preRestoreKind {
+		vs, vmsg := verifyPreRestoreSnapshot(archive)
+		res := &backupCheckResult{
+			ID:        item.ID,
+			Filename:  item.Filename,
+			Kind:      preRestoreKind,
+			KindText:  "恢复前快照",
+			HasStore:  true,
+			Verdict:   "ok",
+			Text:      "这是「恢复前快照」：台账加面板站点配置，能解开",
+			Encrypted: backupFileEncrypted(archive),
+		}
+		res.Notes = append(res.Notes, "它不是整站包：网站文件在回收站里。恢复它只把台账和站点配置倒回恢复前那一刻，网站文件得自己去回收站取")
+		if vs != backupVerifyOK {
+			res.Verdict = "bad"
+			res.Text = vmsg
+		}
+		writeBackVerifyResult(item.ID, res.Verdict == "bad", strings.TrimSpace(res.Text))
+		okJSON(w, res, res.Text)
+		return
+	}
+
 	res, err := analyzeBackupPackage(archive)
 	if err != nil {
 		failJSON(w, err.Error(), 1)
@@ -324,13 +349,20 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 	// 结论写回台账：验过一次就记下来，列表上「没验过」变成「能解开 / 打不开」。
 	// 老包一键验完也走这条路——平时没人会主动去验，验完再不记，等于白验。
 	// 写回只是改一行 + 落盘，单独拿一下写锁，不跟刚才几秒的解包绑在一起。
+	writeBackVerifyResult(item.ID, res.Verdict == "bad", strings.TrimSpace(res.Text))
+	okJSON(w, res, res.Text)
+}
+
+// writeBackVerifyResult 把"验过一次"的结论记进台账。
+// 平时没人会主动去验，验完再不记，等于白验。
+func writeBackVerifyResult(id int, bad bool, msg string) {
 	vstate, vmsg := backupVerifyOK, ""
-	if res.Verdict == "bad" {
-		vstate, vmsg = backupVerifyBad, strings.TrimSpace(res.Text)
+	if bad {
+		vstate, vmsg = backupVerifyBad, msg
 	}
 	storeMu.Lock()
 	for i := range db.Backups {
-		if db.Backups[i].ID == item.ID {
+		if db.Backups[i].ID == id {
 			db.Backups[i].VerifyState = vstate
 			db.Backups[i].VerifyMsg = vmsg
 			db.Backups[i].VerifiedAt = now()
@@ -339,7 +371,6 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	db.save()
 	storeMu.Unlock()
-	okJSON(w, res, res.Text)
 }
 
 // appCountText "、N 个应用" 这种后缀，没有应用就不提。

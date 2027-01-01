@@ -185,6 +185,12 @@ func fakeDumpOK(t *testing.T, size int) {
 				for i := range body {
 					body[i] = 'a'
 				}
+				// 真实 mariadb-dump 结尾会写一行 "-- Dump completed ..."，
+				// 落盘校验就靠它判断"导完了没"。替身得照实模拟，不然测的是假的。
+				const mark = "-- Dump completed\n"
+				if size >= len(mark) {
+					copy(body[size-len(mark):], mark)
+				}
 				if err := os.WriteFile(p, body, 0o600); err != nil {
 					t.Errorf("测试里写 dump 文件失败：%v", err)
 				}

@@ -75,6 +75,14 @@ func makePreRestoreSnapshot(user string) (*BackupItem, error) {
 		Size:      st.Size(),
 		CreatedAt: now(),
 	}
+	// 快照是"倒错了"唯一的退路。它自己就是坏的，就不该让恢复继续往前冲——
+	// 早点拦住，用户还能查清原因；等真倒错了才发现退路是空的，就没救了。
+	vs, vmsg := verifyPreRestoreSnapshot(fpath)
+	if vs != backupVerifyOK {
+		_ = os.Remove(fpath)
+		return nil, fmt.Errorf("恢复前快照没验过，这次恢复先不做：%s", vmsg)
+	}
+	item.VerifyState, item.VerifyMsg, item.VerifiedAt = vs, vmsg, now()
 	db.Backups = append(db.Backups, item)
 	db.save()
 	db.logOp(user, "恢复前留快照", fname+" "+humanSize(item.Size))

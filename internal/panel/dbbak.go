@@ -273,6 +273,14 @@ func runDBBackup(planID int) {
 		size = fi.Size()
 	}
 
+	// 导出来不等于导对了：磁盘满、进程被杀，mariadb-dump 都可能留下一个
+	// 有内容但没写完的文件。这次备份就当没成，也别往异地送一份坏的。
+	if vs, vmsg := verifySQLDump(dest); vs != backupVerifyOK {
+		finishDBBackupPlan(planID, startedAt, filepath.Base(dest), size, "导出的 SQL 验不过："+vmsg, false, false)
+		log.Printf("数据库 %s 的备份验不过：%s", plan.DBName, vmsg)
+		return
+	}
+
 	// 保留份数：只删这个库自己生成的 .sql，别碰用户手工放进去的东西
 	removed, perr := pruneDBBackups(dir, plan.DBName, plan.Keep)
 	if perr != nil {

@@ -245,6 +245,8 @@ internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	if st, err := os.S
 internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	st, err := os.Stat(fpath)
 internal/panel/backup_snapshot.go	prunePreRestoreSnapshots	Remove	_ = os.Remove(filepath.Join(backupsDir(), db.Backups[k].Filename))
 internal/panel/backup_verify.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil {
+internal/panel/backup_verify.go	verifySQLDump	Open	f, err := os.Open(path)
+internal/panel/backup_verify.go	verifySQLDump	Stat	fi, err := os.Stat(path)
 internal/panel/boot.go	Main	WriteFile	_ = os.WriteFile(pwFile, []byte("账号："+u.Username+"\n密码："+newPw+
 internal/panel/capacity_apply.go	apiDBCapacityRestart	ReadFile	raw, rerr := os.ReadFile(path)
 internal/panel/capacity_apply.go	apiDBCapacityStatus	ReadFile	if raw, rerr := os.ReadFile(path); rerr == nil {
@@ -313,6 +315,7 @@ internal/panel/dbbak.go	runDBBackup	Stat	if _, err := os.Stat(dest); os.IsNotExi
 internal/panel/dbbak.go	runDBBackup	Stat	if fi, err := os.Stat(dest); err == nil {
 internal/panel/dbdriver.go	dbFindSocket	Stat	if st, err := os.Stat(p); err == nil && st.Mode()&os.ModeSocket != 0 {
 internal/panel/dbdriver.go	socketFromIni	ReadFile	b, err := os.ReadFile(path) // #nosec G304,G703 -- 数据库配置文件路径由程序内部按驱动名拼出
+internal/panel/dbextract.go	apiDBExport	Remove	_ = os.Remove(dest)
 internal/panel/dbextract.go	apiDBExport	Remove	_ = os.Remove(dest) // 别留半截 SQL 在盘上，用户以为导成功了
 internal/panel/dbextract.go	apiDBExport	Stat	st, statErr := os.Stat(dest)
 internal/panel/dbextract.go	dbExportDest	MkdirAll	if err := os.MkdirAll(d, 0o700); err != nil {

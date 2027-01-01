@@ -344,7 +344,7 @@ func TestAPIDBExportToCustomDir(t *testing.T) {
 					_ = os.WriteFile(path, []byte("半截"), 0o600) // 装成导了一半的样子
 					return "ERROR 2020: Got packet bigger", 2, nil
 				}
-				_ = os.WriteFile(path, []byte("-- sql\n"), 0o600)
+				_ = os.WriteFile(path, []byte("-- sql\nCREATE TABLE t1 (id int);\n-- Dump completed\n"), 0o600)
 			}
 		}
 		return "", 0, nil

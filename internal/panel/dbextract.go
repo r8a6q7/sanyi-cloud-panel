@@ -218,6 +218,14 @@ func apiDBExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	size := st.Size()
+	// 导出来不等于导对了：磁盘满、进程被杀，mariadb-dump 都可能留下
+	// "有内容但没写完"的文件——source 进去会导到一半报错、留下半个库。
+	// 刚导的这份出这种问题，直接删掉，别留在盘上让人以为手里有备份。
+	if vs, vmsg := verifySQLDump(dest); vs != backupVerifyOK {
+		_ = os.Remove(dest)
+		failJSON(w, "导出的 SQL 验不过："+vmsg+"。这份已经删掉，别拿它去恢复", 1)
+		return
+	}
 	what := "整库"
 	if len(tables) > 0 {
 		what = fmt.Sprintf("%d 张表", len(tables))

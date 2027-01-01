@@ -1,6 +1,10 @@
 package panel
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"encoding/json"
+	"io"
 	"os"
 	"strings"
 )
@@ -60,4 +64,94 @@ func backupVerifyText(state int) string {
 	default:
 		return "没验过"
 	}
+}
+
+// verifyPreRestoreSnapshot 校验「恢复前自动留的那份快照」。
+//
+// 快照不是标准备份包：里面只有 store/store.json 和 nginx/，没有 manifest.json，
+// 所以套不上 verifyBackupPackage。这里要确认的事情只有两件——包能解开、
+// 台账那份 JSON 在里面且解析得出来。缺了台账，这个包恢复回去什么都不会回来。
+//
+// 它是「倒错了救命」用的最后一份，验不过就不该让恢复继续往前冲（调用方按 bad 拦）。
+func verifyPreRestoreSnapshot(path string) (int, string) {
+	// 走和恢复同一条读取入口：面板开了「备份加密」时快照也是密文包，
+	// 直接用 gzip 去解会报 invalid header，那就成了"能恢复的包被判成坏的"。
+	rc, err := openBackupPlain(path)
+	if err != nil {
+		return backupVerifyBad, "快照打不开：" + err.Error()
+	}
+	defer rc.Close()
+	gz, err := gzip.NewReader(rc)
+	if err != nil {
+		return backupVerifyBad, "快照不是 gzip 格式，打不开：" + err.Error()
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return backupVerifyBad, "快照读不完整（可能写到一半断了）：" + err.Error()
+		}
+		if hdr.Name != "store/store.json" || hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		if hdr.Size <= 0 {
+			return backupVerifyBad, "快照里的台账是空文件"
+		}
+		if hdr.Size > 64<<20 {
+			return backupVerifyBad, "快照里的台账大得不像话，不敢认"
+		}
+		buf := make([]byte, hdr.Size)
+		if _, err := io.ReadFull(tr, buf); err != nil {
+			return backupVerifyBad, "快照里的台账读不全：" + err.Error()
+		}
+		var st Store
+		if err := json.Unmarshal(buf, &st); err != nil {
+			return backupVerifyBad, "快照里的台账解析不出来：" + err.Error()
+		}
+		return backupVerifyOK, ""
+	}
+	return backupVerifyBad, "快照里没有台账，恢复回去站点和账号都不会回来"
+}
+
+// verifySQLDump 校验导出的 .sql。
+//
+// 它不是打包文件，解不开，只能看两头：文件得非空，末尾得有 mariadb-dump
+// 写完时留下的 "Dump completed" 标记。导出中途断掉（磁盘满、进程被杀）
+// 最典型的样子就是「有内容但没写完」，这种文件 source 进去会导到一半报错、
+// 留下半个库——比没有备份更坑，因为看着像有。
+func verifySQLDump(path string) (int, string) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return backupVerifyBad, "导出的文件不在了：" + err.Error()
+	}
+	if fi.Size() == 0 {
+		return backupVerifyBad, "导出的是空文件"
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return backupVerifyBad, "导出的文件打不开：" + err.Error()
+	}
+	defer f.Close()
+	const tailN = 8192
+	start := fi.Size() - tailN
+	if start < 0 {
+		start = 0
+	}
+	tail := make([]byte, fi.Size()-start)
+	if _, err := f.ReadAt(tail, start); err != nil && err != io.EOF {
+		return backupVerifyBad, "读不到文件末尾：" + err.Error()
+	}
+	s := string(tail)
+	if strings.Contains(s, "Dump completed") {
+		return backupVerifyOK, ""
+	}
+	// 有些版本或参数不带那句注释：退一步看末尾是不是落在一条完整语句上。
+	if strings.HasSuffix(strings.TrimSpace(s), ";") {
+		return backupVerifyOK, ""
+	}
+	return backupVerifyBad, "文件末尾没有写完的标记，多半是导出中途断了"
 }
