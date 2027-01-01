@@ -159,23 +159,37 @@ func restoreTrash(id int) error {
 	return nil
 }
 
-// purgeTrash 彻底删除一条
+// purgeTrash 彻底删除一条。
+// 顺序不能反：先删磁盘、删成功了才摘台账。反过来的话，删一半失败（几个 G 的站
+// 目录删到一半最容易出），记录已经没了，剩下的半个目录就永远找不到了。
+// 这条路径不在全局锁里跑（见 pathSelfLocked），锁自己拿：查记录用读锁、
+// 删文件时不持锁（可能几十秒）、摘记录用写锁。
 func purgeTrash(id int) error {
-	idx := -1
-	for i := range db.Trash {
-		if db.Trash[i].ID == id {
-			idx = i
+	storeMu.RLock()
+	found := false
+	for _, t := range db.Trash {
+		if t.ID == id {
+			found = true
 			break
 		}
 	}
-	if idx < 0 {
+	storeMu.RUnlock()
+	if !found {
 		return fmt.Errorf("回收站里没有这条记录")
 	}
 	if err := trashRemoveAll(trashItemPath(id)); err != nil {
 		return fmt.Errorf("彻底删除失败")
 	}
-	db.Trash = append(db.Trash[:idx], db.Trash[idx+1:]...)
+	storeMu.Lock()
+	keep := make([]TrashItem, 0, len(db.Trash))
+	for _, t := range db.Trash {
+		if t.ID != id {
+			keep = append(keep, t)
+		}
+	}
+	db.Trash = keep
 	db.save()
+	storeMu.Unlock()
 	return nil
 }
 
@@ -477,11 +491,16 @@ func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiTrashPurge(w http.ResponseWriter, r *http.Request) {
-	if err := purgeTrash(pathID(r, "id")); err != nil {
+	id := pathID(r, "id")
+	if err := purgeTrash(id); err != nil {
 		failJSON(w, err.Error(), 1)
 		return
 	}
-	db.logOp(sessionOf(r).Username, "彻底删除", itoa(pathID(r, "id")))
+	// 这条路径不在外层锁里跑，记账自己拿写锁
+	storeMu.Lock()
+	db.logOp(sessionOf(r).Username, "彻底删除", itoa(id))
+	db.save()
+	storeMu.Unlock()
 	okJSON(w, nil, "已彻底删除")
 }
 

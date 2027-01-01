@@ -327,18 +327,45 @@ func apiDbTrashRestore(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, map[string]any{"id": rec.ID, "name": rec.Name, "account": rec.Account}, msg)
 }
 
-func apiDbTrashPurge(w http.ResponseWriter, r *http.Request) {
-	id := pathID(r, "id")
-	for i := range db.DbTrash {
-		if db.DbTrash[i].ID == id {
-			t := db.DbTrash[i]
-			_ = os.Remove(t.File)
-			db.DbTrash = append(db.DbTrash[:i], db.DbTrash[i+1:]...)
-			db.save()
-			db.logOp(sessionOf(r).Username, "彻底删除数据库备份", t.Name)
-			okJSON(w, nil, "备份已彻底删掉，捡不回来了")
-			return
+// dbTrashPurge 彻底删掉一条库备份。
+// 顺序照回收站那条：先删文件，删成功了才摘台账。原来是不管删成没删成都摘，
+// 删不掉的那份（几百兆的 .sql.gz）就成了"磁盘上占着、页面里看不到"的东西。
+// 文件本来就不在了（被人手删过）也算删成功——这条记录留着也没用。
+func dbTrashPurge(id int, user string) error {
+	storeMu.RLock()
+	var file, name string
+	found := false
+	for _, t := range db.DbTrash {
+		if t.ID == id {
+			file, name, found = t.File, t.Name, true
+			break
 		}
 	}
-	failJSON(w, "这条备份找不到了", 1)
+	storeMu.RUnlock()
+	if !found {
+		return fmt.Errorf("这条备份找不到了")
+	}
+	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("删不掉这个备份文件（%v），它还在磁盘上占地方，过一会儿再试", err)
+	}
+	storeMu.Lock()
+	keep := make([]DbTrashItem, 0, len(db.DbTrash))
+	for _, t := range db.DbTrash {
+		if t.ID != id {
+			keep = append(keep, t)
+		}
+	}
+	db.DbTrash = keep
+	db.logOp(user, "彻底删除数据库备份", name)
+	db.save()
+	storeMu.Unlock()
+	return nil
+}
+
+func apiDbTrashPurge(w http.ResponseWriter, r *http.Request) {
+	if err := dbTrashPurge(pathID(r, "id"), sessionOf(r).Username); err != nil {
+		failJSON(w, err.Error(), 1)
+		return
+	}
+	okJSON(w, nil, "备份已彻底删掉，捡不回来了")
 }

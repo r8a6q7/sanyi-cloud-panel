@@ -124,3 +124,38 @@ func TestOrphanTrashDetectAndPurge(t *testing.T) {
 		t.Fatal("清完还剩孤儿")
 	}
 }
+
+// 彻底删除：先删磁盘，删成功了才摘记录。
+// 反过来的话，几个 G 的目录删到一半失败，记录已经没了，剩下的半个目录就再也找不到。
+func TestPurgeTrashKeepsRecordWhenRemoveFails(t *testing.T) {
+	trashEnv(t, "big")
+	orig := trashRemoveAll
+	defer func() { trashRemoveAll = orig }()
+	trashRemoveAll = func(p string) error { return errors.New("删到一半失败") }
+	if err := purgeTrash(1); err == nil {
+		t.Fatal("删不掉却回成功了")
+	}
+	if len(db.Trash) != 1 {
+		t.Fatal("磁盘没删干净，台账却已经摘掉了——剩下的半个目录就永远找不到了")
+	}
+	if _, err := os.Stat(trashItemPath(1)); err != nil {
+		t.Fatal("磁盘条目不该消失")
+	}
+}
+
+// 正常情况：磁盘和台账一起清掉。
+func TestPurgeTrashRemovesBoth(t *testing.T) {
+	trashEnv(t, "a", "b")
+	if err := purgeTrash(1); err != nil {
+		t.Fatalf("正常删除报错了：%v", err)
+	}
+	if len(db.Trash) != 1 || db.Trash[0].ID != 2 {
+		t.Fatalf("台账摘错了：%+v", db.Trash)
+	}
+	if _, err := os.Stat(trashItemPath(1)); !os.IsNotExist(err) {
+		t.Fatal("磁盘上还留着")
+	}
+	if _, err := os.Stat(trashItemPath(2)); err != nil {
+		t.Fatal("不该动到别的条目")
+	}
+}

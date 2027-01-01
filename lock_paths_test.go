@@ -50,6 +50,8 @@ var selfLockedPaths = []struct {
 	{"POST", "/api/sites/1/repair-dir"},
 	{"POST", "/api/trash/empty"},
 	{"POST", "/api/trash/orphans/purge"},
+	{"POST", "/api/trash/1/purge"},
+	{"DELETE", "/api/db-trash/1"},
 	{"POST", "/api/sites/isolate-all"},
 	{"POST", "/api/sites/shared-identity"},
 	{"POST", "/api/php/extensions"},

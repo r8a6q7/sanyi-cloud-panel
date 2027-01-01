@@ -628,6 +628,15 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && (path == "/api/trash/empty" || path == "/api/trash/orphans/purge") {
 		return true
 	}
+	// 彻底删除一条回收站记录：可能是个几个 G 的整站目录，删到一半也得好几秒。
+	// 占着写锁删，全站陪着等；handler 里删文件不持锁、记账自己拿锁。
+	if method == http.MethodPost && strings.HasPrefix(path, "/api/trash/") && strings.HasSuffix(path, "/purge") {
+		return true
+	}
+	// 彻底删掉一条库备份：可能是个几百兆的 .sql.gz，删文件在锁外，记账自己拿锁。
+	if method == http.MethodDelete && strings.HasPrefix(path, "/api/db-trash/") {
+		return true
+	}
 	// 停用野站配置：改名 + nginx -t + reload 三段都在锁外，读锁只扫一眼台账、
 	// 写锁只记一条日志。以前整段占着写锁，孤儿多的时候全站陪着排队。
 	if method == http.MethodPost && path == "/api/sites/orphans/disable" {

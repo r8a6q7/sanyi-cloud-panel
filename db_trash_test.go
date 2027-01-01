@@ -287,3 +287,43 @@ func TestGunzipLimitTakesSmallest(t *testing.T) {
 		t.Fatalf("读不到文件时上限不该是 %d", v)
 	}
 }
+
+// 彻底删掉一条库备份：删不掉就不许摘台账，否则几百兆的 .sql.gz
+// 就成了"磁盘上占着、页面里看不到、也没法再删"的东西。
+func TestDbTrashPurgeKeepsRecordWhenRemoveFails(t *testing.T) {
+	setupDbTrash(t)
+	dir := t.TempDir()
+	f := filepath.Join(dir, "x.sql.gz")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db.DbTrash = []DbTrashItem{{ID: 1, Name: "x", File: f}}
+	// 换成一条"删不掉"的路径：把文件放在一个不存在的父目录里，Remove 会回 ENOTDIR/ENOENT，
+	// 这里要的是非 IsNotExist 的错，用目录当文件删（Remove 对非空目录报错）造出来。
+	bad := filepath.Join(dir, "notempty")
+	if err := os.MkdirAll(filepath.Join(bad, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db.DbTrash[0].File = bad
+	if err := dbTrashPurge(1, "admin"); err == nil {
+		t.Fatal("删不掉却回成功了")
+	}
+	if len(db.DbTrash) != 1 {
+		t.Fatal("文件没删掉，台账却摘了——那份备份就再也找不到")
+	}
+	if _, err := os.Stat(bad); err != nil {
+		t.Fatal("磁盘上不该被删掉")
+	}
+}
+
+// 记录还在、文件被人手删了：允许把记录摘掉。
+func TestDbTrashPurgeAllowsMissingFile(t *testing.T) {
+	setupDbTrash(t)
+	db.DbTrash = []DbTrashItem{{ID: 1, Name: "x", File: filepath.Join(t.TempDir(), "gone.sql.gz")}}
+	if err := dbTrashPurge(1, "admin"); err != nil {
+		t.Fatalf("文件本来就不在，不该报错：%v", err)
+	}
+	if len(db.DbTrash) != 0 {
+		t.Fatalf("记录没摘掉：%+v", db.DbTrash)
+	}
+}
