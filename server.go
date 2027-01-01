@@ -614,6 +614,14 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && strings.HasPrefix(path, "/api/cron/") && strings.HasSuffix(path, "/run") {
 		return true
 	}
+	// 列/清"台账里没有的定时片段"：读 /etc/cron.d、删几个小文件，但如果外面还拿着写锁，
+	// 就会让"打开定时任务页"跟全站写请求一起排队。
+	if method == http.MethodGet && path == "/api/cron/orphans" {
+		return true
+	}
+	if method == http.MethodPost && path == "/api/cron/orphans/purge" {
+		return true
+	}
 	// 查更新要发外网请求（6~10 秒），升级要下载十来兆，都不碰台账。
 	if strings.HasPrefix(path, "/api/update/") {
 		return true
@@ -1366,6 +1374,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/cron/{id}", apiAuth(adminOnly(apiCronDelete)))
 	mux.HandleFunc("POST /api/cron/{id}/toggle", apiAuth(adminOnly(apiCronToggle)))
 	mux.HandleFunc("POST /api/cron/{id}/run", apiAuth(adminOnly(apiCronRun)))
+	mux.HandleFunc("GET /api/cron/orphans", apiAuth(adminOnly(apiCronOrphans)))
+	mux.HandleFunc("POST /api/cron/orphans/purge", apiAuth(adminOnly(apiCronOrphansPurge)))
 
 	// API - 防火墙
 	mux.HandleFunc("GET /api/firewall", apiAuth(adminOnly(apiFirewallList)))

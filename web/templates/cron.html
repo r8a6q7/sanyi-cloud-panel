@@ -18,6 +18,15 @@
   <b>「立即执行一次」会真跑</b>，慢的命令要等一会儿才出结果。
   </div>
 </details>
+<!-- 系统里还在、台账已经没有这条任务的定时片段。cron 到点照它跑，面板上看不见也停不掉。 -->
+<div id="cron-orphan-tip" class="hint-box hint-warn" hidden>
+  <b>系统里有定时任务不属于任何一条任务</b>
+  <div id="cron-orphan-body" class="help-text"></div>
+  <div class="mt-3">
+    <button class="btn btn-sm btn-danger" onclick="purgeOrphanCrons(this)">清掉这些</button>
+    <button class="btn btn-sm" onclick="document.getElementById('cron-orphan-tip').hidden = true">先不管</button>
+  </div>
+</div>
 <div class="card">
   <div class="table-wrap">
     <table class="table">
@@ -58,6 +67,42 @@
 
 {{define "scripts"}}
 <script>
+// 系统里还在、台账已经没有的定时片段：这份东西 cron 照它跑，面板上看不见也停不掉。
+let CRON_ORPHANS = [];
+(async function () {
+  const box = document.getElementById("cron-orphan-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/cron/orphans"); } catch (e) { return; }
+  CRON_ORPHANS = (d && d.items) || [];
+  if (!CRON_ORPHANS.length) return;
+  const parts = CRON_ORPHANS.slice(0, 5).map((x) =>
+    Sanyi.esc(x.timing) + " 跑 " + Sanyi.esc(x.command || "（读不出命令）"));
+  document.getElementById("cron-orphan-body").innerHTML =
+    "系统里找到 <b>" + CRON_ORPHANS.length + "</b> 份定时片段，台账里已经没有对应的任务了：" +
+    parts.join("；") + (CRON_ORPHANS.length > 5 ? " 等 " + CRON_ORPHANS.length + " 份" : "") +
+    "。<br>它们到点<b>照样在跑</b>，但面板上看不见、也停不掉。" +
+    "多半是删任务时没删干净、或者从旧机器搬过来的";
+  box.hidden = false;
+})();
+
+async function purgeOrphanCrons(btn) {
+  if (!(await Sanyi.confirmDialog({
+    title: "清掉这些",
+    message: "要把上面这些定时片段从服务器上删掉，之后它们不会再自己跑。<b>已经是别的任务的不动</b>。",
+    okText: "删掉", danger: true,
+  }))) return;
+  btn.disabled = true;
+  try {
+    const r = await Sanyi.api("/api/cron/orphans/purge", "POST", {}, { "X-Sanyi-Confirm": "1" });
+    Sanyi.toast((r && r.msg) || "清完了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
+
 function openAddCron() {
   Sanyi.formDialog({
     title: "加一个定时任务",

@@ -59,6 +59,8 @@ var selfLockedPaths = []struct {
 	{"POST", "/api/apps/orphans/purge"},
 	{"GET", "/api/sites/orphans/isolation"},
 	{"POST", "/api/sites/orphans/isolation/purge"},
+	{"GET", "/api/cron/orphans"},
+	{"POST", "/api/cron/orphans/purge"},
 	{"POST", "/api/sites/isolate-all"},
 	{"POST", "/api/sites/shared-identity"},
 	{"POST", "/api/php/extensions"},
