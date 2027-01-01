@@ -159,6 +159,8 @@ func collectAlerts() []Alert {
 	out = append(out, alertSiteOrphans()...)
 	out = append(out, alertCronOrphans()...)
 	out = append(out, alertCrond()...)
+	out = append(out, alertNginxConfDrift()...)
+	out = append(out, alertIsolatedMissing()...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -219,6 +221,101 @@ func alertCronOrphans() []Alert {
 			"但面板上看不见、也停不掉。",
 		Action: "去「定时任务」页看一眼，点一下就能清掉",
 		Page:   "/cron",
+	}}
+}
+
+// alertIsolatedMissing 台账上勾了「独立运行身份」、机器上却找不到它的独立运行池。
+//
+// 这时站点配置里写的 socket 没人听，这个站的 PHP 页面全是 502/500；而列表上
+// 那一栏还写着「独立运行」，用户以为隔离做好了，其实连跑都跑不起来。
+// 启动自检会重建一轮（`sisoRepairOnBoot`），建不起来的那几个只写进日志，
+// 用户永远看不到——所以这里补一条能看见的。
+func alertIsolatedMissing() []Alert {
+	if DemoMode || db == nil {
+		return nil
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+	var names []string
+	for _, s := range sites {
+		if s.Isolated != 1 || s.PHPEnabled != 1 || s.Name == "" {
+			continue
+		}
+		if sisoInstalled(s.Name) {
+			continue
+		}
+		names = append(names, s.Name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	shown := names
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+	tail := ""
+	if len(names) > len(shown) {
+		tail = " 等 " + itoa(len(names)) + " 个"
+	}
+	return []Alert{{
+		Key: "site:isolated", Level: stError, Kind: "site",
+		Title: fmt.Sprintf("有 %d 个站的独立运行环境不在，PHP 页面打不开", len(names)),
+		Detail: "这几个站台账上勾了独立运行，但机器上找不到它们各自的运行池：" +
+			strings.Join(shown, "、") + tail + "。少了这个池，PHP 页面会直接 502/500。" +
+			"搬机器、只恢复台账、手删过 /etc 里的池文件之后容易这样。",
+		Action: "去「网站」页打开这个站的设置，把「独立运行身份」关掉再打开一次，面板会重建",
+		Page:   "/sites",
+	}}
+}
+
+// alertNginxConfDrift 台账里开着的站、系统 nginx 里那份配置却不在或跟面板里对不上。
+//
+// 这是"网站会打不开"的头号原因，而且页面看不出任何异常：站点列表写着运行中，
+// 打开就是 404/502，或者还在按改之前的旧配置跑。启动时自检会修一轮
+// （`syncSystemConfs`），可运行中被删掉——清理误伤、手删、另一个面板实例动手——
+// 就没人再管了，只能等用户发现网站挂了来问。
+//
+// 这里只报不修：告警扫描是只读的，修的动作留给启动自检和「网站体检」的一键修复。
+func alertNginxConfDrift() []Alert {
+	if DemoMode {
+		return nil
+	}
+	storeMu.RLock()
+	sites := append([]Site(nil), db.Sites...)
+	storeMu.RUnlock()
+	var names []string
+	for _, s := range sites {
+		if s.Name == "" || s.Status != 1 {
+			continue
+		}
+		// #nosec G304 -- 两份路径都由固定目录 + 校验过的站点名拼出
+		want, err := os.ReadFile(filepath.Join(nginxConfDir(), s.Name+".conf"))
+		got, gerr := os.ReadFile(systemNginxConf(s.Name))
+		if err == nil && gerr == nil && bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(want)) {
+			continue
+		}
+		names = append(names, s.Name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	shown := names
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+	tail := ""
+	if len(names) > len(shown) {
+		tail = " 等 " + itoa(len(names)) + " 个"
+	}
+	return []Alert{{
+		Key: "site:confdrift", Level: stWarn, Kind: "site",
+		Title: fmt.Sprintf("有 %d 个网站的配置在系统里没接上", len(names)),
+		Detail: "这些站台账里是开着的，但系统 nginx 用的那份配置不在、或者跟面板里的对不上：" +
+			strings.Join(shown, "、") + tail + "。它们打开可能是 404/502，" +
+			"也可能还在按改之前的旧配置跑。重启一次面板会自动补上。",
+		Action: "去「网站」页找这个站，点「网站体检」里的一键修复；或者重启一次面板让它自己补",
+		Page:   "/sites",
 	}}
 }
 

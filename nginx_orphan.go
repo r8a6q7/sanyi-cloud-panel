@@ -53,6 +53,12 @@ func findOrphanConfs() []orphanConf {
 		if name == defaultConfName || name == perfConfName {
 			continue
 		}
+		// 台账里本来就有这个名字的网站（比如站名就叫 app-shop）：先按网站认。
+		// 顺序不能反——反了的话，站名以 app- 开头的站会被当成应用孤儿，
+		// 用户一点清理，正在用的站点配置就被改名停用了。
+		if siteExistsByName(name) {
+			continue
+		}
 		kind, realName := "site", name
 		// 应用托管的反代配置也发到这个目录，文件名是 sanyi-app-<应用名>.conf。
 		// 台账里还有这个应用，这份配置就是它的命——当成"上一版留下的旧站配置"
@@ -62,8 +68,6 @@ func findOrphanConfs() []orphanConf {
 			if appExistsByName(appName) {
 				continue
 			}
-		} else if siteExistsByName(name) {
-			continue
 		}
 		out = append(out, orphanConf{
 			File: n, Site: name, Kind: kind, Name: realName,
@@ -217,11 +221,14 @@ func orphanStillOrphan(r *http.Request, it orphanConf) bool {
 		storeMu.RLock()
 		defer storeMu.RUnlock()
 	}
+	// 这个名字回到台账里了（不管是站还是应用）就不能动：动一下，对方当场打不开
+	if siteExistsByName(it.Site) {
+		return false
+	}
 	if it.Kind == "app" {
-		// 应用的反代配置：台账里这个应用回来了，就不能动（动了应用直接打不开）
 		return !appExistsByName(it.Name)
 	}
-	return !siteExistsByName(it.Name)
+	return true
 }
 
 // runRootQuiet 只关心"做没做到"，也不要输出。

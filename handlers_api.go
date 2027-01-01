@@ -335,6 +335,12 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 		failJSON(w, "网站名里不能有连续的句点（..），中间隔一个就行，比如 my.site", 1)
 		return siteDraft{}, false
 	}
+	// app- 是应用托管占的前缀：网站叫 app-shop、应用叫 shop，两边写的是同一个
+	// 配置文件 sanyi-app-shop.conf，后建的会把先建的盖掉，其中一个当场打不开。
+	if strings.HasPrefix(strings.ToLower(name), appConfPrefix) {
+		failJSON(w, "网站名别用 app- 开头：那是应用托管占的前缀，两边会写进同一个配置文件，后建的会把先建的盖掉。换个名字，比如 "+strings.TrimPrefix(name, "app-")+"2026", 1)
+		return siteDraft{}, false
+	}
 	if len([]rune(name)) > 32 {
 		failJSON(w, "网站名太长了（最多 32 个字），短一点好记也好用，比如 company2026", 1)
 		return siteDraft{}, false

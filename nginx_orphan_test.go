@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,5 +113,81 @@ func TestFindOrphanConfsAppConf(t *testing.T) {
 	db.Apps = append(db.Apps, App{ID: 2, Name: "gone"})
 	if orphanStillOrphan(req, got[0]) {
 		t.Fatalf("应用回到台账里了，不能再当孤儿清掉")
+	}
+}
+
+// 站名以 app- 开头的站（app-shop）和叫 shop 的应用，写的是同一个文件
+// sanyi-app-shop.conf。野配置扫描必须**先按网站认**：先按应用认的话，
+// 一个正在用的站会被报成"应用孤儿"，用户一点清理，站当场打不开。
+func TestFindOrphanConfsAppPrefixedSite(t *testing.T) {
+	withTestStore(t)
+	dir := t.TempDir()
+	old := systemNginxConfDir
+	systemNginxConfDir = dir
+	t.Cleanup(func() { systemNginxConfDir = old })
+
+	isoWrite(t, filepath.Join(dir, "sanyi-app-shop.conf"), "server{}")
+	db.Sites = []Site{{ID: 1, Name: "app-shop"}}
+	db.Apps = nil
+
+	if got := findOrphanConfs(); len(got) != 0 {
+		t.Fatalf("这个文件是叫 app-shop 的站的配置，不该报：%+v", got)
+	}
+	// 改名前再核一次也不该认成孤儿
+	req := httptest.NewRequest("GET", "/api/sites/orphans", nil)
+	if orphanStillOrphan(req, orphanConf{Site: "app-shop", Kind: "app", Name: "shop"}) {
+		t.Fatalf("站还在台账里，不能当孤儿清掉")
+	}
+}
+
+// 台账里开着的站、系统里那份配置不在或对不上：网站会 404/502，页面却一切正常。
+// 启动自检会补一轮，运行中被删就没人管——所以要有告警。
+func TestAlertNginxConfDrift(t *testing.T) {
+	withTestStore(t)
+	withTempDataDir(t)
+	oldDemo := DemoMode
+	DemoMode = false
+	t.Cleanup(func() { DemoMode = oldDemo })
+	dir := t.TempDir()
+	old := systemNginxConfDir
+	systemNginxConfDir = dir
+	t.Cleanup(func() { systemNginxConfDir = old })
+
+	db.Sites = []Site{{ID: 1, Name: "myblog", Status: 1}, {ID: 2, Name: "offone", Status: 0}}
+	// 面板目录里那份都没有（从旧版迁移只搬了台账、建站建到一半）：这种站打开就是空的，
+	// 也得报——"配置不在"里就包含这种
+	if got := alertNginxConfDrift(); len(got) != 1 {
+		t.Fatalf("台账开着、两边都没有配置，该报一条，实际：%+v", got)
+	}
+	// 把停用站也算上的话不该重复报：停用的那一站不掺和
+	db.Sites = []Site{{ID: 1, Name: "myblog", Status: 1}}
+
+	// 面板目录里有、系统目录里没有 → 报
+	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	isoWrite(t, filepath.Join(nginxConfDir(), "myblog.conf"), "server{listen 80;}")
+	if got := alertNginxConfDrift(); len(got) != 1 || got[0].Key != "site:confdrift" {
+		t.Fatalf("系统里缺这份，该报一条：%+v", got)
+	} else if !strings.Contains(got[0].Detail, "myblog") {
+		t.Fatalf("该点名是哪个站：%s", got[0].Detail)
+	}
+
+	// 两份一致 → 不报
+	isoWrite(t, filepath.Join(dir, "sanyi-myblog.conf"), "server{listen 80;}\n")
+	if got := alertNginxConfDrift(); len(got) != 0 {
+		t.Fatalf("内容一致时不该报，实际：%+v", got)
+	}
+
+	// 内容不一致（系统里还是旧的）→ 报
+	isoWrite(t, filepath.Join(dir, "sanyi-myblog.conf"), "server{listen 80;} # 旧")
+	if got := alertNginxConfDrift(); len(got) != 1 {
+		t.Fatalf("系统里还是旧配置，该报：%+v", got)
+	}
+
+	// 停用的站不掺和：它本来就不该发布
+	db.Sites = []Site{{ID: 2, Name: "offone", Status: 0}}
+	if got := alertNginxConfDrift(); len(got) != 0 {
+		t.Fatalf("停用的站不该报，实际：%+v", got)
 	}
 }

@@ -436,6 +436,11 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 			failJSON(w, "已经有网站叫「"+name+"」了，应用换个名字（两者共用一套配置目录）", 1)
 			return
 		}
+		// 应用的配置文件是 sanyi-app-<应用名>.conf，网站 app-<应用名> 的配置也是这份。
+		if strings.EqualFold(s.Name, appConfPrefix+name) {
+			failJSON(w, "已经有网站叫「"+s.Name+"」了，它的配置文件和这个应用会撞成同一个。应用换个名字，或者先把那个网站改名", 1)
+			return
+		}
 	}
 	domain := strings.TrimSpace(strVal(m, "domain"))
 	if domain == "" {

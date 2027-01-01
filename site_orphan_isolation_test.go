@@ -300,3 +300,32 @@ func TestPendingReloadEmptyVersionRoundTrip(t *testing.T) {
 		t.Fatalf("空版本和 8.3 都该留得住，实际 %v", got)
 	}
 }
+
+// 台账勾了独立运行、机器上池没了：这个站的 PHP 页面必然 502/500，
+// 而列表上还写着「独立运行」。启动自检建不起来的只写日志，用户看不到。
+func TestAlertIsolatedMissing(t *testing.T) {
+	withTestStore(t)
+	poolBase, _, _ := withTempIsoDirs(t)
+	oldDemo := DemoMode
+	DemoMode = false
+	t.Cleanup(func() { DemoMode = oldDemo })
+
+	db.Sites = []Site{{ID: 1, Name: "isolive", Status: 1, Isolated: 1, PHPEnabled: 1, PHPVersion: "8.2"}}
+	if got := alertIsolatedMissing(); len(got) != 1 {
+		t.Fatalf("池不在，该报一条，实际：%+v", got)
+	} else if got[0].Key != "site:isolated" || !strings.Contains(got[0].Detail, "isolive") {
+		t.Fatalf("告警的键或点名的站不对：%+v", got[0])
+	}
+
+	// 池建出来了就不报
+	isoWrite(t, filepath.Join(poolBase, sisoPoolName("isolive")+".conf"), "[isolive]")
+	if got := alertIsolatedMissing(); len(got) != 0 {
+		t.Fatalf("池在的时候不该报，实际：%+v", got)
+	}
+
+	// 没勾独立的站（用共享池）不掺和
+	db.Sites = []Site{{ID: 2, Name: "shared1", Status: 1, PHPEnabled: 1, PHPVersion: "8.2"}}
+	if got := alertIsolatedMissing(); len(got) != 0 {
+		t.Fatalf("没勾独立的站不该报，实际：%+v", got)
+	}
+}
