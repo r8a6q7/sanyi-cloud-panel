@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/smtp"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -161,6 +162,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertCrond()...)
 	out = append(out, alertNginxConfDrift()...)
 	out = append(out, alertIsolatedMissing()...)
+	out = append(out, alertPerfAndDefault()...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -222,6 +224,50 @@ func alertCronOrphans() []Alert {
 		Action: "去「定时任务」页看一眼，点一下就能清掉",
 		Page:   "/cron",
 	}}
+}
+
+// alertPerfAndDefault 系统 nginx 里那两样"一次装好、之后常驻"的东西不见了：
+// 出站压缩配置，和没绑定域名时的兜底页面。
+//
+// 两样都是启动时装一次就再没人管。它们悄悄消失时：
+//   - 压缩没了：这台机器上所有站每个访客都多耗两三倍流量，页面照样能打开，
+//     谁也发现不了（用户明确在意省流量，这条尤其要说）。
+//   - 兜底没了：没绑定域名的请求会落到 nginx 里排在最前面的那个 server 块——
+//     通常就是某个客户的站。访客拿 IP 打开看到别人的网站，这是串站。
+//
+// 机器上压根没装 nginx 时不报（面板可能只被拿来管一部分东西）。
+func alertPerfAndDefault() []Alert {
+	if DemoMode {
+		return nil
+	}
+	if _, err := exec.LookPath("nginx"); err != nil {
+		return nil
+	}
+	var out []Alert
+	// #nosec G304 -- 固定目录下的固定文件名
+	if b, err := os.ReadFile(filepath.Join(systemNginxConfDir, systemNginxPrefix+perfConfName+".conf")); err != nil ||
+		!bytes.Contains(b, []byte("gzip")) {
+		out = append(out, Alert{
+			Key: "site:perf", Level: stWarn, Kind: "site",
+			Title: "这台机器的站点压缩没开着",
+			Detail: "出站压缩那份配置不在了（重装过 nginx、清理时误删、另一份配置把它盖掉了）。" +
+				"网页和接口没压缩，同一个页面的流量会是压缩后的两到三倍，网站照样能打开，光看页面发现不了。",
+			Action: "重启一次面板会自动装回来；或者在「设置 → 更新和维护」里点一次体检，按提示修",
+			Page:   "/sites",
+		})
+	}
+	// #nosec G304 -- 固定目录下的固定文件名
+	if _, err := os.ReadFile(systemNginxConf(defaultConfName)); err != nil {
+		out = append(out, Alert{
+			Key: "site:default", Level: stWarn, Kind: "site",
+			Title: "兜底页面不在了，没绑定域名的访问会串到别人的站",
+			Detail: "兜底配置是接住「直接拿服务器 IP 打开」这类请求的。它不在的时候，" +
+				"这类请求会交给 nginx 里排在最前面的那个站点——访客打开看到的是别人的网站。",
+			Action: "重启一次面板会自动装回来",
+			Page:   "/sites",
+		})
+	}
+	return out
 }
 
 // alertIsolatedMissing 台账上勾了「独立运行身份」、机器上却找不到它的独立运行池。

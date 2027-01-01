@@ -3,6 +3,7 @@ package main
 import (
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -189,5 +190,51 @@ func TestAlertNginxConfDrift(t *testing.T) {
 	db.Sites = []Site{{ID: 2, Name: "offone", Status: 0}}
 	if got := alertNginxConfDrift(); len(got) != 0 {
 		t.Fatalf("停用的站不该报，实际：%+v", got)
+	}
+}
+
+// 出站压缩和兜底页面都是"启动装一次、之后没人管"的东西。悄悄消失时页面照样能开，
+// 前者让每个访客多耗两三倍流量，后者把没绑定域名的访问串到别人的站。
+func TestAlertPerfAndDefault(t *testing.T) {
+	withTestStore(t)
+	oldDemo := DemoMode
+	DemoMode = false
+	old := systemNginxConfDir
+	systemNginxConfDir = t.TempDir()
+	t.Cleanup(func() {
+		DemoMode = oldDemo
+		systemNginxConfDir = old
+	})
+
+	if _, err := exec.LookPath("nginx"); err != nil {
+		t.Skip("这台机器没装 nginx，告警本来就不报")
+	}
+
+	got := alertPerfAndDefault()
+	keys := map[string]bool{}
+	for _, a := range got {
+		keys[a.Key] = true
+	}
+	if !keys["site:perf"] || !keys["site:default"] {
+		t.Fatalf("两样都不在，两条都该报，实际：%+v", got)
+	}
+	for _, a := range got {
+		if a.Page != "/sites" {
+			t.Fatalf("落点不对：%+v", a)
+		}
+	}
+
+	// 两样都在（压缩那份含 gzip 指令）→ 不报
+	isoWrite(t, filepath.Join(systemNginxConfDir, "sanyi-perf.conf"), "gzip on;")
+	isoWrite(t, filepath.Join(systemNginxConfDir, "sanyi-default.conf"), "server{}")
+	if got := alertPerfAndDefault(); len(got) != 0 {
+		t.Fatalf("都在的时候不该报，实际：%+v", got)
+	}
+
+	// 压缩那份在、但内容不是压缩（被别的配置盖成了空壳）→ 报一条，且只报压缩
+	isoWrite(t, filepath.Join(systemNginxConfDir, "sanyi-perf.conf"), "# 空")
+	got = alertPerfAndDefault()
+	if len(got) != 1 || got[0].Key != "site:perf" {
+		t.Fatalf("该只报压缩那条，实际：%+v", got)
 	}
 }
