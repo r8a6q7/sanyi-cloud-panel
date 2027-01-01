@@ -81,7 +81,7 @@ func dbFindSocket() string {
 
 // socketFromIni 从 ini 里抠 socket= 那一行。只认第一个，够用。
 func socketFromIni(path string) string {
-	b, err := os.ReadFile(path) // #nosec G304 -- 数据库配置文件路径由程序内部按驱动名拼出
+	b, err := os.ReadFile(path) // #nosec G304,G703 -- 数据库配置文件路径由程序内部按驱动名拼出
 	if err != nil {
 		return ""
 	}
@@ -184,7 +184,7 @@ func dbQueryCLI(query string, timeout time.Duration) ([][]string, error) {
 			}
 			return nil, fmt.Errorf("执行 SQL 失败：退出码 %d", code)
 		}
-		log.Printf("[db] mariadb 客户端报错（code=%d）：%s", code, why)
+		log.Printf("[db] mariadb 客户端报错（code=%d）：%s", code, why) // #nosec G706 -- 内容是 mariadb 客户端的报错原文，只进面板日志
 		return nil, fmt.Errorf("执行 SQL 失败：%s", why)
 	}
 	return parseTSVRows(out), nil
@@ -234,7 +234,7 @@ func dbQueryDriver(query string, timeout time.Duration) ([][]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	rs, err := db.QueryContext(ctx, query)
+	rs, err := db.QueryContext(ctx, query) // #nosec G701 -- SQL 全由面板代码构造；外部片段先过 validDbIdent / sqlIdent / sqlEscape
 	if err != nil {
 		// 连接级错误（数据库重启过、socket 换了）靠这次重置在 30 秒后退避重连
 		dbResetConn()

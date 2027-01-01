@@ -238,7 +238,7 @@ func mirrorPushDir(cfg mirrorCfg, localPath string) error {
 		return fmt.Errorf("目标目录建不出来：%v", err)
 	}
 	dst := filepath.Join(cfg.Dir, filepath.Base(localPath))
-	in, err := os.Open(localPath) // #nosec G304 -- 本机备份目录里的文件
+	in, err := os.Open(localPath) // #nosec G304,G703 -- 本机备份目录里的文件
 	if err != nil {
 		return fmt.Errorf("读不到刚做好的备份：%v", err)
 	}
@@ -383,7 +383,7 @@ func mirrorPushSSH(cfg mirrorCfg, localPath string) error {
 // 以前一律给 30 分钟，一个几百 MB 的包在慢上行里会莫名其妙"超时"，用户只看到失败。
 func mirrorCopyTimeout(localPath string) time.Duration {
 	d := 5 * time.Minute
-	if fi, err := os.Stat(localPath); err == nil && fi.Size() > 0 {
+	if fi, err := os.Stat(localPath); err == nil && fi.Size() > 0 { // #nosec G703 -- 本机备份目录里的文件，路径由面板生成
 		d += time.Duration(fi.Size()/(50<<20)) * time.Minute
 	}
 	if d > time.Hour {
@@ -476,7 +476,7 @@ func mirrorPushWithin(localPath string) (hint string) {
 		log.Printf("异地备份没推成功（本地那份是好的）：%v", err)
 		return "另一份没送成：" + err.Error()
 	}
-	log.Printf("异地备份已推送到%s：%s", mirrorDescribe(cfg), filepath.Base(localPath))
+	log.Printf("异地备份已推送到%s：%s", mirrorDescribe(cfg), filepath.Base(localPath)) // #nosec G706 -- 只打 filepath.Base 的文件名，名字是面板生成的
 	return ""
 }
 

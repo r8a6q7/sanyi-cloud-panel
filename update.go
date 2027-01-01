@@ -412,8 +412,32 @@ func selfBinaryPath() string {
 // 只认第一行 ExecStart：面板是长驻主进程，不会写成多命令的 oneshot。
 // 读不出来（文件不在、没这一行、写法认不得）一律返回空——调用方把空当成"判不出来"，
 // 保持原来的行为，不因为解析不出就拦住用户升级。
+// unitNameOK 单元名只认 systemd 自己允许的那套字符。
+//
+// 这个值最后要拼成 "/etc/systemd/system/<名字>.service" 去读：它来自
+// SANYI_SERVICE_NAME 环境变量或者自己的 cgroup，虽然都不是"网页上填的"，
+// 但带 / 或 .. 的名字一拼就是别的文件。判不合法就当"判不出来"（返回空），
+// 调用方的语义本来就是"判不出来就放行"，不会因此拦住正常升级。
+func unitNameOK(name string) bool {
+	if name == "" || len(name) > 64 || strings.Contains(name, "..") {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '-', r == '_', r == '.', r == '@':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func unitExecStart(name string) string {
-	b, err := os.ReadFile(filepath.Join(updateUnitDir, name+".service"))
+	if !unitNameOK(name) {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(updateUnitDir, name+".service")) // #nosec G304,G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），目录是固定的 unit 目录
 	if err != nil {
 		return ""
 	}
@@ -983,6 +1007,6 @@ func cleanOldUpdateDirs(workDir string) {
 		if err != nil || time.Since(info.ModTime()) < time.Hour {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(workDir, e.Name()))
+		_ = os.RemoveAll(filepath.Join(workDir, e.Name())) // #nosec G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），或条目取自 os.ReadDir
 	}
 }

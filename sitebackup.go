@@ -88,14 +88,14 @@ func runSiteAutoBackup(siteName string) {
 	// 拿不到重活闸说明手动备份/恢复/导入在跑，这一轮让路。
 	// 记日志不记"失败"：这不是备份出问题，是排到了别的事后面。
 	if msg := beginHeavy(); msg != "" {
-		log.Printf("站点 %s 的自动备份这轮跳过：%s", siteName, msg)
+		log.Printf("站点 %s 的自动备份这轮跳过：%s", siteName, msg) // #nosec G706 -- siteName 建站时已按站名规则校验过
 		return
 	}
 	defer releaseHeavy()
 
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("站点 %s 的自动备份 panic: %v", siteName, r)
+			log.Printf("站点 %s 的自动备份 panic: %v", siteName, r) // #nosec G706 -- siteName 建站时已按站名规则校验过
 			markSiteAuto(siteName, "", 0, "自动备份出了内部错误，看面板日志排查")
 		}
 	}()
@@ -143,7 +143,7 @@ func runSiteAutoBackup(siteName string) {
 	fpath := filepath.Join(backupsDir(), fname)
 	// 同一分钟里手动点过一次也不会撞名：加后缀，谁也别盖谁
 	for n := 2; ; n++ {
-		if _, err := os.Stat(fpath); os.IsNotExist(err) {
+		if _, err := os.Stat(fpath); os.IsNotExist(err) { // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 			break
 		}
 		fpath = filepath.Join(backupsDir(), siteAutoFilePrefix(siteName)+stamp+"-"+strconv.Itoa(n)+".tar.gz")
@@ -155,13 +155,13 @@ func runSiteAutoBackup(siteName string) {
 
 	if err := createTarGzOpt(fpath, ent, backupEncryptEnabled()); err != nil {
 		// 失败不留半截包：半个包恢复时看着像成功，最坑人
-		_ = os.Remove(fpath)
+		_ = os.Remove(fpath) // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 		markSiteAuto(siteName, "", 0, "备份失败："+err.Error())
 		return
 	}
-	_ = os.Chmod(fpath, 0o600)
+	_ = os.Chmod(fpath, 0o600) // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 	var size int64
-	if fi, err := os.Stat(fpath); err == nil {
+	if fi, err := os.Stat(fpath); err == nil { // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 		size = fi.Size()
 	}
 
@@ -179,10 +179,10 @@ func runSiteAutoBackup(siteName string) {
 	invalidateStorageCache()
 
 	if dropped > 0 || totalDrop > 0 {
-		log.Printf("站点 %s 的自动备份完成：%s（%d KB），按份数清掉 %d 个、超总量上限再清 %d 个（%s）",
+		log.Printf("站点 %s 的自动备份完成：%s（%d KB），按份数清掉 %d 个、超总量上限再清 %d 个（%s）", // #nosec G706 -- siteName 建站时已按站名规则校验过
 			siteName, fname, size/1024, dropped, totalDrop, humanSize(freed))
 	} else {
-		log.Printf("站点 %s 的自动备份完成：%s（%d KB）", siteName, fname, size/1024)
+		log.Printf("站点 %s 的自动备份完成：%s（%d KB）", siteName, fname, size/1024) // #nosec G706 -- siteName 建站时已按站名规则校验过
 	}
 }
 

@@ -28,11 +28,11 @@ func createTarGz(dst string, entries []archiveEntry) error {
 // 不会出现"目标文件在那儿、解开却是半截"的情况——那种包最难查，也最容易被当成好包。
 func createTarGzOpt(dst string, entries []archiveEntry, encrypt bool) error {
 	tmp := dst + ".part"
-	f, err := os.Create(tmp) // #nosec G304 -- 归档目标由调用方的站点路径 + 固定后缀拼出
+	f, err := os.Create(tmp) // #nosec G304,G703 -- 归档目标由调用方的站点路径 + 固定后缀拼出
 	if err != nil {
 		return err
 	}
-	cleanup := func() { f.Close(); _ = os.Remove(tmp) }
+	cleanup := func() { f.Close(); _ = os.Remove(tmp) } // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 
@@ -60,54 +60,54 @@ func createTarGzOpt(dst string, entries []archiveEntry, encrypt bool) error {
 		return err
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
 	if !encrypt {
-		return os.Rename(tmp, dst)
+		return os.Rename(tmp, dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 	}
 	key, kerr := backupKeyEnsure()
 	if kerr != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return kerr
 	}
-	in, err := os.Open(tmp) // #nosec G304 -- 刚生成的临时包
+	in, err := os.Open(tmp) // #nosec G304,G703 -- 刚生成的临时包
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- 备份目录 + 本程序生成的文件名
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304,G703 -- 备份目录 + 本程序生成的文件名
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
 	enc, err := newBackupEncWriter(out, key)
 	if err != nil {
 		out.Close()
-		_ = os.Remove(dst)
-		_ = os.Remove(tmp)
+		_ = os.Remove(dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
 	if _, err := io.Copy(enc, in); err != nil {
 		out.Close()
-		_ = os.Remove(dst)
-		_ = os.Remove(tmp)
+		_ = os.Remove(dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return fmt.Errorf("加密写盘失败（磁盘满了？）：%w", err)
 	}
 	if err := enc.Close(); err != nil {
 		out.Close()
-		_ = os.Remove(dst)
-		_ = os.Remove(tmp)
+		_ = os.Remove(dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(dst)
-		_ = os.Remove(tmp)
+		_ = os.Remove(dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
+		_ = os.Remove(tmp) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 		return err
 	}
-	_ = os.Chmod(dst, 0o600)
-	return os.Remove(tmp)
+	_ = os.Chmod(dst, 0o600) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
+	return os.Remove(tmp)    // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 }
 
 // addToTar 把一个条目写进包里；返回 1 表示这条真在磁盘上、0 表示它本来就不在。

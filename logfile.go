@@ -70,12 +70,12 @@ func (w *rotatingFileWriter) rotateLocked() {
 	if w.keep < 2 {
 		w.keep = 2
 	}
-	_ = os.Remove(w.path + "." + itoa(w.keep-1))
+	_ = os.Remove(w.path + "." + itoa(w.keep-1)) // #nosec G703 -- w.path 是面板自己的日志文件路径（数据目录 + 写死名字）
 	for i := w.keep - 2; i >= 1; i-- {
-		_ = os.Rename(w.path+"."+itoa(i), w.path+"."+itoa(i+1))
+		_ = os.Rename(w.path+"."+itoa(i), w.path+"."+itoa(i+1)) // #nosec G703 -- w.path 是面板自己的日志文件路径（数据目录 + 写死名字）
 	}
-	_ = os.Rename(w.path, w.path+".1")
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- 同上
+	_ = os.Rename(w.path, w.path+".1")                                       // #nosec G703 -- w.path 是面板自己的日志文件路径（数据目录 + 写死名字）
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304,G703 -- 同上
 	if err != nil {
 		return
 	}

@@ -82,7 +82,7 @@ func journaldConfiguredCap() string {
 	}
 	sort.Strings(files)
 	for _, n := range files {
-		raw, err := os.ReadFile(filepath.Join(dir, n))
+		raw, err := os.ReadFile(filepath.Join(dir, n)) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项
 		if err != nil {
 			continue
 		}

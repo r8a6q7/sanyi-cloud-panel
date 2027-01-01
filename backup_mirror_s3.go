@@ -228,7 +228,7 @@ const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b785
 
 // putFile 把一个本地文件传上去。先算哈希（S3 签名要），再流式发，不整包读进内存。
 func (c *s3Client) putFile(localPath, key string) error {
-	f, err := os.Open(localPath) // #nosec G304 -- 本面板自己刚做好的备份文件
+	f, err := os.Open(localPath) // #nosec G304,G703 -- 本面板自己刚做好的备份文件
 	if err != nil {
 		return fmt.Errorf("读不到刚做好的备份：%v", err)
 	}

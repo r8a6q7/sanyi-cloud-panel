@@ -118,7 +118,7 @@ func foreignDefaultSlotHolder() string {
 // confOwnerSite 从面板生成的站点配置里读出它属于哪个站（取文件头那行注释）。
 // 读不出来、或者不是面板生成的就返回空。
 func confOwnerSite(path string) string {
-	b, err := os.ReadFile(path) // #nosec G304 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
+	b, err := os.ReadFile(path) // #nosec G304,G703 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
 	if err != nil {
 		return ""
 	}

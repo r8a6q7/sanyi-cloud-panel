@@ -68,13 +68,13 @@ func cleanPanelTmp(dir string) {
 		if err != nil || info.ModTime().After(cutoff) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err == nil {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err == nil { // #nosec G703 -- 条目取自 os.ReadDir 的真实目录项
 			n++
 			freed += info.Size()
 		}
 	}
 	if n > 0 {
-		log.Printf("清掉 %d 个隔夜的临时文件，腾出约 %d MB", n, freed/1024/1024)
+		log.Printf("清掉 %d 个隔夜的临时文件，腾出约 %d MB", n, freed/1024/1024) // #nosec G706 -- 日志只打清理条数与释放大小，没有外部字符串
 	}
 }
 

@@ -97,7 +97,7 @@ func findOrphanCrons(known map[int]bool) []cronOrphan {
 			continue
 		}
 		p := filepath.Join(cronDir, e.Name())
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(p) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项，不是外面传进来的
 		if err != nil {
 			continue
 		}

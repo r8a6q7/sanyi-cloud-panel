@@ -535,11 +535,16 @@ func hasBtRewrite(name string) bool {
 // 所以拿回来是替换掉我们默认那个 location /，不是并排加——并排加就是
 // "duplicate location"，nginx 直接不认。
 func btRewriteBlock(name string) string {
-	p := filepath.Join(btRewriteDir, name+".conf")
-	if st, err := os.Stat(p); err != nil || st.Size() > maxRewriteBytes {
+	// 站名是从旧面板那边读来的，不是我们自己的台账：拼路径前先按面板的
+	// 站名规则过一遍，带 ../ 的名字直接当"没有伪静态"处理。
+	if !safeToken(name) {
 		return ""
 	}
-	raw, err := os.ReadFile(p) // #nosec G304
+	p := filepath.Join(btRewriteDir, name+".conf")
+	if st, err := os.Stat(p); err != nil || st.Size() > maxRewriteBytes { // #nosec G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
+		return ""
+	}
+	raw, err := os.ReadFile(p) // #nosec G304,G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
 	if err != nil {
 		return ""
 	}

@@ -955,7 +955,7 @@ func apiSiteHealthFix(w http.ResponseWriter, r *http.Request) {
 var wpHostRe = regexp.MustCompile(`define\(\s*['"]DB_HOST['"]\s*,\s*['"]([^'"]*)['"]\s*\)`)
 
 func wpConfigDBHost(root string) string {
-	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304 -- root 是站点根目录，文件名固定 wp-config.php
+	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304,G703 -- root 是站点根目录，文件名固定 wp-config.php
 	if err != nil {
 		return ""
 	}

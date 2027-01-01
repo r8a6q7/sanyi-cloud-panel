@@ -125,7 +125,7 @@ func logTail(path string, n int, keyword string) (lines []string, truncated bool
 //
 // 返回的 truncated 表示"文件比我们读的那段更长"，页面上要提示只看到尾巴。
 func logTailFilter(path string, n int, keyword, status string) (lines []string, truncated bool, size int64, err error) {
-	f, err := os.Open(path) // #nosec G304 -- path 由 siteLogFile 用校验过的站点名拼出，只在日志目录里
+	f, err := os.Open(path) // #nosec G304,G703 -- path 由 siteLogFile 用校验过的站点名拼出，只在日志目录里
 	if err != nil {
 		return nil, false, 0, err
 	}
@@ -444,7 +444,7 @@ func apiLogDownload(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
-	f, err := os.Open(path) // #nosec G304 -- 路径由 siteLogFile 拼出，只在日志目录里
+	f, err := os.Open(path) // #nosec G304,G703 -- 路径由 siteLogFile 拼出，只在日志目录里
 	if err != nil {
 		if os.IsNotExist(err) {
 			failJSON(w, "这个站的日志文件还没生成，等有访问进来了再下", 1)

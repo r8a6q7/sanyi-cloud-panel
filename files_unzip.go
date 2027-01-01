@@ -223,7 +223,7 @@ func mergeRel(root *os.Root, srcRel, dstRel string) (int, error) {
 // 等于给挂马留了个门。属主已经在 web 用户手里，不需要"所有人可写"。
 func alignOwnerTree(root, like string, tighten bool) {
 	uid, gid := -1, -1
-	if fi, err := os.Stat(like); err == nil {
+	if fi, err := os.Stat(like); err == nil { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
 		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 			uid, gid = int(st.Uid), int(st.Gid)
 		}
@@ -238,7 +238,7 @@ func alignOwnerTree(root, like string, tighten bool) {
 		return
 	}
 	// #nosec G122 -- 用 Lchown：只改链接/文件自己的属主，不跟进去改目标
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
 		if err != nil {
 			return nil
 		}
@@ -298,7 +298,7 @@ func countFiles(root string) int {
 // siteHasHome 这个目录里有没有"网站首页"这一号文件。
 func siteHasHome(dir string) bool {
 	for _, n := range []string{"index.php", "index.html", "index.htm", "default.html"} {
-		if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() {
+		if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
 			return true
 		}
 	}

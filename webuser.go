@@ -193,7 +193,7 @@ func chownWeb(p string) {
 // ——典型症状是"WordPress 提示无法创建目录"。按父目录来，是为了不动那些
 // 本来就该归 root 的路径（数据目录、系统配置）。
 func inheritOwner(p string) {
-	fi, err := os.Stat(filepath.Dir(p))
+	fi, err := os.Stat(filepath.Dir(p)) // #nosec G703 -- p 是要落盘的站点路径，这里只取它的父目录
 	if err != nil {
 		return
 	}

@@ -488,7 +488,7 @@ func dbCapPendingSave(prev string) {
 	if p == "" || strings.TrimSpace(prev) == "" {
 		return
 	}
-	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304 -- 路径由面板自己的数据目录拼出
+	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
 }
 
 // dbCapPendingLoad 读待还原点；没有就返回空串，调用方自己退回当前文件。
@@ -528,5 +528,5 @@ func keepDBBackup(prev string) {
 	if _, err := os.Stat(p); err == nil {
 		return
 	}
-	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304 -- 路径由面板自己的数据目录拼出
+	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
 }

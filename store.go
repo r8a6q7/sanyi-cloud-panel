@@ -556,7 +556,7 @@ func noteSaveFail(reason string) {
 	lastSaveErr = reason
 	lastSaveAt = now()
 	saveFailMu.Unlock()
-	log.Printf("[数据] %s", reason)
+	log.Printf("[数据] %s", reason) // #nosec G706 -- reason 是面板自己写的错误说明
 }
 
 func clearSaveFail() {

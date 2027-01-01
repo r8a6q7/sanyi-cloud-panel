@@ -2270,13 +2270,13 @@ func certExpiryTime(s string) time.Time {
 func siteOwnHomepage(root string) string {
 	for _, n := range []string{"index.html", "index.htm", "index.php"} {
 		p := filepath.Join(root, n)
-		fi, err := os.Stat(p)
+		fi, err := os.Stat(p) // #nosec G703 -- 文件名写死（index.html/htm/php），root 是站点目录
 		if err != nil || fi.IsDir() {
 			continue
 		}
 		// 只读开头几 KB 判断，别把几十兆的首页整个读进内存
 		head := ""
-		if f, e := os.Open(p); e == nil { // #nosec G304 -- 站点根目录下的固定文件名 index.html/htm/php
+		if f, e := os.Open(p); e == nil { // #nosec G304,G703 -- 站点根目录下的固定文件名 index.html/htm/php
 			b := make([]byte, 4096)
 			k, _ := f.Read(b)
 			f.Close()

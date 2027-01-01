@@ -154,7 +154,7 @@ func siteOpenIn(base, abs string) (*os.File, error) {
 	}
 	root.Close()
 	if realPathAllowedIn(base, abs) {
-		return os.Open(abs) // #nosec G304 -- 同上：绝对软链兼容分支，真实路径已确认在根内
+		return os.Open(abs) // #nosec G304,G703 -- 同上：绝对软链兼容分支，真实路径已确认在根内
 	}
 	return nil, err
 }

@@ -769,7 +769,7 @@ func sisoOwnTree(root, siteName string) error {
 			// 注意必须写成 0o750|os.ModeSetgid，不能写 0o2750：Go 的特殊位在
 			// FileMode 的高段，0o2750 那个 02000 会被 syscallMode 直接丢掉——
 			// 看着写了 setgid，实际一点没设。单测就是在这上面栽出来的。
-			if e := os.Chmod(p, 0o750|os.ModeSetgid); e != nil && firstErr == nil {
+			if e := os.Chmod(p, 0o750|os.ModeSetgid); e != nil && firstErr == nil { // #nosec G122 -- 只对刚建的目录/文件改权限；属主用 Lchown 不跟链接，Chmod 改的是条目本身
 				firstErr = e
 			}
 			return nil
@@ -778,7 +778,7 @@ func sisoOwnTree(root, siteName string) error {
 		if e := os.Lchown(p, uid, ngid); e != nil && firstErr == nil {
 			firstErr = e
 		}
-		if e := os.Chmod(p, 0o640); e != nil && firstErr == nil {
+		if e := os.Chmod(p, 0o640); e != nil && firstErr == nil { // #nosec G122 -- 只对刚建的目录/文件改权限；属主用 Lchown 不跟链接，Chmod 改的是条目本身
 			firstErr = e
 		}
 		return nil
