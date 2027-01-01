@@ -48,6 +48,17 @@ var appNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 // appPathRe 路径前缀：只认这些字符，必须 / 开头，不许出现 ..
 var appPathRe = regexp.MustCompile(`^/[A-Za-z0-9._~/-]*$`)
 
+// appExistsByName 台账里有没有这个应用。调用方自己持锁（读锁即可）：
+// 野站配置扫描那条路要么 handler 现拿读锁、要么外层写锁已经在手里。
+func appExistsByName(name string) bool {
+	for i := range db.Apps {
+		if strings.EqualFold(db.Apps[i].Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func appLocalConf(name string) string {
 	return filepath.Join(nginxConfDir(), appConfPrefix+name+".conf")
 }

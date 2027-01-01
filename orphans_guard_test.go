@@ -1,6 +1,6 @@
 package main
 
-// 「停用野站配置」是改系统文件的活：mv 掉 /etc/nginx/conf.d 里的配置，再重载系统 nginx。
+// 「停用野配置」是改系统文件的活：mv 掉 /etc/nginx/conf.d 里的配置，再重载系统 nginx。
 // 它以前压根不受「系统操作保护」管——面板设成「只看不动」，这条照样能改名；
 // 设成「改前确认」，它连问都不问一句。跟装软件、改防火墙、点升级不是一个待遇。
 //
@@ -90,7 +90,7 @@ func TestOrphansDisableBlockedWhenReadonly(t *testing.T) {
 		t.Fatal("被挡住了配置却被改名了")
 	}
 	for _, op := range db.Ops {
-		if op.Action == "停用野站配置" {
+		if op.Action == "停用野配置" {
 			t.Fatal("没动手却记了停用日志")
 		}
 	}
@@ -116,7 +116,7 @@ func TestOrphansDisableAsksFirstInConfirmMode(t *testing.T) {
 	}
 }
 
-// 带确认头再来：这次才动手，日志要有两条——"确认系统改动"和"停用野站配置"。
+// 带确认头再来：这次才动手，日志要有两条——"确认系统改动"和"停用野配置"。
 func TestOrphansDisableRunsAfterConfirm(t *testing.T) {
 	conf, mvCount := orphansGuardSetup(t, sysGuardConfirm)
 
@@ -137,7 +137,7 @@ func TestOrphansDisableRunsAfterConfirm(t *testing.T) {
 		switch op.Action {
 		case "确认系统改动":
 			confirmed = true
-		case "停用野站配置":
+		case "停用野配置":
 			disabled = true
 		}
 	}
@@ -148,7 +148,7 @@ func TestOrphansDisableRunsAfterConfirm(t *testing.T) {
 		t.Fatal("停用完了没记操作日志")
 	}
 	saved, err := os.ReadFile(DBPath)
-	if err != nil || !strings.Contains(string(saved), "停用野站配置") {
+	if err != nil || !strings.Contains(string(saved), "停用野配置") {
 		t.Fatalf("操作日志没落盘：err=%v", err)
 	}
 }

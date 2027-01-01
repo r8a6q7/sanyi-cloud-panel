@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -73,5 +75,42 @@ func TestSiteExistsByName(t *testing.T) {
 	}
 	if siteExistsByName("mywp") {
 		t.Error("mywp 不在台账里，应该判为孤儿")
+	}
+}
+
+// 应用托管的反代配置也发在 /etc/nginx/conf.d，叫 sanyi-app-<应用名>.conf。
+// 以前它会被当成"上一版留下的旧站配置"报出来，用户一清，应用当场 502
+// （服务的进程还在跑，反而更难查）。
+func TestFindOrphanConfsAppConf(t *testing.T) {
+	withTestStore(t)
+	dir := t.TempDir()
+	old := systemNginxConfDir
+	systemNginxConfDir = dir
+	t.Cleanup(func() { systemNginxConfDir = old })
+
+	isoWrite(t, filepath.Join(dir, "sanyi-myblog.conf"), "server{}")
+	isoWrite(t, filepath.Join(dir, "sanyi-app-shop.conf"), "server{}")
+	isoWrite(t, filepath.Join(dir, "sanyi-app-gone.conf"), "server{}")
+	isoWrite(t, filepath.Join(dir, "sanyi-default.conf"), "server{}")
+
+	db.Sites = []Site{{ID: 1, Name: "myblog"}}
+	db.Apps = []App{{ID: 1, Name: "shop"}}
+
+	got := findOrphanConfs()
+	if len(got) != 1 {
+		t.Fatalf("只该报应用已经不在了的那一份，实际 %d 条：%+v", len(got), got)
+	}
+	if got[0].File != "sanyi-app-gone.conf" || got[0].Kind != "app" || got[0].Name != "gone" {
+		t.Fatalf("认出来的东西不对：%+v", got[0])
+	}
+
+	// 台账里没有的应用配置，清理前再核一次仍然算孤儿；台账里回来的就不算
+	req := httptest.NewRequest("GET", "/api/sites/orphans", nil)
+	if !orphanStillOrphan(req, got[0]) {
+		t.Fatalf("应用不在台账里，该算孤儿")
+	}
+	db.Apps = append(db.Apps, App{ID: 2, Name: "gone"})
+	if orphanStillOrphan(req, got[0]) {
+		t.Fatalf("应用回到台账里了，不能再当孤儿清掉")
 	}
 }

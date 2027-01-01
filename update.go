@@ -605,6 +605,13 @@ func apiUpdateCheck(w http.ResponseWriter, r *http.Request) {
 
 func apiUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	res := readUpdateResult()
+	// 记录里那个版本跟现在跑的不是一个，这条结果就已经不代表"现在"了：
+	// 可能是之后手动换过程序、也可能数据目录是从别的机器搬来的。
+	// 还拿它跟用户说"上次升级成功，现在跑的是 X"，会跟页面上方的版本号当场打架。
+	// PENDING 不算（它本来就在半路上，前端另有说法）。
+	if res != nil && res.Phase != "PENDING" && res.Version != PanelVersion {
+		res = nil
+	}
 	running := res != nil && res.Phase == "PENDING" && time.Since(res.At) < 10*time.Minute
 	okJSON(w, map[string]any{
 		"current": PanelVersion,

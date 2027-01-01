@@ -230,10 +230,17 @@ let ORPHAN_FILES = [];
   const title = document.getElementById("orphan-title");
   const body = document.getElementById("orphan-body");
   const parts = [];
-  if (items.length) {
-    parts.push("系统 nginx 里找到 <b>" + items.length + "</b> 个上一版留下的站点配置（" +
-      items.map((x) => Sanyi.esc(x.file)).join("、") +
+  const siteOnes = items.filter((x) => x.kind !== "app");
+  const appOnes = items.filter((x) => x.kind === "app");
+  if (siteOnes.length) {
+    parts.push("系统 nginx 里找到 <b>" + siteOnes.length + "</b> 个上一版留下的站点配置（" +
+      siteOnes.map((x) => Sanyi.esc(x.file)).join("、") +
       "），台账里已经没有对应的站了。它们会让新站建不起来。");
+  }
+  if (appOnes.length) {
+    parts.push((siteOnes.length ? "<br>" : "") + "另外 <b>" + appOnes.length + "</b> 个是应用托管的反代配置（" +
+      appOnes.map((x) => Sanyi.esc(x.file)).join("、") +
+      "），对应的应用已经不在列表里了——应用删了，这份配置没跟着收走。");
   }
   if (d && d.nginx_ok === false) {
     parts.push("<br><b>现在 nginx 配置就是坏的：</b>" + Sanyi.esc(d.nginx_msg || ""));

@@ -1,6 +1,6 @@
 package main
 
-// 「停用野站配置」：改名、nginx -t、reload 全在全局锁外面，写锁只包记日志那一下。
+// 「停用野配置」：改名、nginx -t、reload 全在全局锁外面，写锁只包记日志那一下。
 //
 // 以前这条整段占着全局写锁：一个重装过的机器上可能躺着十几份残留配置，
 // 每份都要 sudo mv 一次，再 nginx -t、再 reload。这期间建站、改站、备份全在排队，
@@ -102,7 +102,7 @@ func TestOrphansDisableRunsOffGlobalLock(t *testing.T) {
 	// 台账里要留一条操作日志，而且要真落了盘（面板重启后还看得到）
 	found := false
 	for _, op := range db.Ops {
-		if op.Action == "停用野站配置" {
+		if op.Action == "停用野配置" {
 			found = true
 			if !strings.Contains(op.Detail, "sanyi-gone.conf") {
 				t.Fatalf("日志里该写清停用了哪个文件：%s", op.Detail)
@@ -113,7 +113,7 @@ func TestOrphansDisableRunsOffGlobalLock(t *testing.T) {
 		t.Fatal("停用完了没记操作日志，事后翻记录什么都看不到")
 	}
 	saved, err := os.ReadFile(DBPath)
-	if err != nil || !strings.Contains(string(saved), "停用野站配置") {
+	if err != nil || !strings.Contains(string(saved), "停用野配置") {
 		t.Fatalf("操作日志没落盘（重启就丢）：err=%v", err)
 	}
 }
@@ -152,7 +152,7 @@ func TestOrphansDisableRollsBackWhenNginxFails(t *testing.T) {
 		t.Fatalf("校验不过时配置必须改回原名：%s 没回来", gone)
 	}
 	for _, op := range db.Ops {
-		if op.Action == "停用野站配置" {
+		if op.Action == "停用野配置" {
 			t.Fatal("没停用成功却记了成功日志")
 		}
 	}

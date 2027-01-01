@@ -23,8 +23,11 @@ import (
 
 type orphanConf struct {
 	File string `json:"file"` // 文件名：sanyi-xxx.conf
-	Site string `json:"site"` // 站点名：xxx
+	Site string `json:"site"` // 去掉前缀后缀的名字：站点名，或 app-<应用名>
+	Kind string `json:"kind"` // site：站点配置；app：应用托管的反代配置
 	Path string `json:"path"`
+	// Name 台账里该对上的名字（站点名 / 应用名）。不给前端看，只给"改名前再核一次"用。
+	Name string `json:"-"`
 }
 
 // findOrphanConfs 系统 nginx 目录里、台账对不上的面板配置。
@@ -47,10 +50,25 @@ func findOrphanConfs() []orphanConf {
 		//         用户按提示点一下"清理"，压缩配置就被改名停用了——省流量的
 		//         活干完又被自己人一键关掉，还查不出为什么。
 		// 以后再加这类"面板自己的系统配置"（限流、WAF 之类），名单在这里加。
-		if name == defaultConfName || name == perfConfName || siteExistsByName(name) {
+		if name == defaultConfName || name == perfConfName {
 			continue
 		}
-		out = append(out, orphanConf{File: n, Site: name, Path: filepath.Join(systemNginxConfDir, n)})
+		kind, realName := "site", name
+		// 应用托管的反代配置也发到这个目录，文件名是 sanyi-app-<应用名>.conf。
+		// 台账里还有这个应用，这份配置就是它的命——当成"上一版留下的旧站配置"
+		// 报出来、让用户点清理，应用会当场 502，而它自己的服务还在跑，看着更迷糊。
+		if appName, ok := strings.CutPrefix(name, appConfPrefix); ok {
+			kind, realName = "app", appName
+			if appExistsByName(appName) {
+				continue
+			}
+		} else if siteExistsByName(name) {
+			continue
+		}
+		out = append(out, orphanConf{
+			File: n, Site: name, Kind: kind, Name: realName,
+			Path: filepath.Join(systemNginxConfDir, n),
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
 	return out
@@ -113,8 +131,8 @@ func apiSiteOrphansDisable(w http.ResponseWriter, r *http.Request) {
 	// 放在扫完清单之后：确认框里能把要停用的文件名一个个摆出来，用户才知道点的是什么；
 	// 这时候手里没有任何锁，闸门内部那一下写锁（记"确认系统改动"）不会重入。
 	if !sysGuardGate(w, r, "把这台机器的 nginx 里 "+strconv.Itoa(len(items))+
-		" 个不归面板管的旧站配置改名停用（"+orphanFileNames(items)+
-		"，改成 .off-时间戳，不删文件），然后校验并重载 nginx") {
+		" 个不归面板管的旧配置（"+orphanFileNames(items)+
+		"，站点或应用托管的都算，改成 .off-时间戳、不删文件），然后校验并重载 nginx") {
 		return
 	}
 	ts := time.Now().Format("20060102-150405")
@@ -124,7 +142,7 @@ func apiSiteOrphansDisable(w http.ResponseWriter, r *http.Request) {
 		// 改名前再核一次：扫清单到改名之间是锁外的，别人可能刚好建了一模一样的站。
 		// 以前整段占着写锁没有这个空档，现在锁放开了，就得自己把这道补上，
 		// 否则会把别人刚建好的站配置改名停掉（站点当场 502）。
-		if !orphanStillOrphan(r, it.Site) {
+		if !orphanStillOrphan(r, it) {
 			continue
 		}
 		to := it.Path + ".off-" + ts
@@ -146,7 +164,7 @@ func apiSiteOrphansDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(moved) == 0 {
-		okJSON(w, map[string]any{"moved": 0}, "这些旧配置现在都对上台账里的站点了（刚才有人建了同名站），一个都没动")
+		okJSON(w, map[string]any{"moved": 0}, "这些旧配置现在都对上台账里的站点了（刚才有人建了同名站或同名应用），一个都没动")
 		return
 	}
 	reloadMsg := ""
@@ -169,7 +187,7 @@ func apiSiteOrphansDisable(w http.ResponseWriter, r *http.Request) {
 		storeMu.Lock()
 		defer storeMu.Unlock()
 	}
-	db.logOp(who, "停用野站配置", strconv.Itoa(len(moved))+" 个："+strings.Join(moved, "、"))
+	db.logOp(who, "停用野配置", strconv.Itoa(len(moved))+" 个："+strings.Join(moved, "、"))
 	db.save()
 
 	okJSON(w, map[string]any{"moved": len(moved), "files": moved}, msg)
@@ -194,12 +212,16 @@ func orphanFileNames(items []orphanConf) string {
 //
 // 锁跟着"谁管的锁"走：handler 自己管就现拿一把读锁，外层 storeGuard 拿着写锁就直接读，
 // 两种都不会重入。
-func orphanStillOrphan(r *http.Request, name string) bool {
+func orphanStillOrphan(r *http.Request, it orphanConf) bool {
 	if storeLockSelfManaged(r) {
 		storeMu.RLock()
 		defer storeMu.RUnlock()
 	}
-	return !siteExistsByName(name)
+	if it.Kind == "app" {
+		// 应用的反代配置：台账里这个应用回来了，就不能动（动了应用直接打不开）
+		return !appExistsByName(it.Name)
+	}
+	return !siteExistsByName(it.Name)
 }
 
 // runRootQuiet 只关心"做没做到"，也不要输出。
