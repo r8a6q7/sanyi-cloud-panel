@@ -68,3 +68,43 @@ func TestSSLListMarksMissingFiles(t *testing.T) {
 		}
 	}
 }
+
+// 页面渲染也只能看、不能写台账。管理员那条路 visibleCerts / visibleSites
+// 递出来的就是 db.Certs / db.Sites 本体，页面代码里往字段上写字，
+// 等于"打开一次页面、台账被顺手改一遍"。
+func TestHandleSSLDoesNotTouchLedger(t *testing.T) {
+	withTestStore(t)
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+	db.Certs = []SSLCert{{
+		ID: 1, Domain: "xn--fiqs8s", Status: "valid",
+		Domains: []string{"xn--fiqs8s", "www.xn--fiqs8s"},
+	}}
+	r := withSession(httptest.NewRequest(http.MethodGet, "/ssl", nil),
+		&Session{UID: 1, Username: "admin", Role: RoleAdmin})
+	w := httptest.NewRecorder()
+	handleSSL(w, r)
+
+	got := db.Certs[0].Domains
+	if len(got) != 2 || got[0] != "xn--fiqs8s" {
+		t.Fatalf("台账里的域名字段被页面改写了：%v（页面要的是中文，台账必须留 ASCII）", got)
+	}
+	if db.Certs[0].DomainCN != "" {
+		t.Fatalf("页面用的中文域名被写回台账了：%q", db.Certs[0].DomainCN)
+	}
+}
+
+func TestHandleSitesDoesNotTouchLedger(t *testing.T) {
+	withTestStore(t)
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+	db.Sites = []Site{{ID: 1, Name: "iso", Domain: "iso.local", Status: 1, Isolated: 1, PHPEnabled: 1}}
+	r := withSession(httptest.NewRequest(http.MethodGet, "/sites", nil),
+		&Session{UID: 1, Username: "admin", Role: RoleAdmin})
+	w := httptest.NewRecorder()
+	handleSites(w, r)
+
+	// 机器上没有这个站的池，页面上要显示成"没隔离"（这是对的）；
+	// 但台账里那句"独立运行"不能被页面抹掉，否则下次重建池的入口就没了。
+	if db.Sites[0].Isolated != 1 {
+		t.Fatalf("台账里的独立运行标记被页面改掉了（Isolated=%d）", db.Sites[0].Isolated)
+	}
+}

@@ -270,7 +270,10 @@ func handleClientRenewals(w http.ResponseWriter, r *http.Request) {
 // 已迁入真实模板的页面
 func handleSites(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "sites")
-	pd.Sites = visibleSites(r)
+	// 拷一份再改：管理员那条路 visibleSites 直接把 db.Sites 递出来，
+	// 下面会往字段上写（Isolated 就是台账里的字段），不拷就是"打开一次网站页、
+	// 台账被顺手改一遍"。页面只该看，不该写台账。
+	pd.Sites = append([]Site(nil), visibleSites(r)...)
 	// 每个站都算一个能直接点开的地址：没域名的用 IP + 端口，小白不用自己拼
 	for i := range pd.Sites {
 		pd.Sites[i].AccessURL = accessURLFor(r, pd.Sites[i].Domain, pd.Sites[i].Port)
@@ -393,7 +396,9 @@ func handleFirewall(w http.ResponseWriter, r *http.Request) {
 
 func handleSSL(w http.ResponseWriter, r *http.Request) {
 	pd := pageBase(r, "ssl")
-	pd.Certs = visibleCerts(r)
+	// 同上：这里下面会把 Domains 换成中文显示值，不拷就会写进台账，
+	// 之后签发配置、按证书改台账都拿中文域名去对，全都对不上。
+	pd.Certs = append([]SSLCert(nil), visibleCerts(r)...)
 	// 中文域名的证书在台账里是 xn-- 形态，列表上给回中文
 	for i := range pd.Certs {
 		pd.Certs[i].DomainCN = domainDisplay(pd.Certs[i].Domain)
@@ -409,6 +414,9 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 		// 台账上写的名字，跟证书文件里真正覆盖的名字，可能不是一回事
 		// （老记录：申请名单带 www、证书只签下主域名）。页面按证书文件说，
 		// 别替一张签不下 www 的证书打包票；台账那份差值放在提示里点名。
+		// 台账还记着这张证、证书文件却没了：照"有效"显示就是在骗人，
+		// 这个站现在打不开 HTTPS（nginx 找不到证书文件，配置验不过）。
+		pd.Certs[i].FileGone = !certFilesOnDisk(pd.Certs[i])
 		if note, actual := certCoverMismatch(pd.Certs[i]); note != "" {
 			pd.Certs[i].CoverNote = note
 			if len(actual) > 0 {
