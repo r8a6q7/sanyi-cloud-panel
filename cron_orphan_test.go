@@ -149,3 +149,26 @@ func TestFindOrphanCronsOtherPanelNotClaimed(t *testing.T) {
 		t.Fatalf("只该认领自己写的那条（259），实际 %+v", got)
 	}
 }
+
+// 首页待办里也要说一声：这份片段到点照样在跑，面板上看不见也停不掉。
+func TestAlertCronOrphans(t *testing.T) {
+	withTestStore(t)
+	withTempDataDir(t)
+	dir := withTempCronDir(t)
+
+	if got := alertCronOrphans(); len(got) != 0 {
+		t.Fatalf("没有残留时不该报，实际：%+v", got)
+	}
+	isoWrite(t, filepath.Join(dir, "sanyi-cron-33"), cronFake(33, "0 2 * * *", "echo hi"))
+	got := alertCronOrphans()
+	if len(got) != 1 {
+		t.Fatalf("该报一条，实际 %d 条：%+v", len(got), got)
+	}
+	if got[0].Key != "cron:orphan" || got[0].Page != "/cron" {
+		t.Fatalf("告警的键和落点不对：%+v", got[0])
+	}
+	db.Crons = []CronJob{{ID: 33}}
+	if got := alertCronOrphans(); len(got) != 0 {
+		t.Fatalf("台账里的任务不该报，实际：%+v", got)
+	}
+}

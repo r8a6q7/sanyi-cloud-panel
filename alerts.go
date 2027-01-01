@@ -156,6 +156,8 @@ func collectAlerts() []Alert {
 	out = append(out, alertExternalDBs(exts)...)
 	out = append(out, alertApps(apps)...)
 	out = append(out, alertAppOrphans()...)
+	out = append(out, alertSiteOrphans()...)
+	out = append(out, alertCronOrphans()...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -170,6 +172,53 @@ func levelRank(level string) int {
 		return 1
 	}
 	return 0
+}
+
+// 自检：站点隔离留下的池、账号、私有目录还在机器上。
+//
+// 池是会真起进程的——php-fpm 按 pm.max_children 给它留份额，站都没了还在吃内存。
+// 所以这事不止"占块地方"，值得在首页待办里提一句，不用等打开网站页才看见。
+func alertSiteOrphans() []Alert {
+	storeMu.RLock()
+	known := sisoKnownKeys()
+	storeMu.RUnlock()
+	n := len(findOrphanIsolation(known))
+	if n == 0 {
+		return nil
+	}
+	return []Alert{{
+		Key: "site:orphan", Level: stWarn, Kind: "site",
+		Title: fmt.Sprintf("机器上还有 %d 样站点隔离留下的东西", n),
+		Detail: "独立运行的池文件、专用账号、私有临时目录，对应的站已经不在列表里了。" +
+			"池留着，PHP 会照它起进程占内存；账号留着是个多余的身份。",
+		Action: "去「网站」页看一眼，点一下就能清掉（网站文件不动）",
+		Page:   "/sites",
+	}}
+}
+
+// 自检：系统里还在跑、任务列表里已经没有的定时片段。
+//
+// 这份东西 cron 照它跑——备份、删文件、重启服务都可能，面板上看不见也停不掉。
+// 同样值得在首页待办里提一句。
+func alertCronOrphans() []Alert {
+	storeMu.RLock()
+	known := map[int]bool{}
+	for _, j := range db.Crons {
+		known[j.ID] = true
+	}
+	storeMu.RUnlock()
+	n := len(findOrphanCrons(known))
+	if n == 0 {
+		return nil
+	}
+	return []Alert{{
+		Key: "cron:orphan", Level: stWarn, Kind: "cron",
+		Title: fmt.Sprintf("系统里还有 %d 个定时任务不在任务列表里", n),
+		Detail: "删任务时没删干净、或者从旧机器搬过来的片段。它们到点照样执行，" +
+			"但面板上看不见、也停不掉。",
+		Action: "去「定时任务」页看一眼，点一下就能清掉",
+		Page:   "/cron",
+	}}
 }
 
 // 自检 1：面板自己还能不能写盘

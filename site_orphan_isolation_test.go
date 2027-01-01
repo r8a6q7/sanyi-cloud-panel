@@ -202,6 +202,14 @@ func TestApiSiteOrphanIsolationHandlers(t *testing.T) {
 	}
 }
 
+// withTempDataDirISO 把 DataDir 指到临时目录（扫描要用它定位面板自己的站点配置副本）。
+func withTempDataDirISO(t *testing.T) {
+	t.Helper()
+	old := DataDir
+	DataDir = t.TempDir()
+	t.Cleanup(func() { DataDir = old })
+}
+
 func isoWrite(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
@@ -226,5 +234,30 @@ func TestFindOrphanIsolationKeepsSitesStillInUse(t *testing.T) {
 
 	if got := findOrphanIsolation(map[string]bool{}); len(got) != 0 {
 		t.Fatalf("配置还连着这个池，不该报出来，实际 %v", got)
+	}
+}
+
+// 首页待办里也要说一声：不打开网站页就看不见。池是会真起进程的，不只占块地方。
+func TestAlertSiteOrphans(t *testing.T) {
+	withTestStore(t)
+	withTempDataDirISO(t)
+	poolBase, _, _ := withTempIsoDirs(t)
+	isoWrite(t, etcPasswdPath, "")
+
+	if got := alertSiteOrphans(); len(got) != 0 {
+		t.Fatalf("没有残留时不该报，实际：%+v", got)
+	}
+	isoWrite(t, filepath.Join(poolBase, "sanyi-gone.conf"), "[pool]\n")
+	got := alertSiteOrphans()
+	if len(got) != 1 {
+		t.Fatalf("该报一条，实际 %d 条：%+v", len(got), got)
+	}
+	if got[0].Key != "site:orphan" || got[0].Page != "/sites" {
+		t.Fatalf("告警的键和落点不对：%+v", got[0])
+	}
+	// 台账里还有这个站：它是正常的，不许报
+	db.Sites = []Site{{ID: 1, Name: "gone"}}
+	if got := alertSiteOrphans(); len(got) != 0 {
+		t.Fatalf("台账里的站不该报，实际：%+v", got)
 	}
 }

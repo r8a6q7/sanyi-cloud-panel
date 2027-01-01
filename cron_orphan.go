@@ -156,7 +156,7 @@ func apiCronOrphansPurge(w http.ResponseWriter, r *http.Request) {
 	storeMu.RUnlock()
 	items := findOrphanCrons(known)
 	if len(items) == 0 {
-		return0(w)
+		noCronOrphans(w)
 	}
 	// 再确认一次台账：扫盘这一下里可能刚好有人建了同 id 的任务
 	storeMu.RLock()
@@ -173,7 +173,7 @@ func apiCronOrphansPurge(w http.ResponseWriter, r *http.Request) {
 		fresh = append(fresh, it)
 	}
 	if len(fresh) == 0 {
-		return0(w)
+		noCronOrphans(w)
 	}
 	removed, kept := purgeOrphanCrons(fresh)
 	if removed > 0 {
@@ -191,7 +191,7 @@ func apiCronOrphansPurge(w http.ResponseWriter, r *http.Request) {
 		"清掉 "+itoa(removed)+" 个。这些本来就不在任何任务里，清了不影响其他任务")
 }
 
-// return0 没东西可清时的回话（两个入口共用）。
-func return0(w http.ResponseWriter) {
+// noCronOrphans 没东西可清时的回话（两个入口共用）。
+func noCronOrphans(w http.ResponseWriter) {
 	okJSON(w, nil, "没有要清的，系统里每个定时片段台账都认")
 }
