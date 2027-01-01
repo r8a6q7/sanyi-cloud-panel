@@ -146,6 +146,8 @@
     <div style="margin-bottom:10px">
       <button class="btn btn-sm" onclick="exportSelectedBk(this)">把勾的几份导出（打包成一个 zip）</button>
       <span class="ml-2 hint">浏览器会问你要存到哪儿；不动服务器上那几份</span>
+      <button class="btn btn-sm" id="verifyAllBtn" onclick="verifyAllBackups(this)">验一遍没验过的</button>
+      <span class="ml-2 hint">把每份包顺着读一遍，确认真能解开；验完的结论会留在列表上</span>
     </div>
     <div class="table-wrap">
       <table class="table">
@@ -830,11 +832,18 @@ async function loadBackups() {
            <button class="btn btn-sm btn-danger" data-act="del" data-id="${id}">删记录</button>`;
       const scope = b.scope || (b.kind === "full" ? "全量" : b.note);
       const canPick = b.exists ? `<input type="checkbox" class="bk-pick" data-id="${id}">` : "";
+      // 这份包到底能不能解开：做完备份时面板自己顺着读过一遍。
+      // 打不开的包必须当场标出来——列表上写着"备份成功"、真出事才发现解不开，是最坑人的一种。
+      const vtag = b.verify_state === 1
+        ? `<div class="text-xs text-muted" title="备份做完就地顺着读了一遍，确认能解开">✓ 已验能解开</div>`
+        : (b.verify_state === 2
+          ? `<div class="text-xs text-danger" title="${Sanyi.escAttr(b.verify_msg || "")}">✗ 这份包打不开</div>`
+          : `<div class="text-xs text-dim" title="老备份，没做过落盘校验；点「试恢复」能现场验一遍">没验过</div>`);
       tbody.innerHTML += `<tr>
         <td>${canPick}</td>
         <td>${Sanyi.esc(scope)}</td>
         <td class="text-xs text-muted">${Sanyi.esc(b.note)}</td>
-        <td>${b.size_str}</td>
+        <td>${b.size_str}${b.exists ? vtag : ""}</td>
         <td class="text-muted mono">${Sanyi.esc(b.created_at)}</td>
         <td><div class="justify-end ops">${ops}</div></td>
       </tr>`;
@@ -844,6 +853,35 @@ async function loadBackups() {
 
 function toggleAllBk(box) {
   document.querySelectorAll(".bk-pick").forEach((c) => { c.checked = box.checked; });
+}
+
+// 把「没验过」的包挨个验一遍（老包、从旧版本带上来的包）。
+// 串行跑、一份一份来：每份都要顺着读整包，几百兆的包得几秒，并发跑只会把磁盘拖垮。
+// 验完结论会写回台账，刷新页面也还是那个结论，不会又变回「没验过」。
+async function verifyAllBackups(btn) {
+  let todo = [];
+  try {
+    const d = await Sanyi.api("/api/backups");
+    todo = (d.items || []).filter((b) => b.exists && !b.verify_state);
+  } catch (e) { Sanyi.toast(e.message, "error"); return; }
+  if (!todo.length) { Sanyi.toast("没有要验的备份（都验过了）", "success"); return; }
+  if (btn) btn.disabled = true;
+  let ok = 0, bad = 0;
+  for (let i = 0; i < todo.length; i++) {
+    if (btn) btn.textContent = "正在验 " + (i + 1) + "/" + todo.length + "…";
+    try {
+      await Sanyi.api("/api/backups/" + todo[i].id + "/check", "POST", {});
+      ok++;
+    } catch (e) {
+      bad++;
+    }
+  }
+  if (btn) { btn.textContent = "验一遍没验过的"; btn.disabled = false; }
+  Sanyi.toast(
+    "验完 " + todo.length + " 份：" + ok + " 份能解开" + (bad ? "，" + bad + " 份打不开（列表里标红的那几份）" : ""),
+    bad ? "error" : "success"
+  );
+  loadBackups();
 }
 
 // 勾几份，打成一个 zip 让浏览器下载。服务器上那几份不动，

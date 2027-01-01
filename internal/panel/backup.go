@@ -34,6 +34,13 @@ type BackupItem struct {
 	Note      string `json:"note"`
 	Size      int64  `json:"size"`
 	CreatedAt string `json:"created_at"`
+	// 落盘校验：备份做完就地顺着读一遍，确认这份包真能解开。
+	// VerifyState：0 没验（老包）、1 能解开、2 打不开。
+	// 不验的话，盘上躺着一个文件、列表显示"备份成功"，真出事那天才发现打不开——
+	// 那时候已经没有第二份可以退了。
+	VerifyState int    `json:"verify_state"`
+	VerifyMsg   string `json:"verify_msg,omitempty"`
+	VerifiedAt  string `json:"verified_at,omitempty"`
 }
 
 func backupsDir() string { return filepath.Join(DataDir, "backups") }
@@ -109,6 +116,11 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 		items = append(items, map[string]any{
 			"id": b.ID, "filename": b.Filename, "kind": b.Kind, "scope": b.Scope, "note": b.Note,
 			"size_str": humanSize(b.Size), "created_at": b.CreatedAt, "exists": exists,
+			// 这份包到底能不能解开：0 没验（老包）、1 能解开、2 打不开
+			"verify_state": b.VerifyState,
+			"verify_text":  backupVerifyText(b.VerifyState),
+			"verify_msg":   b.VerifyMsg,
+			"verified_at":  b.VerifiedAt,
 		})
 	}
 	// 备份列表本来就带 orphans，分页时只对 items 切片，orphans 原样保留

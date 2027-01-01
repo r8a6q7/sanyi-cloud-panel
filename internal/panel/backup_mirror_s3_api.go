@@ -122,15 +122,23 @@ func apiMirrorS3Pull(w http.ResponseWriter, r *http.Request) {
 	if st != nil {
 		size = st.Size()
 	}
+	// 刚从对象存储拉回来的包也可能是坏的（传到一半断了、桶里那份本身早就废了）。
+	// 拉回来就地验一遍，别让它以"能还原"的样子进列表。
+	vstate, vmsg := verifyBackupPackage(dst)
+	verifiedAt := ""
+	if vstate != backupVerifyNone {
+		verifiedAt = now()
+	}
 	// 拉回来的包登记进台账，备份列表里就能直接点「还原」——不登记的话，
 	// 文件躺在目录里但页面上看不见，等于白拉。
 	item := BackupItem{
-		Filename:  name,
-		Kind:      "pulled",
-		Scope:     "从对象存储拉回",
-		Note:      "拉自 " + cfg.S3Bucket + "/" + key,
-		Size:      size,
-		CreatedAt: now(),
+		Filename:    name,
+		Kind:        "pulled",
+		Scope:       "从对象存储拉回",
+		Note:        "拉自 " + cfg.S3Bucket + "/" + key,
+		Size:        size,
+		CreatedAt:   now(),
+		VerifyState: vstate, VerifyMsg: vmsg, VerifiedAt: verifiedAt,
 	}
 	locked := storeLockSelfManaged(r)
 	if locked {
@@ -148,6 +156,9 @@ func apiMirrorS3Pull(w http.ResponseWriter, r *http.Request) {
 			db.Backups[i].Note = item.Note
 			db.Backups[i].Size = item.Size
 			db.Backups[i].CreatedAt = item.CreatedAt
+			db.Backups[i].VerifyState = item.VerifyState
+			db.Backups[i].VerifyMsg = item.VerifyMsg
+			db.Backups[i].VerifiedAt = item.VerifiedAt
 			item = db.Backups[i]
 			reused = true
 			break

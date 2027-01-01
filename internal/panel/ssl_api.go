@@ -70,6 +70,12 @@ func apiSSLAdd(w http.ResponseWriter, r *http.Request) {
 		failCode(w, codeBadParam, "域名不能为空")
 		return
 	}
+	// 证书是按域名放进 DataDir/ssl/<域名>/ 的，所以域名必须先是域名：
+	// 只允许字母、数字、点、横线。不挡这一下，"../" 就能把证书文件写到别的目录去。
+	if !validDomain(domain) {
+		failJSON(w, "这个域名不像是域名（只能是字母、数字、点和横线），检查一下再提交", 1)
+		return
+	}
 	certPEM := strVal(m, "cert_pem")
 	keyPEM := strVal(m, "key_pem")
 

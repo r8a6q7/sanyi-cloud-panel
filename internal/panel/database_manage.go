@@ -447,6 +447,17 @@ func apiDatabasesPassword(w http.ResponseWriter, r *http.Request) {
 // 这里重名的正是它自己，必须放行。台账不改一个字段——库还是那个库，只是外壳重建。
 // 调用方可能已在 storeGuard 写锁里，所以这里不 save。
 func recreateDatabaseFromRecord(rec Database) error {
+	// 这两个名字是要直接拼进 SQL 的。正常建的库自己就守 validDbIdent 这条规则，
+	// 走到这里过不去的只有“台账被手改过 / 从别处搬来的老台账”那几种情况。
+	// 拼 SQL 前的最后一道自己挡：宁可这次重建失败，也不让一个带反引号的库名
+	// 把语句截断成两条。放在查服务前面——名字不规矩，连服务都不用碰。
+	if !validDbIdent(rec.Name) {
+		return fmt.Errorf("这个库的名字不寻常（%s），不敢拿它拼 SQL，请检查台账", rec.Name)
+	}
+	account := strings.TrimSpace(rec.Account)
+	if account != "" && !validDbIdent(account) {
+		return fmt.Errorf("这个库的账号名不寻常（%s），不敢拿它拼 SQL，请检查台账", account)
+	}
 	if err := ensureMariaDBOnly(); err != nil {
 		return err
 	}
@@ -454,12 +465,12 @@ func recreateDatabaseFromRecord(rec Database) error {
 		fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", rec.Name),
 	}
 	// 老台账里可能没记账号（早期手工加的库），没账号就只建库，不碰用户
-	if strings.TrimSpace(rec.Account) != "" {
+	if account != "" {
 		escPass := sqlEscape(rec.Password)
 		stmts = append(stmts,
-			fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';", rec.Account, escPass),
-			fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';", rec.Account, escPass),
-			fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';", rec.Name, rec.Account),
+			fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';", account, escPass),
+			fmt.Sprintf("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';", account, escPass),
+			fmt.Sprintf("GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';", rec.Name, account),
 			"FLUSH PRIVILEGES;",
 		)
 	}

@@ -243,6 +243,12 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodGet && strings.HasSuffix(path, "/upstream") {
 		return true
 	}
+	// 试恢复（体检）：要把整包顺着读一遍，几十上百兆的包要好几秒。
+	// 原来它在全局写锁里跑，点一下整站跟着排队。锁交给 handler 自己管：
+	// 先读一份记录、撒手去读包、最后拿写锁只把结论写回去。
+	if method == http.MethodPost && strings.HasPrefix(path, "/api/backups/") && strings.HasSuffix(path, "/check") {
+		return true
+	}
 	// 手动告警扫描：站点多时要十几秒，而且它自己会拿读锁（写锁里再拿读锁直接锁死）。
 	if method == http.MethodPost && path == "/api/alerts/scan" {
 		return true

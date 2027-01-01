@@ -135,6 +135,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertAppOrphans()...)
 	out = append(out, alertSiteOrphans()...)
 	out = append(out, alertUnrecordedDirs()...)
+	out = append(out, alertBackupUnreadable()...)
 	out = append(out, alertCronOrphans()...)
 	out = append(out, alertCrond()...)
 	out = append(out, alertNginxConfDrift()...)

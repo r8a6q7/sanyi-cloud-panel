@@ -165,11 +165,20 @@ func runSiteAutoBackup(siteName string) {
 		size = fi.Size()
 	}
 
+	// 落盘就验一遍。自动备份是"出事时唯一能靠的那份"，更不能存一个打不开的包还报成功。
+	// 读包在锁外做，别占着台账锁。
+	vstate, vmsg := verifyBackupPackage(fpath)
+	verifiedAt := ""
+	if vstate != backupVerifyNone {
+		verifiedAt = now()
+	}
+
 	// 写台账 + 按份数清理 + 核总量上限，一次性在写锁里做完
 	storeMu.Lock()
 	db.Backups = append(db.Backups, BackupItem{
 		ID: db.next("backups"), Filename: fname, Kind: "site-auto", Scope: siteName,
 		Note: "自动备份", Size: size, CreatedAt: now(),
+		VerifyState: vstate, VerifyMsg: vmsg, VerifiedAt: verifiedAt,
 	})
 	keep := siteAutoKeep(found.Adv)
 	dropped := pruneSiteAutoBackupsLocked(siteName, keep)

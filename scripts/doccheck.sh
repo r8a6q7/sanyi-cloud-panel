@@ -373,9 +373,19 @@ else
 	echo "! 没装 python3，跳过文档链接检查"
 fi
 
+# ---------- 5. 路径操作 ----------
+# 直接碰文件的调用（os.ReadFile/os.RemoveAll/...）只许出现在 scripts/path_baseline.txt
+# 里登记过的位置。新增一处就要先想一句"这个路径从哪来、过没过 safefs"，想清楚了
+# 跑 scripts/pathcheck.sh --update 登记。为什么不用 CodeQL 干这件事：见 pathcheck.sh 开头。
+if [ -f scripts/pathcheck.sh ]; then
+	if ! sh scripts/pathcheck.sh; then
+		fail=1
+	fi
+fi
+
 if [ "$fail" = "1" ]; then
 	echo ""
-	echo "文档没跟上，这次先别推。补完再提。"
+	echo "闸门没过，这次先别推。上面列的补完再提。"
 	exit 1
 fi
 

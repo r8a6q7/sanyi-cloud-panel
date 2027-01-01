@@ -82,7 +82,14 @@ func analyzeBackupPackage(path string) (*backupCheckResult, error) {
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		res.Verdict = "bad"
-		res.Text = "这份包开头不是正常的压缩格式，多半是传坏了或者根本不是备份包，恢复不了"
+		// 加密包和明文包要分开说：加密包走到这里打不开，基本只有一个原因——
+		// 包只传了一半，第一块密文都不完整。这时候说"开头不是压缩格式"，
+		// 用户会以为自己拿错了文件，跑去重新找，其实只是没传完。
+		if backupFileEncrypted(path) {
+			res.Text = "这份加密包解到一半就断了（文件不完整），多半是下载或拷贝的时候没传完"
+		} else {
+			res.Text = "这份包开头不是正常的压缩格式，多半是传坏了或者根本不是备份包，恢复不了"
+		}
 		return res, nil
 	}
 	defer gz.Close()
@@ -282,22 +289,28 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseHeavy()
 	id := pathID(r, "id")
-	var found *BackupItem
+	// 只读一份快照出来，别攥着台账指针去跑几秒的解包：
+	// 这条路径自己管锁，后面写回结论时会单独拿写锁。
+	var item BackupItem
+	have := false
+	storeMu.RLock()
 	for i := range db.Backups {
 		if db.Backups[i].ID == id {
-			found = &db.Backups[i]
+			item = db.Backups[i]
+			have = true
 			break
 		}
 	}
-	if found == nil {
+	storeMu.RUnlock()
+	if !have {
 		failJSON(w, "没有这条备份", 1)
 		return
 	}
-	if found.Kind == "dbexport" {
+	if item.Kind == "dbexport" {
 		failJSON(w, "这是数据库导出的 .sql，不是整站包：恢复请用 phpMyAdmin 导入，或者命令行 source，面板的「试恢复」看不了它", 1)
 		return
 	}
-	archive := filepath.Join(backupsDir(), found.Filename)
+	archive := filepath.Join(backupsDir(), item.Filename)
 	if _, err := os.Lstat(archive); err != nil {
 		failJSON(w, "备份文件已经不在了（可能被清过），列表上这条点删除就行", 1)
 		return
@@ -307,7 +320,25 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, err.Error(), 1)
 		return
 	}
-	res.ID = found.ID
+	res.ID = item.ID
+	// 结论写回台账：验过一次就记下来，列表上「没验过」变成「能解开 / 打不开」。
+	// 老包一键验完也走这条路——平时没人会主动去验，验完再不记，等于白验。
+	// 写回只是改一行 + 落盘，单独拿一下写锁，不跟刚才几秒的解包绑在一起。
+	vstate, vmsg := backupVerifyOK, ""
+	if res.Verdict == "bad" {
+		vstate, vmsg = backupVerifyBad, strings.TrimSpace(res.Text)
+	}
+	storeMu.Lock()
+	for i := range db.Backups {
+		if db.Backups[i].ID == item.ID {
+			db.Backups[i].VerifyState = vstate
+			db.Backups[i].VerifyMsg = vmsg
+			db.Backups[i].VerifiedAt = now()
+			break
+		}
+	}
+	db.save()
+	storeMu.Unlock()
 	okJSON(w, res, res.Text)
 }
 

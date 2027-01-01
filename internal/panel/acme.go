@@ -314,7 +314,28 @@ func webrootForDomain(domain string) string {
 }
 
 func sslDirFor(domain string) string {
-	return filepath.Join(DataDir, "ssl", strings.ToLower(domain))
+	return filepath.Join(DataDir, "ssl", safeDomainDirName(domain))
+}
+
+// safeDomainDirName 把域名变成能安全当目录名的样子。
+//
+// 域名本该只由字母、数字、点、横线组成，正常都是直接过。这里再挡一道是兜底：
+// 证书是按域名放进 DataDir/ssl/<域名>/ 的，而域名在这条路上是从前端填进来的。
+// 万一哪个调用方漏了 validDomain，"../" 就顺着路径把 fullchain.pem / key.pem
+// 写到别的目录去（文件名是固定的，危害不是任意写，但足够覆盖掉别人的证书）。
+func safeDomainDirName(domain string) string {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	var b strings.Builder
+	for _, r := range d {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	clean := strings.Trim(b.String(), ".")
+	if clean == "" || strings.Contains(clean, "..") {
+		return "invalid"
+	}
+	return clean
 }
 
 // issueCertificate 走完整流程：申请 -> 安装证书到固定位置 -> 读证书信息 -> 更新台账。

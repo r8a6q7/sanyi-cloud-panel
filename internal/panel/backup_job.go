@@ -188,11 +188,19 @@ func runBackupJob(m map[string]any, rel, user string) {
 		size = 0
 	}
 
+	// 落盘就验一遍：读整包是慢活，放在锁外做，别占着台账锁
+	vstate, vmsg := verifyBackupPackage(fpath)
+	verifiedAt := ""
+	if vstate != backupVerifyNone {
+		verifiedAt = now()
+	}
+
 	// 只有写台账这一下才拿全局写锁
 	storeMu.Lock()
 	item := BackupItem{
 		ID: db.next("backups"), Filename: fname, Kind: kind, Scope: scope, Note: note,
 		Size: size, CreatedAt: now(),
+		VerifyState: vstate, VerifyMsg: vmsg, VerifiedAt: verifiedAt,
 	}
 	db.Backups = append(db.Backups, item)
 	// 到手就核一次总量上限：超了从最老的删，刚做的这份永远留
