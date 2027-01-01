@@ -53,6 +53,8 @@ var selfLockedPaths = []struct {
 	{"POST", "/api/trash/1/purge"},
 	{"DELETE", "/api/db-trash/1"},
 	{"DELETE", "/api/databases/1"},
+	{"GET", "/api/sites/orphans/dirs"},
+	{"POST", "/api/sites/orphans/dirs/purge"},
 	{"POST", "/api/sites/isolate-all"},
 	{"POST", "/api/sites/shared-identity"},
 	{"POST", "/api/php/extensions"},

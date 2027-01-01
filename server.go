@@ -645,6 +645,15 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodDelete && strings.HasPrefix(path, "/api/db-trash/") {
 		return true
 	}
+	// 列网站目录里不归面板管的东西：要 Walk 几万个文件数大小，占着读锁
+	// 就是"打开网站页、全站写请求跟着排队"。handler 自己抄一眼台账就去扫盘。
+	if method == http.MethodGet && path == "/api/sites/orphans/dirs" {
+		return true
+	}
+	// 清掉这些目录：可能几个 G，删文件在锁外，记账自己拿一小段写锁。
+	if method == http.MethodPost && path == "/api/sites/orphans/dirs/purge" {
+		return true
+	}
 	// 停用野站配置：改名 + nginx -t + reload 三段都在锁外，读锁只扫一眼台账、
 	// 写锁只记一条日志。以前整段占着写锁，孤儿多的时候全站陪着排队。
 	if method == http.MethodPost && path == "/api/sites/orphans/disable" {
@@ -1370,6 +1379,8 @@ func newServer() *http.ServeMux {
 	// 它们是"建什么都建不了"的常见原因，得能查出来、能一键停用。
 	mux.HandleFunc("GET /api/sites/orphans", apiAuth(adminOnly(apiSiteOrphans)))
 	mux.HandleFunc("POST /api/sites/orphans/disable", apiAuth(adminOnly(apiSiteOrphansDisable)))
+	mux.HandleFunc("GET /api/sites/orphans/dirs", apiAuth(adminOnly(apiSiteOrphanDirs)))
+	mux.HandleFunc("POST /api/sites/orphans/dirs/purge", apiAuth(adminOnly(apiSiteOrphanDirsPurge)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 	mux.HandleFunc("POST /api/ssl/{id}/sync-names", apiAuth(adminOnly(apiSSLSyncNames)))
 
