@@ -268,7 +268,13 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | 接口 | 干什么 |
 | --- | --- |
 | `GET /api/sites/orphans` | 列出台账里对不上的 `sanyi-*.conf`（`items`：`file`/`site`/`path`），顺带报 nginx 现在校验过不过（`nginx_ok`/`nginx_msg`） |
+| `GET /api/sites/orphans/dirs` | 列出网站目录里台账没有对应站点/应用的东西（重装、搬站、手删目录之后留下的）：`items` 每项给 `name`/`path`/`is_dir`/`size`/`size_str`/`entries`，按占用从大到小排；面板自己的 `.sanyi-*` 目录不算 |
+| `POST /api/sites/orphans/dirs/purge` | 把上面列出的这些删掉（**真删，删了找不回来**，备份里也没有）。删之前会再确认一次台账，刚被登记成站点的会跳过；回 `removed`/`freed`，删不掉的会点名 |
 | `POST /api/sites/orphans/disable` | 把这些配置改名成 `.off-时间戳`（**不删文件**，随时能改回来），再校验、重载 nginx；返回 `moved` 和 `files` |
+| `GET /api/cron/orphans` | 列出系统里还在、台账已经没有对应任务的定时片段（`/etc/cron.d/sanyi-cron-<id>`）：`items` 每项 `id`/`path`/`timing`/`command`，另有 `dir`。只认面板自己写的那些（文件名前缀 + 文件头那句话都对得上），别人放的不碰 |
+| `POST /api/cron/orphans/purge` | 删掉这些片段和它们的「上次执行」小文件；删不掉会点名（cron 还在照它跑）。回 `removed` |
+| `GET /api/sites/orphans/isolation` | 列出站点隔离留下、台账已经不认的三样东西：独立运行池文件、专用账号 `sw_*`、私有临时/日志目录。`items` 每项 `kind`（`pool`/`user`/`tmpdir`/`logdir`）/`name`（站名变成系统名后的键）/`path`/`ver`。共享身份账号 `sw_shared` 和台账里还有的站一律不算。另外：上一次清理时池删了、php-fpm 却没重新加载成的，调这个接口会顺手补一次（没有待补的时候什么都不做） |
+| `POST /api/sites/orphans/isolation/purge` | 先删池文件并让对应版本的 php-fpm 重新加载，再删私有目录，最后删账号（顺序反了 `userdel` 会说正在使用）；回 `removed`，清不掉的会点名。**网站文件不动** |
 
 `disable` 要改系统 nginx 里的文件，所以走系统操作保护那三档：「只看不动」直接回错误码 1；
 「改前确认」第一次回 `code=2`，带上 `X-Sanyi-Confirm: 1` 再来才动手，并在操作日志里留一条「确认系统改动」。
@@ -281,6 +287,11 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | --- | --- |
 | `POST /api/sites/isolate-all` | 把还开着 PHP、但没跑在自己身份上的站，一批改成各自独立（各自的系统账号 + 自己的 php-fpm 池 + 站点目录交给它自己）。只占坑就回话：`started` 告诉你起没起、`total` 是这一批要改几个；没有要改的回 `started:false` 加一句原因 |
 | `GET /api/sites/isolate-all/job` | 看这一批跑到哪了：`running`/`stage` 是进度，跑完 `result` 里逐站有账——`done` 是改好的站名，`failed` 每项带 `name` 和 `reason` |
+| `POST /api/sites/shared-identity` | 把 PHP 从一个「不能登录的专用系统账号」跑起来，跟网页服务器分开（整机一次的事）。只占坑就回话：`started` 说明起没起；没装 PHP 或已经拆过会回 `started:false` 加一句原因。网站不停 |
+| `GET /api/sites/shared-identity/job` | 看这一趟跑到哪了：`running`/`stage` 是进度；跑完 `result` 里有 `pools`（换了身份的池文件）、`sites`（属主交过去的站）、`failed`（每项 `name` + `reason`）和 `note`（这台机器没有 setfacl 时的兜底说明） |
+| `POST /api/trash/empty` | 清空回收站。删不掉的条目会留在台账里并如实说明（`removed` 清掉几条、`kept` 还剩几条），不会删了记录把东西藏在磁盘上 |
+| `POST /api/trash/orphans/purge` | 清掉"磁盘上有、回收站台账里没有"的条目（从旧备份恢复过台账、或删到一半被中断留下的），这类东西页面上看不到、30 天自动清理也碰不到。回 `removed` 条数与 `freed` 字节数 |
+| `POST /api/sites/{id}/repair-dir` | 台账里还有这个站、服务器上它的目录却不见了（搬机器只搬了台账、有人手删过）：给这个站**补一个空目录**，属主/属组按它自己的身份来。只建壳、不动任何已有文件；目录已经在就回 `repaired:false` 加一句原因，根目录没填的直接拒绝。补完 `repaired:true` 与 `root`（补在哪） |
 
 这一批是**一站一站**改的：某台失败只记在它自己名下，后面的照旧走完。失败的那台当场把池和账号撤掉、台账退回没独立，不会留「界面说独立、机器上还共用」的状态。改的过程中建站、改站、删站会排队等着（都在改同一批目录的属主），所以别在它跑的时候去建站。
 
@@ -300,6 +311,8 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 
 | 接口 | 干什么 |
 | --- | --- |
+| `GET /api/apps/orphans` | 列出机器上还留着、面板已经不认的应用服务（删应用没卸干净、改回「自己跑」时卸载失败、从旧机器搬过 systemd 目录）：`items` 每项给 `name`/`unit`/`active`/`running`/`enabled`/`in_ledger`（台账里还有这条应用、只是改成自己跑了）/`dangling`+`link`（单元文件已经不在、只剩开机自启的那条软链）/`user`/`user_exists`。没跑 systemd 的机器上 `active` 回 `unknown`，不编成「没在跑」 |
+| `POST /api/apps/orphans/purge` | 把上面列出的清掉：停服务、取消开机自启、删单元文件、`daemon-reload`、删专用账号（只剩软链的那种只删链接、reload、删账号）；**程序文件不动**。清之前会再确认一次台账，刚被改回「面板管着」的会跳过；回 `removed`，清不掉的会点名说原因 |
 | `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） |
 | `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账。可选 `"db":"库名"`：必须是 `/api/databases` 里有的库，建完把连接参数写进程序目录的 `sanyi-db.env`。端口已被别的程序占着照建，`msg` 里会说清 |
 | `GET /api/apps/{id}/health` | 应用体检，四项：配置在不在、后端回不回话、进程谁管、库通不通。后端那项按应用的路径真发一次本机请求，连不上判 bad（访客见 502）、5xx 判 bad（程序在跑但一直报错）、4xx 判 warn、200 判 ok；进程那项看 `restarts`，三次以上降一档。结论 `items[]` 每项有 `status`（`ok`/`warn`/`bad`）、`label`、`detail`、`fix` |

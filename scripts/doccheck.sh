@@ -5,6 +5,7 @@
 #   1. 代码里新出现的 /api 路由，必须在《对外API说明》或 openapi.go 里有交代
 #   2. web/templates 里新出现的页面，它的中文页标题必须能在《使用说明书》里找到
 #   3. 改了代码或页面却没动 CHANGELOG，只提醒，不拦
+#   4. 文档里的相对链接必须点得开（搬目录最容易漏这个，编译和测试都不报）
 #
 # 想加接口又暂时不写文档？把它加进 scripts/routes_baseline.txt（本次提交里看得见，
 # 是个明确的决定），别偷偷绕过去。删除接口同理：把基线里的那行删掉。
@@ -15,9 +16,9 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 API_DOC="对外API说明.md"
-MANUAL="使用说明书.md"
+MANUAL="internal/panel/assets/使用说明书.md"
 CHANGELOG_DOC="CHANGELOG.md"
-SPEC="openapi.go"
+SPEC="internal/panel/openapi.go"
 ROUTES_BASE="scripts/routes_baseline.txt"
 PAGES_BASE="scripts/pages_baseline.txt"
 STYLE_BASE="scripts/style_baseline.txt"
@@ -28,10 +29,10 @@ fail=0
 extract_routes() {
 	{
 		# 注册表里的：mux.HandleFunc("GET /api/xxx", ...)
-		grep -E 'mux\.HandleFunc\("(GET|POST|PUT|DELETE|PATCH) /api' server.go \
+		grep -E 'mux\.HandleFunc\("(GET|POST|PUT|DELETE|PATCH) /api' internal/panel/server.go \
 			| sed -n 's/.*mux\.HandleFunc("[A-Z]* \(\/api[^"]*\)".*/\1/p'
 		# 老式 if 分流里的：if method == GET && path == "/api/xxx"
-		grep -E 'path == "/api' server.go \
+		grep -E 'path == "/api' internal/panel/server.go \
 			| sed -n 's/.*path == "\(\/api[^"]*\)".*/\1/p'
 	} | sed 's:/*$::' | sort -u
 }
@@ -329,6 +330,47 @@ if [ "${1:-}" = "--baseline" ]; then
 	cp /tmp/doccheck_pages_now.txt "$PAGES_BASE"
 	echo "已重写基线：$ROUTES_BASE（$(wc -l < "$ROUTES_BASE") 条路由）、$PAGES_BASE（$(wc -l < "$PAGES_BASE") 个页面）"
 	exit 0
+fi
+
+# ---------- 8. 文档里的相对链接必须点得开 ----------
+# 搬过目录之后最容易漏的就是 README 里的图：路径是写在正文里的字符串，文件一挪
+# 就变成裂图，而编译、vet、测试一个都不报。这里直接去磁盘上找目标。
+# 没装 python3 就跳过——不因为环境缺个工具把流水线判红。
+if command -v python3 >/dev/null 2>&1; then
+	python3 - > /tmp/doccheck_deadlinks.txt 2>/dev/null <<'PYEOF'
+import os, re, glob
+bad = []
+files = [f for f in sorted(glob.glob('**/*.md', recursive=True)) if not f.startswith('vendor/')]
+for f in files:
+    d = os.path.dirname(f)
+    txt = open(f, encoding='utf-8', errors='ignore').read()
+    cands = re.findall(r'!?\[[^\]]*\]\(([^)\s]+)\)', txt)
+    cands += re.findall(r'src="([^"]+)"', txt)
+    for ss in re.findall(r'srcset="([^"]+)"', txt):
+        for one in ss.split(','):
+            one = one.strip().split(' ')[0]
+            if one:
+                cands.append(one)
+    for l in cands:
+        if l.startswith(('http://', 'https://', 'mailto:', '#', 'data:')):
+            continue
+        l = l.split('#')[0].split('?')[0]
+        if not l:
+            continue
+        if not os.path.exists(os.path.normpath(os.path.join(d, l))):
+            bad.append('%s -> %s' % (f, l))
+if bad:
+    print('文档里有链接点不开（搬过目录就该回头改这些）：')
+    for b in bad:
+        print('   ' + b)
+PYEOF
+	if [ -s /tmp/doccheck_deadlinks.txt ]; then
+		echo ""
+		cat /tmp/doccheck_deadlinks.txt
+		fail=1
+	fi
+else
+	echo "! 没装 python3，跳过文档链接检查"
 fi
 
 if [ "$fail" = "1" ]; then

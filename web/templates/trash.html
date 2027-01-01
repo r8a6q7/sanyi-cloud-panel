@@ -13,6 +13,18 @@
   超过 30 天会自动清掉，想马上腾地方就点「彻底删除」。
   </div>
 </details>
+<div class="card" id="orphan-card" hidden>
+  <div class="card-body">
+    <div class="ops justify-end">
+      <div>
+        <b>服务器上还有 <span id="orphan-count">0</span> 样东西没有记录</b>（共 <span id="orphan-size">0 B</span>）：
+        它们占着磁盘，但这里看不到也没法还原——多半是从旧备份恢复过一次，或者删到一半被中断了。
+        <span class="text-muted">编号：<span id="orphan-names" class="mono"></span></span>
+      </div>
+      <button class="btn btn-sm btn-danger" onclick="purgeOrphans()">清掉这些</button>
+    </div>
+  </div>
+</div>
 <div class="card">
   <div class="card-body">
     <div class="table-wrap">
@@ -38,6 +50,16 @@ async function loadTrash() {
   try {
     const d = await Sanyi.api("/api/trash");
     const tbody = document.getElementById("trash-body");
+    const oc = document.getElementById("orphan-card");
+    const or = d.orphans || {};
+    if (or.count > 0) {
+      oc.hidden = false;
+      document.getElementById("orphan-count").textContent = or.count;
+      document.getElementById("orphan-size").textContent = or.size_str || "0 B";
+      document.getElementById("orphan-names").textContent = (or.names || []).join("、") + (or.count > (or.names || []).length ? " …" : "");
+    } else {
+      oc.hidden = true;
+    }
     tbody.innerHTML = "";
     if (!d.items.length) {
       tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><p>回收站是空的</p></div></td></tr>`;
@@ -45,10 +67,13 @@ async function loadTrash() {
     }
     d.items.forEach((t) => {
       const id = Sanyi.escAttr(t.id);
-      const ops = `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">还原</button>
+      const gone = t.exists === false;
+      const ops = gone
+        ? `<button class="btn btn-sm btn-danger" data-act="purge" data-id="${id}">删掉这条记录</button>`
+        : `<button class="btn btn-sm btn-primary" data-act="restore" data-id="${id}">还原</button>
         <button class="btn btn-sm btn-danger" data-act="purge" data-id="${id}">彻底删除</button>`;
       tbody.innerHTML += `<tr>
-        <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}${t.site ? ` <span class="tag tag-yellow" title="这是删掉的网站。点「还原」会把文件和网站一起接回来，端口、域名、备注都照旧">网站：还原时一起建回来</span>` : ""}</td>
+        <td>${trashIcon(t.is_dir)}${Sanyi.esc(t.name)}${t.is_dir ? "（文件夹）" : ""}${gone ? ` <span class="tag tag-red" title="这条东西在服务器上已经找不到了（可能被人在命令行里清过），还原不了。点右边的按钮把这条记录删掉就行">文件已经不在了</span>` : ""}${t.site ? ` <span class="tag tag-yellow" title="这是删掉的网站。点「还原」会把文件和网站一起接回来，端口、域名、备注都照旧">网站：还原时一起建回来</span>` : ""}</td>
         <td class="mono text-muted">${Sanyi.esc(t.original_path)}</td>
         <td>${t.size_str}</td>
         <td class="mono text-muted">${Sanyi.esc(t.deleted_at)}</td>
@@ -68,17 +93,31 @@ document.getElementById("trash-body").addEventListener("click", async (ev) => {
       Sanyi.toast(d.msg || "已还原"); loadTrash();
     } catch (e) { Sanyi.toast(e.message, "error"); }
   } else if (el.dataset.act === "purge") {
+    const gone = el.closest("tr") && el.closest("tr").querySelector(".tag-red");
     const ok = await Sanyi.confirmDialog({
-      title: "彻底删除",
-      message: "彻底删掉就找不回来了，确定吗？",
+      title: gone ? "删掉这条记录" : "彻底删除",
+      message: gone ? "这条东西在服务器上已经找不到了，只是台账里还留着。删掉这条记录就行，不影响别的东西。"
+        : "彻底删掉就找不回来了，确定吗？",
     });
     if (!ok) return;
     try {
       await Sanyi.api(`/api/trash/${id}/purge`, "POST");
-      Sanyi.toast("已彻底删除"); loadTrash();
+      Sanyi.toast(gone ? "记录已删掉" : "已彻底删除"); loadTrash();
     } catch (e) { Sanyi.toast(e.message, "error"); }
   }
 });
+
+async function purgeOrphans() {
+  const ok = await Sanyi.confirmDialog({
+    title: "清掉没记录的那些",
+    message: "这些是服务器上还留着、但回收站里已经没有记录的东西，删了还原不回来。确定清掉吗？",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/trash/orphans/purge", "POST");
+    Sanyi.toast(d.msg || "清掉了"); loadTrash();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
 
 async function emptyTrash() {
   const ok = await Sanyi.confirmDialog({
@@ -87,8 +126,8 @@ async function emptyTrash() {
   });
   if (!ok) return;
   try {
-    await Sanyi.api("/api/trash/empty", "POST");
-    Sanyi.toast("回收站已清空"); loadTrash();
+    const d = await Sanyi.api("/api/trash/empty", "POST");
+    Sanyi.toast(d.msg || "回收站已清空"); loadTrash();
   } catch (e) { Sanyi.toast(e.message, "error"); }
 }
 

@@ -319,7 +319,7 @@ rm -rf "$WEB_DEST/web"
 cp -r "$SRC/web" "$WEB_DEST/"
 # 在页面资源里写下版本号：面板启动时拿它跟程序本体对一下，
 # 只换了二进制没换 web 目录的情况会直接在页面顶上提示，不至于"功能做了看不见"。
-SANYI_VER=$(sed -n 's/^const PanelVersion = "\([^"]*\)".*/\1/p' "$SRC/config.go" 2>/dev/null | head -n1)
+SANYI_VER=$(sed -n 's/^const PanelVersion = "\([^"]*\)".*/\1/p' "$SRC/internal/panel/config.go" 2>/dev/null | head -n1)
 if [ -z "$SANYI_VER" ]; then
   # 兜底：源码里没取到就从 CHANGELOG 第一条版本号取，别让标记文件空着
   SANYI_VER=$(sed -n 's/^## v\([0-9][^ （(]*\).*/\1/p' "$SRC/CHANGELOG.md" 2>/dev/null | head -n1)

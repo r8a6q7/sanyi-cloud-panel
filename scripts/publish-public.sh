@@ -7,15 +7,15 @@
 #   两边内容一样、版本号一样，区别只有下面 EXCLUDE 里这几项。
 #
 # 用法：sh scripts/publish-public.sh [版本号]
-#   不带版本号就从 config.go 的 PanelVersion 读。
+#   不带版本号就从 internal/panel/config.go 的 PanelVersion 读。
 set -e
 cd "$(dirname "$0")/.."
 
 VER="$1"
 if [ -z "$VER" ]; then
-  VER=$(sed -n 's/.*PanelVersion *= *"\([0-9][0-9.]*\)".*/\1/p' config.go | head -1)
+  VER=$(sed -n 's/.*PanelVersion *= *"\([0-9][0-9.]*\)".*/\1/p' internal/panel/config.go | head -1)
 fi
-[ -n "$VER" ] || { echo "读不到版本号，先确认 config.go 里的 PanelVersion"; exit 1; }
+[ -n "$VER" ] || { echo "读不到版本号，先确认 internal/panel/config.go 里的 PanelVersion"; exit 1; }
 
 EXCLUDE=".cnb.yml .github/workflows/sync-gitee.yml AGENTS.md"
 

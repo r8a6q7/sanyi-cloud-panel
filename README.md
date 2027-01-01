@@ -24,8 +24,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="screenshots/readme-01b-首页-深色.png">
-    <img src="screenshots/readme-01-首页.png" width="1180" alt="面板首页">
+    <source media="(prefers-color-scheme: dark)" srcset="internal/panel/assets/screenshots/readme-01b-首页-深色.png">
+    <img src="internal/panel/assets/screenshots/readme-01-首页.png" width="1180" alt="面板首页">
   </picture>
 </p>
 
@@ -119,20 +119,20 @@ sleep 90; curl -s http://127.0.0.1:8888/healthz
 
 <table>
   <tr>
-    <td width="50%"><img src="screenshots/readme-02-我的网站.png" width="100%"><br><sub><b>我的网站</b>：建站、启停、删站，服务器配置自动生成</sub></td>
-    <td width="50%"><img src="screenshots/readme-03-数据库.png" width="100%"><br><sub><b>数据库</b>：独立库独立账号，只让本机连，删了能捞回来</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-02-我的网站.png" width="100%"><br><sub><b>我的网站</b>：建站、启停、删站，服务器配置自动生成</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-03-数据库.png" width="100%"><br><sub><b>数据库</b>：独立库独立账号，只让本机连，删了能捞回来</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="screenshots/readme-04-网站文件.png" width="100%"><br><sub><b>网站文件</b>：像用文件夹一样，锁在自己站里出不去</sub></td>
-    <td width="50%"><img src="screenshots/readme-05-常用软件.png" width="100%"><br><sub><b>常用软件</b>：nginx、数据库、PHP、Redis，一键装好；PHP 的上传大小、内存、进程数也能在面板里调</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-04-网站文件.png" width="100%"><br><sub><b>网站文件</b>：像用文件夹一样，锁在自己站里出不去</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-05-常用软件.png" width="100%"><br><sub><b>常用软件</b>：nginx、数据库、PHP、Redis，一键装好；PHP 的上传大小、内存、进程数也能在面板里调</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="screenshots/readme-06-备份与诊断.png" width="100%"><br><sub><b>备份与诊断</b>：出事有备份能退，说不清就打个诊断包</sub></td>
-    <td width="50%"><img src="screenshots/readme-01-首页.png" width="100%"><br><sub><b>首页</b>：开机就告诉你哪儿不对，新手三步自动打勾</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-06-备份与诊断.png" width="100%"><br><sub><b>备份与诊断</b>：出事有备份能退，说不清就打个诊断包</sub></td>
+    <td width="50%"><img src="internal/panel/assets/screenshots/readme-01-首页.png" width="100%"><br><sub><b>首页</b>：开机就告诉你哪儿不对，新手三步自动打勾</sub></td>
   </tr>
 </table>
 
-更多截图在 [`screenshots/`](screenshots/) 里，浅色深色都有。
+更多截图在 [截图目录](internal/panel/assets/screenshots/) 里，浅色深色都有。
 
 ---
 
@@ -325,7 +325,7 @@ sanyi-cloud-panel-go/
 - 上传先写临时文件再改名，写到一半失败不会毁原文件
 - 所有写操作记操作日志
 
-持续保证：每次推送自动跑 `go vet`、`go test -race`、`govulncheck`、`gosec`，结果都在 Actions 里，红了得回来修。清单在 [`SECURITY.md`](SECURITY.md)，威胁建模模板在 [`docs/威胁建模.md`](docs/威胁建模.md)。
+持续保证：每次推送自动跑 `go vet`、`go test -race`、`govulncheck`、`gosec`，结果都在 Actions 里，红了得回来修。清单在 [`SECURITY.md`](SECURITY.md)。
 
 ### 自己编
 
@@ -371,9 +371,9 @@ Copyright (c) 2026 泗水县亿晨信息科技工作室
 
 <table align="center">
   <tr>
-    <td align="center" width="160"><img src="screenshots/微信二维码.png" width="150" alt="公众号二维码"><br><sub>微信 · 三亿财团</sub></td>
+    <td align="center" width="160"><img src="internal/panel/assets/screenshots/微信二维码.png" width="150" alt="公众号二维码"><br><sub>微信 · 三亿财团</sub></td>
     <td width="40"></td>
-    <td align="center" width="160"><img src="screenshots/抖音二维码.png" width="150" alt="抖音二维码"><br><sub>抖音 · 王强.中国</sub></td>
+    <td align="center" width="160"><img src="internal/panel/assets/screenshots/抖音二维码.png" width="150" alt="抖音二维码"><br><sub>抖音 · 王强.中国</sub></td>
   </tr>
 </table>
 

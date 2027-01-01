@@ -35,6 +35,29 @@
   </div>
 </div>
 {{end}}
+{{if .IsAdmin}}
+<!-- 网站目录里还躺着不归面板管的东西：重装面板、搬过站、手工删过目录之后常见。
+     它们不属于任何网站、备份也不带，纯粹白占磁盘。 -->
+<div id="odir-tip" class="hint-box hint-warn" hidden>
+  <b id="odir-title">网站目录里还有不归面板管的东西</b>
+  <div id="odir-body" class="help-text"></div>
+  <div class="mt-3">
+    <button class="btn btn-sm btn-danger" onclick="purgeOrphanDirs(this)">清掉这些</button>
+    <button class="btn btn-sm" onclick="document.getElementById('odir-tip').hidden = true">先不管</button>
+  </div>
+</div>
+<!-- 站点隔离（独立运行身份）在系统里留的三样：池文件、专用账号、私有临时/日志目录。
+     删站时会一起收，但会收不干净：池被占着删不掉、整目录搬过机器、建站半途失败。
+     池留着最要紧——php-fpm 照它起 worker，站都没了还在吃内存。 -->
+<div id="iso-tip" class="hint-box hint-warn" hidden>
+  <b>有独立运行的东西没跟着站一起清掉</b>
+  <div id="iso-body" class="help-text"></div>
+  <div class="mt-3">
+    <button class="btn btn-sm btn-danger" onclick="purgeOrphanIso(this)">清掉这些</button>
+    <button class="btn btn-sm" onclick="document.getElementById('iso-tip').hidden = true">先不管</button>
+  </div>
+</div>
+{{end}}
 <details class="fold">
   <summary><b class="nowrap">这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
   <div class="fold-body">
@@ -79,6 +102,16 @@
     <span class="help-text flat" id="iso-tip-stage"></span>
   </div>
 </div>{{end}}
+<!-- 台账里有这个站、磁盘上目录却没了。这种站现在打不开，
+     点「网站文件」「备份」还会撞报错；给一条"补个空壳"的路，删站走行里的删除。 -->
+{{if .IsAdmin}}<div class="hint-box hidden mb-3" id="dir-tip">
+  <b id="dir-tip-title"></b>
+  <div id="dir-tip-body" class="mt-1 text-sm"></div>
+  <div class="row mt-2">
+    <button class="btn btn-sm btn-primary" id="dir-tip-go">补成空目录</button>
+    <span class="help-text flat" id="dir-tip-stage"></span>
+  </div>
+</div>{{end}}
 <div class="hint-box" id="quota-bar" style="display:none;margin-bottom:12px">
   <b>你的额度：</b><span id="quota-text">正在读…</span>
 </div>
@@ -93,6 +126,7 @@
         <tr>
           <td>
             <b title="建于 {{.CreatedAt}}">{{.Name}}</b>
+            {{if .DirMissing}}<span class="tag tag-red" title="台账里还有这个站，但服务器上它的目录已经不在了：现在打不开，点「网站文件」「备份」也会报错"><i class="t-dot"></i>目录不在了</span>{{end}}
             <div class="text-xs text-muted mt-1">{{if .Domain}}<span class="mono">{{if .DomainCN}}{{.DomainCN}}{{else}}{{.Domain}}{{end}}</span>{{else}}没绑域名，用 IP 打开{{end}}</div>
           </td>
           <td>
@@ -113,6 +147,8 @@
           </td>
           <td>
             <div class="mono text-xs">{{.RootPath}}</div>
+            {{if .DirMissing}}<div class="text-xs text-danger mt-1">上面这个目录在服务器上已经不在了</div>
+            <div class="mt-1"><button class="btn btn-sm" onclick="repairDir({{.ID}},this)" title="只建一个空目录，不动任何已有文件；网站原来的文件面板找不回来">补一个空目录</button></div>{{end}}
             <div class="text-xs text-muted mt-1">端口 {{.Port}} · {{if .PHPEnabled}}{{if .PHPVersion}}PHP {{.PHPVersion}}{{else}}<span class="text-danger">PHP 版本没设</span>{{end}}{{if .Isolated}} · <span class="text-info">独立运行</span>{{end}}{{else}}没开 PHP{{end}}</div>
             {{if and (not .Domain) (ne .Port 80)}}<div class="text-warn text-xs mt-1" title="云服务器（腾讯云/阿里云）默认只放行 80 和 443，这个端口要你自己去控制台加一条放行规则">只用 IP:{{.Port}} 能进，云安全组要放行 {{.Port}} 端口</div>{{end}}
             {{if .AdvText}}<div class="text-xs text-muted mt-1">{{.AdvText}}</div>{{end}}
@@ -194,10 +230,17 @@ let ORPHAN_FILES = [];
   const title = document.getElementById("orphan-title");
   const body = document.getElementById("orphan-body");
   const parts = [];
-  if (items.length) {
-    parts.push("系统 nginx 里找到 <b>" + items.length + "</b> 个上一版留下的站点配置（" +
-      items.map((x) => Sanyi.esc(x.file)).join("、") +
+  const siteOnes = items.filter((x) => x.kind !== "app");
+  const appOnes = items.filter((x) => x.kind === "app");
+  if (siteOnes.length) {
+    parts.push("系统 nginx 里找到 <b>" + siteOnes.length + "</b> 个上一版留下的站点配置（" +
+      siteOnes.map((x) => Sanyi.esc(x.file)).join("、") +
       "），台账里已经没有对应的站了。它们会让新站建不起来。");
+  }
+  if (appOnes.length) {
+    parts.push((siteOnes.length ? "<br>" : "") + "另外 <b>" + appOnes.length + "</b> 个是应用托管的反代配置（" +
+      appOnes.map((x) => Sanyi.esc(x.file)).join("、") +
+      "），对应的应用已经不在列表里了——应用删了，这份配置没跟着收走。");
   }
   if (d && d.nginx_ok === false) {
     parts.push("<br><b>现在 nginx 配置就是坏的：</b>" + Sanyi.esc(d.nginx_msg || ""));
@@ -207,6 +250,88 @@ let ORPHAN_FILES = [];
   body.innerHTML = parts.join("");
   box.style.display = "";
 })();
+
+// 网站目录里不归面板管的目录/文件：重装、搬站、手删目录之后常见，纯占磁盘。
+// 不自动清——那可能是用户自己放的旧站源码、上传的包，先摆到眼前再说。
+let ORPHAN_DIRS = [];
+(async function () {
+  const box = document.getElementById("odir-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/sites/orphans/dirs"); } catch (e) { return; }
+  ORPHAN_DIRS = (d && d.items) || [];
+  if (!ORPHAN_DIRS.length) return;
+  const parts = ORPHAN_DIRS.slice(0, 8).map((x) =>
+    Sanyi.esc(x.name) + "（" + Sanyi.esc(x.size_str) + (x.is_dir ? "" : "，是个文件") + "）");
+  document.getElementById("odir-body").innerHTML =
+    "网站目录里找到 <b>" + ORPHAN_DIRS.length + "</b> 样台账里没有的东西：" + parts.join("、") +
+    (ORPHAN_DIRS.length > 8 ? " 等 " + ORPHAN_DIRS.length + " 样" : "") +
+    "。<br>它们不属于任何网站，备份也不带它们，只是白占磁盘。<b>删了就找不回来</b>，" +
+    "万一是自己放的旧文件，先点「先不管」进去看一眼。";
+  box.hidden = false;
+})();
+
+// 站点隔离留下的没主东西：池文件、专用账号、私有目录。
+// 站已经不在台账里了，这几样还在机器上——池是会真起进程的，不只是占块地方。
+let ORPHAN_ISO = [];
+(async function () {
+  const box = document.getElementById("iso-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/sites/orphans/isolation"); } catch (e) { return; }
+  ORPHAN_ISO = (d && d.items) || [];
+  if (!ORPHAN_ISO.length) return;
+  const byKind = { pool: [], user: [], tmpdir: [], logdir: [] };
+  ORPHAN_ISO.forEach((x) => { (byKind[x.kind] || []).push(x.name); });
+  const bits = [];
+  if (byKind.pool.length) bits.push("独立运行的池文件 " + byKind.pool.length + " 个（" +
+    byKind.pool.slice(0, 4).map((x) => Sanyi.esc(x)).join("、") + "）");
+  if (byKind.user.length) bits.push("专用账号 " + byKind.user.length + " 个（" +
+    byKind.user.slice(0, 4).map((x) => "sw_" + Sanyi.esc(x)).join("、") + "）");
+  const dirs = byKind.tmpdir.length + byKind.logdir.length;
+  if (dirs) bits.push("私有临时/日志目录 " + dirs + " 个");
+  document.getElementById("iso-body").innerHTML =
+    "网站已经不在了，机器上还留着 <b>" + ORPHAN_ISO.length + "</b> 样：" + bits.join("；") +
+    "。池留着，PHP 会照它起进程占内存。<b>网站文件不动</b>，清完网站照常打开。";
+  box.hidden = false;
+})();
+
+async function purgeOrphanIso(btn) {
+  if (!(await Sanyi.confirmDialog({
+    title: "清掉这些",
+    message: "要把上面这些池文件、专用账号、私有目录一起清掉，然后让 PHP 重新加载一次。" +
+      "<b>网站文件不动</b>，站上的内容都在。",
+    okText: "清掉", danger: true,
+  }))) return;
+  btn.disabled = true;
+  try {
+    const r = await Sanyi.api("/api/sites/orphans/isolation/purge", "POST", {}, { "X-Sanyi-Confirm": "1" });
+    Sanyi.toast((r && r.msg) || "清完了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
+
+async function purgeOrphanDirs(btn) {
+  const names = ORPHAN_DIRS.slice(0, 5).map((x) => Sanyi.esc(x.name)).join("、") +
+    (ORPHAN_DIRS.length > 5 ? " 等 " + ORPHAN_DIRS.length + " 样" : "");
+  if (!(await Sanyi.confirmDialog({
+    title: "清掉这些",
+    message: "要把 " + names + " 从服务器上删掉，<b>删了就找不回来</b>，备份里也没有它们。",
+    okText: "删掉", danger: true,
+  }))) return;
+  btn.disabled = true;
+  try {
+    const r = await Sanyi.api("/api/sites/orphans/dirs/purge", "POST", {}, { "X-Sanyi-Confirm": "1" });
+    Sanyi.toast((r && r.msg) || "清完了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
 
 async function cleanOrphans(btn) {
   // 这一步要改系统 nginx 里的文件，所以弹窗里把要停用的文件名直接点名。
@@ -363,7 +488,7 @@ async function editSite(id) {
         hint: certNowHint(s) + "开了以后别人输 http 也会自动跳到 https，地址栏一直带小锁。没有证书就开，等于把站关掉一大半（跳过去先甩一串安全警告），所以面板会拦下来，先去「SSL 证书」申请" },
       { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: String(s.isolated || 0), advanced: true,
         options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
-        hint: "开了 PHP 才有用。选「要」之后这个站的小账本（配置文件里有数据库密码）别的网站读不到；勾了「要」的站之间彼此也看不见。还留在「不要」的站是大家共用一个身份，能读到勾了「要」的站的配置——要真防住，本站和邻居都得勾上。改完保存会当场给它建独立身份，慢一两秒" },
+        hint: "开了 PHP 才有用。选「要」之后这个站跑在自己的账号下，别的网站（包括共用身份的那些）都读不到它的配置文件（里面有数据库密码）。还留在「不要」的站是大家共用一个身份，这些站之间彼此能读。改完保存会当场给它建独立身份，慢一两秒" },
       // 自动备份：给网站文件兜底。默认关，理由写在字段说明里——整站包很占盘。
       { name: "adv_auto_backup", label: "自动备份", type: "select", value: String(ab.auto_backup || 0), advanced: true,
         options: [{ value: "0", label: "不用（默认）" }, { value: "1", label: "要，到点自己备一份" }],
@@ -464,7 +589,7 @@ async function openAddSite() {
         options: phpOptions(), hint: "上面选了「要」才生效。本机装了几个版本就列几个，没装的不会出现" },
       { name: "isolated", label: "给这个网站单独一套运行身份", type: "select", value: "1", advanced: true,
         options: [{ value: "1", label: "要（推荐）" }, { value: "0", label: "不要，跟大家共用一个" }],
-        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。<b>勾了「要」的站之间彼此看不见</b>；还留在「不要」的站是大家共用一个身份，它们能读到勾了「要」的站的配置文件——要真防住，本站和邻居都得勾上。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
+        hint: "选了「要」，这个网站的 PHP 就跑在它自己的账号下，别的网站就算被人塞了后门，也读不到它的配置文件（那里面是数据库密码）。代价是多占一点点进程和内存。<b>勾了「要」的站之间彼此看不见，共用身份的站也读不到它</b>；还留在「不要」的站是大家共用一个身份，这些站之间彼此能读，可以在「设置 → 安全体检」里一次把它们全拆开。只有选了要 PHP 才生效；不要 PHP 的纯网页站选哪个都一样" },
       { name: "remark", label: "备注（给自己看的，可空）", advanced: true },
     ].concat(ownerField),
     onSubmit: async (data) => {
@@ -1636,6 +1761,66 @@ if (document.getElementById("ob-running-tip")) { obProbeRunning(); }
       paintJob(j);
       if (j && !j.running) { clearInterval(job); job = null; }
     }, 2000);
+  });
+})();
+
+// 台账有、目录没了：单个补（行里的按钮）和全部补（提示条）
+async function repairDir(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    var r = await Sanyi.api("/api/sites/" + id + "/repair-dir", "POST", {});
+    Sanyi.toast((r && r.reason) || "目录补回来了，现在是空壳，把网页传上去就恢复", "success");
+    setTimeout(function () { location.reload(); }, 700);
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    Sanyi.toast((e && e.message) || "没补成", "error");
+  }
+}
+
+(async function dirMissingTip() {
+  var box = document.getElementById("dir-tip");
+  if (!box) return;
+  var list = [];
+  try {
+    var d = await Sanyi.api("/api/sites");
+    list = Array.isArray(d) ? d : ((d && d.items) || []);
+  } catch (e) { return; }
+  var miss = list.filter(function (s) { return s.dir_missing; });
+  if (!miss.length) return;
+  document.getElementById("dir-tip-title").textContent =
+    "有 " + miss.length + " 个网站的目录在服务器上已经找不到了";
+  document.getElementById("dir-tip-body").innerHTML =
+    "这些站在台账里还在，放网页的目录却没了（换了机器只搬了台账、有人手删过、早前删站没删干净都可能）。" +
+    "它们现在打不开，点「网站文件」「备份」也只会报错。<br>" +
+    "<b>补目录只是补一个空壳</b>，原来的文件面板找不回来，网页得重新传；不想要这个站的，直接在那一行点删除。<br>" +
+    "<span class=\"text-muted\">要补的：" +
+    miss.map(function (s) { return Sanyi.esc(s.name); }).join("、") + "</span>";
+  box.classList.add("hint-warn");
+  box.classList.remove("hidden");
+
+  var btn = document.getElementById("dir-tip-go");
+  var stageEl = document.getElementById("dir-tip-stage");
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+    stageEl.style.color = "";
+    var ok = 0, bad = [];
+    for (var i = 0; i < miss.length; i++) {
+      stageEl.textContent = "正在补 " + (i + 1) + "/" + miss.length + "…";
+      try {
+        await Sanyi.api("/api/sites/" + miss[i].id + "/repair-dir", "POST", {});
+        ok++;
+      } catch (e) {
+        bad.push(miss[i].name + "：" + ((e && e.message) || "没成"));
+      }
+    }
+    btn.disabled = false;
+    if (!bad.length) {
+      stageEl.textContent = "补好了 " + ok + " 个，现在能往里传网页了";
+      setTimeout(function () { location.reload(); }, 1200);
+    } else {
+      stageEl.textContent = "补好 " + ok + " 个，没补成 " + bad.length + " 个 —— " + bad.join("；");
+      stageEl.style.color = "#b45309";
+    }
   });
 })();
 

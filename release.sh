@@ -25,9 +25,9 @@ GOFMT="${GOFMT:-/usr/local/go/bin/gofmt}"
 FAST=0
 [ "${1:-}" = "--fast" ] && FAST=1
 
-VER=$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' config.go | head -n1)
+VER=$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' internal/panel/config.go | head -n1)
 if [ -z "$VER" ]; then
-  echo "读不到 config.go 里的 PanelVersion，先确认文件没被改坏"
+  echo "读不到 internal/panel/config.go 里的 PanelVersion，先确认文件没被改坏"
   exit 1
 fi
 OUT="$ROOT/../sanyi-release-v$VER"
@@ -97,4 +97,4 @@ echo "  3) sanyi-panel-web.tar.gz      ← 自更新必须要有，少它只能�
 echo "  4) sanyi-cloud-panel-source.zip"
 echo "  5) checksums.txt               ← 自更新必须要有，少它会拒绝安装"
 echo
-echo "发完记得核对：tag、Release 标题、config.go 版本号、CHANGELOG 标题四处一致。"
+echo "发完记得核对：tag、Release 标题、internal/panel/config.go 版本号、CHANGELOG 标题四处一致。"

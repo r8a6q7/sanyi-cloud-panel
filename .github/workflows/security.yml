@@ -20,6 +20,10 @@ on:
   schedule:
     # 每周一 02:00 UTC 跑一次：代码没动，但依赖会变旧
     - cron: "0 2 * * 1"
+  workflow_dispatch:
+    # 手动重跑一次：怀疑上次结果对着的代码不是现在这份时用，不用为了跑闸门
+    # 硬造一个提交。
+
 
 permissions:
   contents: read

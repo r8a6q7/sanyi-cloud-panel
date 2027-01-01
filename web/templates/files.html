@@ -54,6 +54,16 @@
   <span class="fz-note ml-2">只能看到、只能改这个站里的文件</span>
 </div>
 
+<!-- 这个站的目录整个不在了：页面会一页空白。
+     不能让人对着一页空白去找"我文件哪去了"——先说明白，再给补空壳的路。 -->
+<div class="hint-box hint-warn mb-3 hidden" id="fdir-tip">
+  <b id="fdir-title"></b>
+  <div class="help-text mt-1" id="fdir-body"></div>
+  <div class="row mt-2">
+    {{if .IsAdmin}}<button class="btn btn-sm btn-primary" id="fdir-go">补一个空目录</button>{{else}}<span class="help-text flat">这个要管理员来补</span>{{end}}
+    <span class="help-text flat" id="fdir-stage"></span>
+  </div>
+</div>
 <div class="card fz-card" id="files-card">
   <div class="card-body">
     <div class="path-bar" id="path-bar"></div>
@@ -584,6 +594,42 @@ async function delFile(rel, name) {
 bindFileEvents();
 bindDrag();
 goPath("");
+
+// 当前这个站的目录还在不在。不在就挂一条常驻提示（点一下补个空壳），
+// 而不是让人对着"这里空着"自己猜。
+async function checkSiteDir() {
+  const box = document.getElementById("fdir-tip");
+  if (!box || !curSite) return;
+  let list = [];
+  try {
+    const d = await Sanyi.api("/api/sites");
+    list = Array.isArray(d) ? d : ((d && d.items) || []);
+  } catch (e) { return; }
+  const s = list.filter((x) => String(x.id) === String(curSite))[0];
+  if (!s || !s.dir_missing) { box.classList.add("hidden"); return; }
+  document.getElementById("fdir-title").textContent =
+    "「" + s.name + "」的目录在服务器上已经找不到了";
+  document.getElementById("fdir-body").innerHTML =
+    "这个站的目录整个都不在了（换机器只搬了台账、有人手删过都可能），点进它只会是一片空白，" +
+    "不是你的文件被清空。<b>补的只是空壳</b>，原来的文件面板找不回来，网页得重新传；" +
+    "这个站本来就不要了，回「我的网站」直接在那一行删掉。";
+  box.classList.remove("hidden");
+  const btn = document.getElementById("fdir-go");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    const stage = document.getElementById("fdir-stage");
+    try {
+      await Sanyi.api("/api/sites/" + encodeURIComponent(curSite) + "/repair-dir", "POST", {});
+      stage.textContent = "补好了，现在是空目录";
+      setTimeout(() => { location.reload(); }, 800);
+    } catch (e) {
+      btn.disabled = false;
+      stage.textContent = (e && e.message) || "没补成";
+    }
+  });
+}
+checkSiteDir();
 // 把这一档的限额用一句白话说在页面上：传之前就知道收多大、视频不收。
 (async function(){
   var box = document.getElementById("up-rule");

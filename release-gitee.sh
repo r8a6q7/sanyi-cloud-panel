@@ -5,7 +5,7 @@
 # 令牌从 ~/.git-credentials 里取（推代码时用的那份），取不到就让用户给一个。
 #
 # 前置：sh release.sh 已经打好包，标签也已经推到 Gitee。
-# 用法：sh release-gitee.sh        传 config.go 里的版本
+# 用法：sh release-gitee.sh        传 internal/panel/config.go 里的版本
 #       sh release-gitee.sh 1.11.13
 #
 # 重复跑不会出错：已有的 Release 跳过创建，缺哪个文件补哪个。
@@ -18,7 +18,7 @@ OWNER="sanyijituan"
 REPO="sanyi-cloud-panel"
 BASE="https://gitee.com/api/v5/repos/$OWNER/$REPO"
 
-VER="${1:-$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' config.go | head -n1)}"
+VER="${1:-$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' internal/panel/config.go | head -n1)}"
 [ -z "$VER" ] && { echo "读不到版本号"; exit 1; }
 TAG="v$VER"
 OUT="$ROOT/../sanyi-release-v$VER"

@@ -10,7 +10,7 @@
 #   3. 本机有可用凭据（~/.config/gh/hosts.yml 或环境变量 GH_TOKEN）
 #
 # 用法：
-#   sh release-gh.sh            传当前 config.go 里的版本
+#   sh release-gh.sh            传当前 internal/panel/config.go 里的版本
 #   sh release-gh.sh 1.11.12    传指定版本
 #
 # 重复跑不会出错：已有的 Release 会跳过，缺哪个文件补哪个。
@@ -23,9 +23,9 @@ REPO="r8a6q7/sanyi-cloud-panel"
 API="https://api.github.com/repos/$REPO"
 UP="https://uploads.github.com/repos/$REPO"
 
-VER="${1:-$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' config.go | head -n1)}"
+VER="${1:-$(sed -n 's/^[[:space:]]*PanelVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' internal/panel/config.go | head -n1)}"
 if [ -z "$VER" ]; then
-  echo "读不到版本号：config.go 里的 PanelVersion 没找到"; exit 1
+  echo "读不到版本号：internal/panel/config.go 里的 PanelVersion 没找到"; exit 1
 fi
 TAG="v$VER"
 OUT="$ROOT/../sanyi-release-v$VER"
