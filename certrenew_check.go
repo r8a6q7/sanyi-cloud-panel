@@ -13,6 +13,7 @@ package main
 import (
 	"os"
 	"strings"
+	"time"
 )
 
 // crondStatus 的三种结果。判断不了的时候宁可不说，也不乱报。
@@ -26,9 +27,15 @@ const (
 // 服务名各发行版不一样：OpenCloudOS/CentOS 叫 crond，Debian/Ubuntu 叫 cron，
 // 还有叫 cronie 的。用 show 看 LoadState 才能分清"装了没启动"和"压根没装"——
 // is-active 对不存在的单元也回 inactive，拿它判断会把正常机器冤枉成坏了。
-func crondStatus() string {
+func crondStatus() string { return crondProbe(acmeOtherTimeout) }
+
+// crondProbe 带超时地看一眼定时服务在不在跑。
+//
+// 告警扫描用它（3 秒）：证书那套是为了"续期任务在不在"必须查准，可以等一分钟；
+// 但一轮告警扫描里卡一分钟，后面的项目就都不报了。
+func crondProbe(timeout time.Duration) string {
 	for _, name := range []string{"crond", "cron", "cronie"} {
-		out := runCmdTimeout("systemctl show -p LoadState,ActiveState "+name+" 2>/dev/null", acmeOtherTimeout)
+		out := runCmdTimeout("systemctl show -p LoadState,ActiveState "+name+" 2>/dev/null", timeout)
 		if out == "" || strings.HasPrefix(out, "（") {
 			continue
 		}

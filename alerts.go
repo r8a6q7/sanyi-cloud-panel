@@ -158,6 +158,7 @@ func collectAlerts() []Alert {
 	out = append(out, alertAppOrphans()...)
 	out = append(out, alertSiteOrphans()...)
 	out = append(out, alertCronOrphans()...)
+	out = append(out, alertCrond()...)
 	sort.SliceStable(out, func(i, j int) bool {
 		return levelRank(out[i].Level) > levelRank(out[j].Level)
 	})
@@ -217,6 +218,39 @@ func alertCronOrphans() []Alert {
 		Detail: "删任务时没删干净、或者从旧机器搬过来的片段。它们到点照样执行，" +
 			"但面板上看不见、也停不掉。",
 		Action: "去「定时任务」页看一眼，点一下就能清掉",
+		Page:   "/cron",
+	}}
+}
+
+// alertCrondProbe 给单测留的口子（真实现要 fork 三次 systemctl，测试里不跑）。
+var alertCrondProbe = func() string { return crondProbe(3 * time.Second) }
+
+// 自检：系统的定时服务停着，面板里那些「启用」的任务其实一个都不执行。
+//
+// 页面把它们都打着「启用」，用户以为到点会自动跑，结果什么都没发生。
+// 网站自动备份、数据库定时备份是面板自己的调度，不受影响——这点要在话里说清，
+// 不然用户会以为连备份也停了。
+func alertCrond() []Alert {
+	storeMu.RLock()
+	enabled := 0
+	for _, j := range db.Crons {
+		if j.Status == 1 {
+			enabled++
+		}
+	}
+	storeMu.RUnlock()
+	if enabled == 0 {
+		return nil
+	}
+	if alertCrondProbe() != crondOff {
+		return nil // 在跑、或者判不出来：都不说
+	}
+	return []Alert{{
+		Key: "cron:crond", Level: stWarn, Kind: "cron",
+		Title: "系统的定时服务停着，面板里的定时任务一个都不会跑",
+		Detail: fmt.Sprintf("面板里开着 %d 个定时任务，页面上都打着「启用」，但管定时的那道服务没在跑，"+
+			"到点没人执行。网站备份和数据库备份是面板自己管的，不受这个影响。", enabled),
+		Action: "把定时服务打开：systemctl enable --now crond（Ubuntu 上叫 cron）",
 		Page:   "/cron",
 	}}
 }

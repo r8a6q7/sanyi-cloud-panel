@@ -172,3 +172,42 @@ func TestAlertCronOrphans(t *testing.T) {
 		t.Fatalf("台账里的任务不该报，实际：%+v", got)
 	}
 }
+
+// 定时服务停着的时候，页面上一堆任务都打着「启用」，实际一个都不跑。
+func TestAlertCrond(t *testing.T) {
+	withTestStore(t)
+	old := alertCrondProbe
+	t.Cleanup(func() { alertCrondProbe = old })
+	probed := 0
+	alertCrondProbe = func() string { probed++; return crondOff }
+
+	// 没有启用的任务：一个都不查、不报
+	db.Crons = []CronJob{{ID: 1, Status: 0}}
+	if got := alertCrond(); len(got) != 0 {
+		t.Fatalf("没有启用的任务不该报，实际：%+v", got)
+	}
+	if probed != 0 {
+		t.Fatalf("没有启用的任务时不该去问 systemd，实际问了 %d 次", probed)
+	}
+
+	// 有启用的任务 + 定时服务停着：报一条
+	db.Crons = []CronJob{{ID: 1, Status: 1}, {ID: 2, Status: 1}, {ID: 3, Status: 0}}
+	got := alertCrond()
+	if len(got) != 1 {
+		t.Fatalf("该报一条，实际 %d 条：%+v", len(got), got)
+	}
+	if got[0].Key != "cron:crond" || got[0].Page != "/cron" {
+		t.Fatalf("告警的键和落点不对：%+v", got[0])
+	}
+	if !strings.Contains(got[0].Detail, "2 个") {
+		t.Fatalf("条数该按启用的算（2 个），实际文案：%s", got[0].Detail)
+	}
+
+	// 定时服务在跑 / 判不出来：都不报
+	for _, st := range []string{crondOn, crondUnknown} {
+		alertCrondProbe = func() string { return st }
+		if got := alertCrond(); len(got) != 0 {
+			t.Fatalf("crond=%s 时不该报，实际：%+v", st, got)
+		}
+	}
+}
