@@ -33,6 +33,10 @@ type TrashItem struct {
 	Site *Site `json:"site,omitempty"`
 }
 
+// trashRemoveAll 删一条回收站条目。抽成变量是为了测试能造出"删不掉"的现场：
+// 真机上最难遇的那种错（文件被占、权限不对）用普通方式造不出来。
+var trashRemoveAll = os.RemoveAll
+
 func trashRoot() string { return filepath.Join(DataDir, trashDirName) }
 
 func trashItemPath(id int) string { return filepath.Join(trashRoot(), itoa(id)) }
@@ -69,6 +73,11 @@ func moveToTrash(absPath string) (*TrashItem, error) {
 			return nil, fmt.Errorf("移到回收站失败：改名没成（%v），复制也没成（%v）", rerr, cerr)
 		}
 		if rerr2 := os.RemoveAll(absPath); rerr2 != nil {
+			// 副本已经拷进回收站，但台账还没写——不清掉就成了"磁盘上有一份、
+			// 台账里查不到、页面也删不掉"的隐形占用。先尽力清掉，再如实报错。
+			if cerr2 := os.RemoveAll(dst); cerr2 != nil {
+				log.Printf("回收站：跨盘删除失败后残留副本未能清掉 %s：%v", dst, cerr2)
+			}
 			return nil, fmt.Errorf("原件没删干净，先别重复操作：%v", rerr2)
 		}
 	}
@@ -138,7 +147,11 @@ func restoreTrash(id int) error {
 		if cerr := copyTree(src, item.OriginalPath); cerr != nil {
 			return fmt.Errorf("还原失败")
 		}
-		_ = os.RemoveAll(src)
+		// 文件已经还原回去了，回收站里那份是多余的；删不掉就记一笔，
+		// 否则它会成为只占盘、页面上再也看不到的东西。
+		if cerr := os.RemoveAll(src); cerr != nil {
+			log.Printf("回收站：还原后残留副本没删掉 %s：%v", src, cerr)
+		}
 	}
 	db.Trash = append(db.Trash[:idx], db.Trash[idx+1:]...)
 	db.save()
@@ -157,7 +170,7 @@ func purgeTrash(id int) error {
 	if idx < 0 {
 		return fmt.Errorf("回收站里没有这条记录")
 	}
-	if err := os.RemoveAll(trashItemPath(id)); err != nil {
+	if err := trashRemoveAll(trashItemPath(id)); err != nil {
 		return fmt.Errorf("彻底删除失败")
 	}
 	db.Trash = append(db.Trash[:idx], db.Trash[idx+1:]...)
@@ -165,14 +178,26 @@ func purgeTrash(id int) error {
 	return nil
 }
 
-// emptyTrash 清空回收站
-func emptyTrash() error {
+// emptyTrash 清空回收站。
+// 删不掉的条目必须留在台账里：以前这里是"删完就把台账整个清空"，
+// 只要有一条删不掉（文件被占着、权限不对），那份东西就成了
+// 磁盘上占着空间、页面里再也看不到、也没法再删的隐形垃圾。
+// 返回清掉的条数，以及没清掉的条目名。
+func emptyTrash() (int, []string) {
+	removed := 0
+	var keptNames []string
+	keep := make([]TrashItem, 0, len(db.Trash))
 	for _, item := range db.Trash {
-		_ = os.RemoveAll(trashItemPath(item.ID))
+		if err := trashRemoveAll(trashItemPath(item.ID)); err != nil {
+			keptNames = append(keptNames, item.Name)
+			keep = append(keep, item)
+			continue
+		}
+		removed++
 	}
-	db.Trash = []TrashItem{}
+	db.Trash = keep
 	db.save()
-	return nil
+	return removed, keptNames
 }
 
 // startTrashJanitor 让"到期自动清"真的自动。
@@ -205,7 +230,12 @@ func purgeExpiredTrash() {
 	changed := false
 	for _, item := range db.Trash {
 		if now.After(item.ExpireAt) {
-			_ = os.RemoveAll(trashItemPath(item.ID))
+			// 删不掉就留在台账里等下一轮：删了台账、文件还在，等于把它藏起来。
+			if err := trashRemoveAll(trashItemPath(item.ID)); err != nil {
+				log.Printf("回收站：到期项 %d（%s）没清掉，下轮再试：%v", item.ID, item.Name, err)
+				keep = append(keep, item)
+				continue
+			}
 			changed = true
 			continue
 		}
@@ -292,6 +322,13 @@ func apiTrashList(w http.ResponseWriter, r *http.Request) {
 			"deleted_at":    t.DeletedAt.Format("2006-01-02 15:04"),
 			"expire_at":     t.ExpireAt.Format("2006-01-02"),
 		}
+		// 台账里有、磁盘上没了的条目（被人在命令行清过、或者跨盘搬一半失败）。
+		// 不标出来，用户点「还原」只会收到一句"文件已经不在了"，还不知道是这一条的问题。
+		if _, err := os.Lstat(trashItemPath(t.ID)); err != nil {
+			row["exists"] = false
+		} else {
+			row["exists"] = true
+		}
 		// 带上"这是个网站"，页面才能告诉用户：还原会把站一起接回来
 		if t.Site != nil {
 			row["site"] = map[string]any{
@@ -359,8 +396,14 @@ func apiTrashPurge(w http.ResponseWriter, r *http.Request) {
 }
 
 func apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
-	_ = emptyTrash()
-	db.logOp(sessionOf(r).Username, "清空回收站", "")
+	removed, kept := emptyTrash()
+	db.logOp(sessionOf(r).Username, "清空回收站", itoa(removed)+" 条")
+	if len(kept) > 0 {
+		okJSON(w, map[string]any{"removed": removed, "kept": len(kept)},
+			fmt.Sprintf("清掉了 %d 条，还有 %d 条删不掉（%s）。它们还在占磁盘，通常是文件正被别的程序占用或权限不对，过一会儿再点一次",
+				removed, len(kept), strings.Join(kept, "、")))
+		return
+	}
 	okJSON(w, nil, "回收站已清空")
 }
 
