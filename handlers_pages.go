@@ -428,8 +428,14 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	valid, expired := 0, 0
+	valid, expired, gone := 0, 0, 0
 	for _, c := range pd.Certs {
+		if c.FileGone {
+			// 文件不在的单算一类：状态字段可能还写着 valid，
+			// 但它现在一张都用不上，混进"有效"里就是虚报。
+			gone++
+			continue
+		}
 		switch c.Status {
 		case "valid":
 			valid++
@@ -439,6 +445,7 @@ func handleSSL(w http.ResponseWriter, r *http.Request) {
 	}
 	pd.ValidCount = valid
 	pd.ExpiredCount = expired
+	pd.GoneCount = gone
 	renderPage(w, "ssl", pd)
 }
 

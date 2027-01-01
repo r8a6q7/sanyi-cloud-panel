@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,34 @@ func TestHandleSSLDoesNotTouchLedger(t *testing.T) {
 	}
 	if db.Certs[0].DomainCN != "" {
 		t.Fatalf("页面用的中文域名被写回台账了：%q", db.Certs[0].DomainCN)
+	}
+}
+
+// 统计卡片也不能虚报：文件不在的那张不许算进"有效"。
+func TestHandleSSLCountExcludesGoneFiles(t *testing.T) {
+	withTestStore(t)
+	db.Users = []User{{ID: 1, Username: "admin", Role: RoleAdmin, Status: 1}}
+	dir := t.TempDir()
+	cert := filepath.Join(dir, "c.pem")
+	key := filepath.Join(dir, "k.pem")
+	for _, f := range []string{cert, key} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Certs = []SSLCert{
+		{ID: 1, Domain: "ok.com", Status: "valid", CertPath: cert, KeyPath: key},
+		{ID: 2, Domain: "gone.com", Status: "valid",
+			CertPath: filepath.Join(dir, "nope.pem"), KeyPath: filepath.Join(dir, "nope.key")},
+	}
+	r := withSession(httptest.NewRequest(http.MethodGet, "/ssl", nil),
+		&Session{UID: 1, Username: "admin", Role: RoleAdmin})
+	w := httptest.NewRecorder()
+	handleSSL(w, r)
+
+	body := w.Body.String()
+	if !strings.Contains(body, "另有 1 张的证书文件不在服务器上") {
+		t.Fatalf("文件缺失的张数该在卡片上说出来，实际页面里没有这句话")
 	}
 }
 

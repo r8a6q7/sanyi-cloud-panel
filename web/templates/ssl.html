@@ -45,7 +45,7 @@
   <div class="card stat-card">
     <div class="label"><span class="dot bg-green"></span>有效证书</div>
     <div class="value">{{.ValidCount}}</div>
-    <div class="extra">状态正常</div>
+    <div class="extra">{{if .GoneCount}}另有 {{.GoneCount}} 张的证书文件不在服务器上{{else}}状态正常{{end}}</div>
   </div>
   <div class="card stat-card">
     <div class="label"><span class="dot" style="background:#f87171"></span>已过期</div>

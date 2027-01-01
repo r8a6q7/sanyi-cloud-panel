@@ -95,6 +95,9 @@ type PageData struct {
 	AllowCount    int
 	ValidCount    int
 	ExpiredCount  int
+	// 证书台账还在、磁盘上的证书文件没了的张数（现场算）。
+	// 不算进"有效"：那种证件 nginx 用不了，说"有效"是骗人。
+	GoneCount int
 	// 是否仍在使用出厂默认密码（前端显示安全警示条）
 	DefaultPassInUse bool
 	// 首页「新手三步」进度用
