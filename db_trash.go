@@ -166,7 +166,12 @@ func takeDbSnapshot(rec Database, by string) (*DbTrashItem, error) {
 	if err := os.MkdirAll(dbTrashRoot(), 0o700); err != nil {
 		return nil, fmt.Errorf("回收站目录建不起来（%v），这次先不删", err)
 	}
+	// 编号要占自增表、占用量要读台账，这两下用短锁；导出本身在锁外
+	// （大库几十秒到几分钟，占着锁就是全站陪着等）。
+	// 注意：调用方必须不持锁，否则这里自锁。
+	storeMu.Lock()
 	id := db.next("db_trash")
+	storeMu.Unlock()
 	raw := filepath.Join(dbTrashRoot(), fmt.Sprintf("%d-%s.sql", id, rec.Name))
 	final := raw + ".gz"
 
@@ -183,7 +188,10 @@ func takeDbSnapshot(rec Database, by string) (*DbTrashItem, error) {
 	}
 
 	// 容量闸门：放不下就不删，别把机器撑爆
-	if used := dbTrashUsed(); used+size > dbTrashQuota {
+	storeMu.RLock()
+	used := dbTrashUsed()
+	storeMu.RUnlock()
+	if used+size > dbTrashQuota {
 		_ = os.Remove(final)
 		return nil, fmt.Errorf("「删掉的库」已经占了 %s，再放这个（%s）就超上限了。先去数据库页把不要的旧备份彻底删掉", humanSize(used), humanSize(size))
 	}
@@ -198,6 +206,9 @@ func takeDbSnapshot(rec Database, by string) (*DbTrashItem, error) {
 	}
 	return t, nil
 }
+
+// 抽成变量是为了单测能造「库里已经没有这个库」的场面（真机上靠手删库触发）。
+var dbExistsOnServerFn = dbExistsOnServer
 
 // dbTrashSweep 清掉过期的备份，返回清了几条。启动时跑一次，
 // 打开「删掉的库」时也跑一次——用户不进来也不会一直堆着。

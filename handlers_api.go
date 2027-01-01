@@ -2326,51 +2326,123 @@ func apiDatabasesList(w http.ResponseWriter, r *http.Request) {
 
 func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
-	for i := range db.Dbs {
-		if db.Dbs[i].ID == id {
-			rec := db.Dbs[i]
-			// 外部库：只把这条记录忘掉，人家的库一根手指都不碰。
-			// 文案必须说透，不然用户会以为面板把云上的库删了，吓得不敢用。
-			if rec.External {
-				db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
-				db.save()
-				db.logOp(sessionOf(r).Username, "忘掉外部数据库", rec.Host+"/"+rec.Name)
-				okJSON(w, nil, "已经忘掉了。那台机器上的库还在，面板只是不再记着它")
-				return
-			}
-			// 第一步先导出一份放回收站。导不出来就到此为止——
-			// 宁可这次删不掉，也不能删完发现没备份。这一步可能要跑几十秒，
-			// 大库慢一点是正常的，前端得给个"正在删"的状态。
-			snap, serr := takeDbSnapshot(rec, sessionOf(r).Username)
-			if serr != nil {
-				failJSON(w, serr.Error(), 1)
-				return
-			}
-			// 第二步才在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，
-			// 避免“看着没了其实还在”。
-			stmts := []string{
-				fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
-				fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
-				"FLUSH PRIVILEGES;",
-			}
-			for _, sql := range stmts {
-				if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
-					// 库还在，这份备份就是废的：清掉，别在回收站里留一个"活库的备份"
-					_ = os.Remove(snap.File)
-					failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
-					return
-				}
-			}
-			db.Dbs = append(db.Dbs[:i], db.Dbs[i+1:]...)
-			db.DbTrash = append(db.DbTrash, *snap)
-			db.save()
-			db.logOp(sessionOf(r).Username, "删除数据库", rec.Name+"（备份已放进「删掉的库」）")
-			okJSON(w, map[string]any{"trash_id": snap.ID, "size": snap.Size},
-				"库删了。备份在「删掉的库」里留着，"+itoa(dbTrashKeepDays)+" 天内能捞回来，占 "+humanSize(snap.Size))
-			return
+	// 这条路径不在全局锁里跑（见 pathSelfLocked）：大库导出要几十秒到几分钟、
+	// DROP 也是外部命令，整段占着写锁就是全站陪着等。锁自己拿，分三段：
+	// 读锁取记录 → 锁外干活 → 写锁落账。
+	storeMu.RLock()
+	var rec Database
+	found := false
+	for _, d := range db.Dbs {
+		if d.ID == id {
+			rec, found = d, true
+			break
 		}
 	}
-	failJSON(w, "数据库不存在", 1)
+	storeMu.RUnlock()
+	if !found {
+		failJSON(w, "数据库不存在", 1)
+		return
+	}
+
+	// 外部库：只把这条记录忘掉，人家的库一根手指都不碰。
+	// 文案必须说透，不然用户会以为面板把云上的库删了，吓得不敢用。
+	if rec.External {
+		storeMu.Lock()
+		idx := -1
+		for i := range db.Dbs {
+			if db.Dbs[i].ID == id {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			storeMu.Unlock()
+			failJSON(w, "这个库刚刚已经被删掉了", 1)
+			return
+		}
+		db.Dbs = append(db.Dbs[:idx], db.Dbs[idx+1:]...)
+		db.logOp(sessionOf(r).Username, "忘掉外部数据库", rec.Host+"/"+rec.Name)
+		db.save()
+		storeMu.Unlock()
+		okJSON(w, nil, "已经忘掉了。那台机器上的库还在，面板只是不再记着它")
+		return
+	}
+
+	// 这个库在真实的 MariaDB 上还在不在？客户可能手删过库，也可能刚从别的机器恢复过来。
+	// 不在就别卡在"导出失败"上：那样这条记录用户永远删不掉，页面上一直挂着一个不存在的库。
+	// 也不做备份——没东西可备，硬备出来是个空包。
+	exists := dbExistsOnServerFn(rec.Name)
+
+	// 第一步先导出一份放回收站。导不出来就到此为止——
+	// 宁可这次删不掉，也不能删完发现没备份。这一步可能要跑几十秒，
+	// 大库慢一点是正常的，前端得给个"正在删"的状态。
+	var snap *DbTrashItem
+	if exists {
+		s, serr := takeDbSnapshot(rec, sessionOf(r).Username)
+		if serr != nil {
+			failJSON(w, serr.Error(), 1)
+			return
+		}
+		snap = s
+	}
+
+	// 第二步才在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，
+	// 避免"看着没了其实还在"。
+	if exists {
+		stmts := []string{
+			fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
+			fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
+			"FLUSH PRIVILEGES;",
+		}
+		for _, sql := range stmts {
+			if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
+				// 库还在，这份备份就是废的：清掉，别在回收站里留一个"活库的备份"
+				if snap != nil {
+					_ = os.Remove(snap.File)
+				}
+				failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
+				return
+			}
+		}
+	}
+
+	// 第三段：写锁里只做内存台账和一次存盘。
+	storeMu.Lock()
+	idx := -1
+	for i := range db.Dbs {
+		if db.Dbs[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		storeMu.Unlock()
+		if snap != nil {
+			_ = os.Remove(snap.File) // 库里那份记录已经没了，备份跟着清掉，别留孤儿
+		}
+		failJSON(w, "这个库刚刚已经被删掉了", 1)
+		return
+	}
+	db.Dbs = append(db.Dbs[:idx], db.Dbs[idx+1:]...)
+	if snap != nil {
+		db.DbTrash = append(db.DbTrash, *snap)
+	}
+	user := sessionOf(r).Username
+	if snap != nil {
+		db.logOp(user, "删除数据库", rec.Name+"（备份已放进「删掉的库」）")
+	} else {
+		db.logOp(user, "删除数据库记录（库里已经没有这个库）", rec.Name)
+	}
+	db.save()
+	storeMu.Unlock()
+
+	if !exists {
+		okJSON(w, nil, "这个库在服务器上已经没有了（可能被人在命令行里删过，或者是从别的机器只搬了台账）。"+
+			"面板把这条记录删掉了，没有做备份——也没东西可备")
+		return
+	}
+	okJSON(w, map[string]any{"trash_id": snap.ID, "size": snap.Size},
+		"库删了。备份在「删掉的库」里留着，"+itoa(dbTrashKeepDays)+" 天内能捞回来，占 "+humanSize(snap.Size))
 }
 
 // ---------- 工具 ----------

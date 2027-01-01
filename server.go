@@ -633,6 +633,11 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && strings.HasPrefix(path, "/api/trash/") && strings.HasSuffix(path, "/purge") {
 		return true
 	}
+	// 删库：先导出（大库几十秒到几分钟）再 DROP，都是外部命令。删文件、导库在锁外，
+	// 台账自己拿一小段写锁。
+	if method == http.MethodDelete && strings.HasPrefix(path, "/api/databases/") {
+		return true
+	}
 	// 彻底删掉一条库备份：可能是个几百兆的 .sql.gz，删文件在锁外，记账自己拿锁。
 	if method == http.MethodDelete && strings.HasPrefix(path, "/api/db-trash/") {
 		return true
