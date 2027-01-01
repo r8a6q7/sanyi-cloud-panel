@@ -7,51 +7,50 @@ internal/panel/acme.go	readCertDNSNames	ReadFile	data, err := os.ReadFile(path) 
 internal/panel/acme.go	readCertMeta	ReadFile	data, err := os.ReadFile(path) // #nosec G304 -- 证书文件路径由程序内部元数据给出
 internal/panel/acme.go	runArgsStdin	Open	f, err := os.Open(stdinPath) // #nosec G304 -- 证书私钥路径由程序内部元数据给出
 internal/panel/acme.go	webrootForDomain	MkdirAll	_ = os.MkdirAll(dir, 0o755)
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	ReadFile	data, err := os.ReadFile(aiRecoveryPath()) // #nosec G304 -- 固定路径
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	RemoveAll	_ = os.RemoveAll(rec.StagingDir)
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	Rename	if err := os.Rename(rec.BackupDir, rec.Root); err == nil {
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	Stat	_, backupErr := os.Stat(rec.BackupDir)
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	Stat	_, rootErr := os.Stat(rec.Root)
-internal/panel/ai_deploy_exec.go	aiRecoverInterrupted	Stat	_, stagingErr := os.Stat(rec.StagingDir)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(bad)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(check.TempDir)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(filepath.Join(parent, drop.Dir))
-internal/panel/ai_deploy_exec.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(staging)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	RemoveAll	defer os.RemoveAll(work)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Rename	_ = os.Rename(recPath.BackupDir, site.RootPath)
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Rename	if err := os.Rename(site.RootPath, recPath.BackupDir); err != nil {
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Rename	if err := os.Rename(staging, site.RootPath); err != nil {
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Rename	if rerr := os.Rename(site.RootPath, bad); rerr == nil {
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Rename	if rerr2 := os.Rename(recPath.BackupDir, site.RootPath); rerr2 == nil {
-internal/panel/ai_deploy_exec.go	aiRunDeployment	Stat	if _, err := os.Stat(filepath.Join(unpacked, "index.html")); err != nil {
-internal/panel/ai_deploy_fs.go	aiCopyTree	MkdirAll	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-internal/panel/ai_deploy_fs.go	aiCopyTree	MkdirAll	return os.MkdirAll(target, info.Mode().Perm()|0o700)
-internal/panel/ai_deploy_fs.go	aiCopyTree	Open	in, oerr := os.Open(p) // #nosec G304,G122 -- 路径来自站点自身的遍历，软链接已跳过
-internal/panel/ai_deploy_fs.go	aiCopyTree	OpenFile	out, cerr := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm()) // #nosec G304 -- 目标在同盘临时区
-internal/panel/ai_deploy_fs.go	aiNormalizeTree	Chmod	keep(os.Chmod(p, mode)) // #nosec G122 -- 同上：改的是自己刚建出来的新树
-internal/panel/ai_deploy_fs.go	aiNormalizeTree	Lchown	keep(os.Lchown(p, uid, gid)) // #nosec G122 -- 新树是自己的，且不含软链接
-internal/panel/ai_deploy_fs.go	aiNormalizeTree	Stat	fi, err := os.Stat(cand)
-internal/panel/ai_deploy_fs.go	aiPurgeSiteArtifacts	RemoveAll	_ = os.RemoveAll(parent2(parent, e.Dir))
-internal/panel/ai_deploy_store.go		MkdirAll	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-internal/panel/ai_deploy_store.go		ReadFile	data, err := os.ReadFile(s.path) // #nosec G304 -- 固定数据目录下的固定文件名
-internal/panel/ai_deploy_store.go		Rename	_ = os.Rename(tmp, s.path)
-internal/panel/ai_deploy_store.go		WriteFile	if os.WriteFile(tmp, data, 0o600) != nil {
-internal/panel/ai_rollback.go		MkdirAll	if err := os.MkdirAll(aiDeployRoot(), 0o700); err != nil {
-internal/panel/ai_rollback.go		ReadFile	data, err := os.ReadFile(aiRollbacksPath()) // #nosec G304 -- 固定路径
-internal/panel/ai_rollback.go		Rename	_ = os.Rename(tmp, aiRollbacksPath())
-internal/panel/ai_rollback.go		WriteFile	if os.WriteFile(tmp, data, 0o600) != nil {
-internal/panel/ai_rollback.go	aiClearRecovery	Remove	func aiClearRecovery() { _ = os.Remove(aiRecoveryPath()) }
-internal/panel/ai_rollback.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(bad)
-internal/panel/ai_rollback.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(filepath.Join(parent, drop.Dir))
-internal/panel/ai_rollback.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(staging)
-internal/panel/ai_rollback.go	aiRunRollback	Rename	_ = os.Rename(rp.BackupDir, site.RootPath)
-internal/panel/ai_rollback.go	aiRunRollback	Rename	if err := os.Rename(site.RootPath, rp.BackupDir); err != nil {
-internal/panel/ai_rollback.go	aiRunRollback	Rename	if err := os.Rename(staging, site.RootPath); err != nil {
-internal/panel/ai_rollback.go	aiRunRollback	Rename	if rerr := os.Rename(site.RootPath, bad); rerr == nil {
-internal/panel/ai_rollback.go	aiRunRollback	Rename	if rerr2 := os.Rename(rp.BackupDir, site.RootPath); rerr2 == nil {
-internal/panel/ai_rollback.go	aiWriteRecovery	MkdirAll	if err := os.MkdirAll(aiDeployRoot(), 0o700); err != nil {
-internal/panel/ai_rollback.go	aiWriteRecovery	Rename	return os.Rename(tmp, aiRecoveryPath())
-internal/panel/ai_rollback.go	aiWriteRecovery	WriteFile	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+internal/panel/ai.go		MkdirAll	if err := os.MkdirAll(aiDeployRoot(), 0o700); err != nil {
+internal/panel/ai.go		MkdirAll	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+internal/panel/ai.go		ReadFile	data, err := os.ReadFile(aiRollbacksPath()) // #nosec G304 -- 固定路径
+internal/panel/ai.go		ReadFile	data, err := os.ReadFile(s.path) // #nosec G304 -- 固定数据目录下的固定文件名
+internal/panel/ai.go		Rename	_ = os.Rename(tmp, aiRollbacksPath())
+internal/panel/ai.go		Rename	_ = os.Rename(tmp, s.path)
+internal/panel/ai.go		WriteFile	if os.WriteFile(tmp, data, 0o600) != nil {
+internal/panel/ai.go	aiClearRecovery	Remove	func aiClearRecovery() { _ = os.Remove(aiRecoveryPath()) }
+internal/panel/ai.go	aiCopyTree	MkdirAll	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+internal/panel/ai.go	aiCopyTree	MkdirAll	return os.MkdirAll(target, info.Mode().Perm()|0o700)
+internal/panel/ai.go	aiCopyTree	Open	in, oerr := os.Open(p) // #nosec G304,G122 -- 路径来自站点自身的遍历，软链接已跳过
+internal/panel/ai.go	aiCopyTree	OpenFile	out, cerr := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm()) // #nosec G304 -- 目标在同盘临时区
+internal/panel/ai.go	aiNormalizeTree	Chmod	keep(os.Chmod(p, mode)) // #nosec G122 -- 同上：改的是自己刚建出来的新树
+internal/panel/ai.go	aiNormalizeTree	Lchown	keep(os.Lchown(p, uid, gid)) // #nosec G122 -- 新树是自己的，且不含软链接
+internal/panel/ai.go	aiNormalizeTree	Stat	fi, err := os.Stat(cand)
+internal/panel/ai.go	aiPurgeSiteArtifacts	RemoveAll	_ = os.RemoveAll(parent2(parent, e.Dir))
+internal/panel/ai.go	aiRecoverInterrupted	ReadFile	data, err := os.ReadFile(aiRecoveryPath()) // #nosec G304 -- 固定路径
+internal/panel/ai.go	aiRecoverInterrupted	RemoveAll	_ = os.RemoveAll(rec.StagingDir)
+internal/panel/ai.go	aiRecoverInterrupted	Rename	if err := os.Rename(rec.BackupDir, rec.Root); err == nil {
+internal/panel/ai.go	aiRecoverInterrupted	Stat	_, backupErr := os.Stat(rec.BackupDir)
+internal/panel/ai.go	aiRecoverInterrupted	Stat	_, rootErr := os.Stat(rec.Root)
+internal/panel/ai.go	aiRecoverInterrupted	Stat	_, stagingErr := os.Stat(rec.StagingDir)
+internal/panel/ai.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(bad)
+internal/panel/ai.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(check.TempDir)
+internal/panel/ai.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(filepath.Join(parent, drop.Dir))
+internal/panel/ai.go	aiRunDeployment	RemoveAll	_ = os.RemoveAll(staging)
+internal/panel/ai.go	aiRunDeployment	RemoveAll	defer os.RemoveAll(work)
+internal/panel/ai.go	aiRunDeployment	Rename	_ = os.Rename(recPath.BackupDir, site.RootPath)
+internal/panel/ai.go	aiRunDeployment	Rename	if err := os.Rename(site.RootPath, recPath.BackupDir); err != nil {
+internal/panel/ai.go	aiRunDeployment	Rename	if err := os.Rename(staging, site.RootPath); err != nil {
+internal/panel/ai.go	aiRunDeployment	Rename	if rerr := os.Rename(site.RootPath, bad); rerr == nil {
+internal/panel/ai.go	aiRunDeployment	Rename	if rerr2 := os.Rename(recPath.BackupDir, site.RootPath); rerr2 == nil {
+internal/panel/ai.go	aiRunDeployment	Stat	if _, err := os.Stat(filepath.Join(unpacked, "index.html")); err != nil {
+internal/panel/ai.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(bad)
+internal/panel/ai.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(filepath.Join(parent, drop.Dir))
+internal/panel/ai.go	aiRunRollback	RemoveAll	_ = os.RemoveAll(staging)
+internal/panel/ai.go	aiRunRollback	Rename	_ = os.Rename(rp.BackupDir, site.RootPath)
+internal/panel/ai.go	aiRunRollback	Rename	if err := os.Rename(site.RootPath, rp.BackupDir); err != nil {
+internal/panel/ai.go	aiRunRollback	Rename	if err := os.Rename(staging, site.RootPath); err != nil {
+internal/panel/ai.go	aiRunRollback	Rename	if rerr := os.Rename(site.RootPath, bad); rerr == nil {
+internal/panel/ai.go	aiRunRollback	Rename	if rerr2 := os.Rename(rp.BackupDir, site.RootPath); rerr2 == nil {
+internal/panel/ai.go	aiWriteRecovery	MkdirAll	if err := os.MkdirAll(aiDeployRoot(), 0o700); err != nil {
+internal/panel/ai.go	aiWriteRecovery	Rename	return os.Rename(tmp, aiRecoveryPath())
+internal/panel/ai.go	aiWriteRecovery	WriteFile	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 internal/panel/aideploy.go		MkdirAll	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 internal/panel/aideploy.go		ReadFile	data, err := os.ReadFile(s.path) // #nosec G304 -- 固定数据目录下的固定文件名
 internal/panel/aideploy.go		Rename	_ = os.Rename(tmp, s.path)
@@ -76,36 +75,36 @@ internal/panel/aideploy_scan.go	aiReceiveFromMultipart	OpenFile	out, err := os.O
 internal/panel/aideploy_scan.go	aiScanPackage	MkdirAll	if err := os.MkdirAll(unpackDir, 0o700); err != nil {
 internal/panel/aideploy_scan.go	aiTreeHash	Readlink	tgt, _ := os.Readlink(p)
 internal/panel/aideploy_scan.go	aiTreeHash	Stat	if st, err := os.Stat(root); err != nil || !st.IsDir() {
-internal/panel/alert_backup.go	alertBackupUnreadable	Lstat	if _, err := os.Lstat(p); err != nil {
-internal/panel/alert_checks.go	alertNginxConfDrift	ReadFile	got, gerr := os.ReadFile(systemNginxConf(s.Name))
-internal/panel/alert_checks.go	alertNginxConfDrift	ReadFile	want, err := os.ReadFile(filepath.Join(nginxConfDir(), s.Name+".conf"))
-internal/panel/alert_checks.go	alertPanelWrite	Remove	_ = os.Remove(probe)
-internal/panel/alert_checks.go	alertPanelWrite	WriteFile	if err := os.WriteFile(probe, []byte("1"), 0o600); err != nil {
-internal/panel/alert_checks.go	alertPerfAndDefault	ReadFile	if _, err := os.ReadFile(systemNginxConf(defaultConfName)); err != nil {
-internal/panel/alert_checks.go	alertPerfAndDefault	ReadFile	if b, err := os.ReadFile(filepath.Join(systemNginxConfDir, systemNginxPrefix+perfConfName+".conf")); err != nil ||
-internal/panel/alert_checks.go	alertUnrecordedDirs	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
-internal/panel/alert_deliver.go	loadAlertState	ReadFile	b, err := os.ReadFile(filepath.Join(DataDir, alertStateFile)) // #nosec G304 -- 路径由程序内置的数据目录拼出
-internal/panel/alert_deliver.go	saveAlertState	Rename	_ = os.Rename(tmp, filepath.Join(DataDir, alertStateFile))
-internal/panel/alert_deliver.go	saveAlertState	WriteFile	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-internal/panel/app_db.go	appDbPayload	Stat	if st, err := os.Stat(appDbEnvPath(a)); err == nil && st.Mode().IsRegular() {
-internal/panel/app_db.go	writeAppEnv	Chmod	_ = os.Chmod(p, 0o600)
-internal/panel/app_db.go	writeAppEnv	Chown	_ = os.Chown(p, uid, gid)
-internal/panel/app_db.go	writeAppEnv	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
-internal/panel/app_db.go	writeAppEnv	WriteFile	if err := os.WriteFile(p, []byte(appDbEnvText(*rec)), 0o600); err != nil {
-internal/panel/app_health.go	healthAppDb	Stat	if _, err := os.Stat(appDbEnvPath(a)); err != nil {
-internal/panel/app_host.go	apiAppCreate	Remove	_ = os.Remove(appLocalConf(a.Name))
-internal/panel/app_host.go	apiAppDelete	Remove	_ = os.Remove(appLocalConf(a.Name))
-internal/panel/app_host.go	appServiceFields	Stat	if st, serr := os.Stat(argv[0]); serr != nil || st.IsDir() || st.Mode()&0o111 == 0 {
-internal/panel/app_host.go	appServiceFields	Stat	if st, serr := os.Stat(filepath.Clean(wd)); serr != nil || !st.IsDir() {
-internal/panel/app_host.go	localMatches	ReadFile	have, err := os.ReadFile(path)
-internal/panel/app_host.go	publishApp	Remove	_ = os.Remove(local)
-internal/panel/app_host.go	publishApp	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil { // #nosec G306 -- nginx 配置 644 是常规权限，内容不含密钥
-internal/panel/app_orphan.go	appSvcDropDangling	Remove	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
-internal/panel/app_orphan.go	appSvcPurgeOrphan	Remove	if err := os.Remove(appSvcUnitPathFn(name)); err != nil && !os.IsNotExist(err) {
-internal/panel/app_orphan.go	scanAppSvcLooseLinks	ReadDir	dirs, err := os.ReadDir(dir)
-internal/panel/app_orphan.go	scanAppSvcLooseLinks	ReadDir	links, lerr := os.ReadDir(wd)
-internal/panel/app_orphan.go	scanAppSvcLooseLinks	Stat	if _, serr := os.Stat(appSvcUnitPathFn(name)); serr == nil {
-internal/panel/app_orphan.go	scanOrphanAppRefs	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/alert.go	alertNginxConfDrift	ReadFile	got, gerr := os.ReadFile(systemNginxConf(s.Name))
+internal/panel/alert.go	alertNginxConfDrift	ReadFile	want, err := os.ReadFile(filepath.Join(nginxConfDir(), s.Name+".conf"))
+internal/panel/alert.go	alertPanelWrite	Remove	_ = os.Remove(probe)
+internal/panel/alert.go	alertPanelWrite	WriteFile	if err := os.WriteFile(probe, []byte("1"), 0o600); err != nil {
+internal/panel/alert.go	alertPerfAndDefault	ReadFile	if _, err := os.ReadFile(systemNginxConf(defaultConfName)); err != nil {
+internal/panel/alert.go	alertPerfAndDefault	ReadFile	if b, err := os.ReadFile(filepath.Join(systemNginxConfDir, systemNginxPrefix+perfConfName+".conf")); err != nil ||
+internal/panel/alert.go	alertUnrecordedDirs	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
+internal/panel/alert.go	loadAlertState	ReadFile	b, err := os.ReadFile(filepath.Join(DataDir, alertStateFile)) // #nosec G304 -- 路径由程序内置的数据目录拼出
+internal/panel/alert.go	saveAlertState	Rename	_ = os.Rename(tmp, filepath.Join(DataDir, alertStateFile))
+internal/panel/alert.go	saveAlertState	WriteFile	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+internal/panel/alert_2.go	alertBackupUnreadable	Lstat	if _, err := os.Lstat(p); err != nil {
+internal/panel/app_2.go	apiAppCreate	Remove	_ = os.Remove(appLocalConf(a.Name))
+internal/panel/app_2.go	apiAppDelete	Remove	_ = os.Remove(appLocalConf(a.Name))
+internal/panel/app_2.go	appServiceFields	Stat	if st, serr := os.Stat(argv[0]); serr != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+internal/panel/app_2.go	appServiceFields	Stat	if st, serr := os.Stat(filepath.Clean(wd)); serr != nil || !st.IsDir() {
+internal/panel/app_2.go	appSvcDropDangling	Remove	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+internal/panel/app_2.go	appSvcPurgeOrphan	Remove	if err := os.Remove(appSvcUnitPathFn(name)); err != nil && !os.IsNotExist(err) {
+internal/panel/app_2.go	localMatches	ReadFile	have, err := os.ReadFile(path)
+internal/panel/app_2.go	publishApp	Remove	_ = os.Remove(local)
+internal/panel/app_2.go	publishApp	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil { // #nosec G306 -- nginx 配置 644 是常规权限，内容不含密钥
+internal/panel/app_2.go	scanAppSvcLooseLinks	ReadDir	dirs, err := os.ReadDir(dir)
+internal/panel/app_2.go	scanAppSvcLooseLinks	ReadDir	links, lerr := os.ReadDir(wd)
+internal/panel/app_2.go	scanAppSvcLooseLinks	Stat	if _, serr := os.Stat(appSvcUnitPathFn(name)); serr == nil {
+internal/panel/app_2.go	scanOrphanAppRefs	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/app_3.go	appDbPayload	Stat	if st, err := os.Stat(appDbEnvPath(a)); err == nil && st.Mode().IsRegular() {
+internal/panel/app_3.go	healthAppDb	Stat	if _, err := os.Stat(appDbEnvPath(a)); err != nil {
+internal/panel/app_3.go	writeAppEnv	Chmod	_ = os.Chmod(p, 0o600)
+internal/panel/app_3.go	writeAppEnv	Chown	_ = os.Chown(p, uid, gid)
+internal/panel/app_3.go	writeAppEnv	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
+internal/panel/app_3.go	writeAppEnv	WriteFile	if err := os.WriteFile(p, []byte(appDbEnvText(*rec)), 0o600); err != nil {
 internal/panel/app_service.go	appSvcRSSMB	ReadFile	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
 internal/panel/app_service.go	appSvcUninstall	Remove	if err := os.Remove(appSvcUnitPathFn(name)); err != nil && !os.IsNotExist(err) {
 internal/panel/app_service.go	appSvcUnitMemLimit	ReadFile	b, err := os.ReadFile(appSvcUnitPathFn(name))
@@ -147,84 +146,96 @@ internal/panel/backup.go	apiBackupRestore	RemoveAll	_ = os.RemoveAll(staging)
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(from, to); rerr != nil {
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(srcStore, DBPath); rerr != nil {
 internal/panel/backup.go	orphanBackups	ReadDir	ents, err := os.ReadDir(backupsDir())
-internal/panel/backup_app.go	chownAppTree	Lchown	if e := os.Lchown(p, uid, gid); e != nil && firstErr == nil {
-internal/panel/backup_app.go	importOneApp	MkdirAll	if err := os.MkdirAll(wd, 0o755); err != nil {
-internal/panel/backup_app.go	importOneApp	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
-internal/panel/backup_app.go	restoreAppInPlace	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
-internal/panel/backup_app.go	restoreAppInPlace	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
-internal/panel/backup_check.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil {
-internal/panel/backup_check.go	apiBackupCheck	Lstat	if _, err := os.Lstat(archive); err != nil {
-internal/panel/backup_crypt.go	backupFileEncrypted	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
-internal/panel/backup_crypt.go	backupKeyEnsure	Chmod	_ = os.Chmod(backupKeyPath(), 0o600)
-internal/panel/backup_crypt.go	backupKeyEnsure	MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
-internal/panel/backup_crypt.go	backupKeyEnsure	OpenFile	f, err := os.OpenFile(backupKeyPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-internal/panel/backup_crypt.go	backupKeyEnsure	Remove	_ = os.Remove(backupKeyPath())
-internal/panel/backup_crypt.go	backupKeyRead	ReadFile	b, err := os.ReadFile(backupKeyPath()) // #nosec G304 -- 固定路径：数据目录下的 backups.key
-internal/panel/backup_crypt.go	openBackupPlain	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
-internal/panel/backup_crypt_api.go	apiBackupEncryptionImport	Chmod	_ = os.Chmod(backupKeyPath(), 0o600)
-internal/panel/backup_crypt_api.go	apiBackupEncryptionImport	Remove	_ = os.Remove(tmp)
-internal/panel/backup_crypt_api.go	apiBackupEncryptionImport	Rename	if err := os.Rename(tmp, backupKeyPath()); err != nil {
-internal/panel/backup_crypt_api.go	apiBackupEncryptionImport	WriteFile	if err := os.WriteFile(tmp, []byte(base64.StdEncoding.EncodeToString(newKey)+"\n"), 0o600); err != nil {
-internal/panel/backup_crypt_api.go	backupEncState	ReadDir	if ents, derr := os.ReadDir(backupsDir()); derr == nil {
-internal/panel/backup_crypt_health.go	backupEncryptionHealth	ReadDir	if ents, derr := os.ReadDir(backupsDir()); derr == nil {
-internal/panel/backup_crypt_health.go	backupEncryptionHealth	Stat	if st, serr := os.Stat(backupKeyPath()); serr == nil {
-internal/panel/backup_crypt_health.go	readBackupKeyHeader	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
-internal/panel/backup_export.go	pickBackupFiles	Lstat	if _, err := os.Lstat(p); err != nil {
-internal/panel/backup_import.go	apiBackupImportRun	RemoveAll	_ = os.RemoveAll(dir)
-internal/panel/backup_import.go	apiBackupImportUpload	Create	out, err := os.Create(pkg) // #nosec G304 -- 备份包落点由数据目录 + 随机名组成，不含外部输入
-internal/panel/backup_import.go	apiBackupImportUpload	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
-internal/panel/backup_import.go	apiBackupImportUpload	Remove	_ = os.Remove(pkg)
-internal/panel/backup_import.go	apiBackupImportUpload	RemoveAll	_ = os.RemoveAll(dir)
-internal/panel/backup_import.go	importOneDB	Stat	if _, err := os.Stat(sqlFile); err == nil {
-internal/panel/backup_import.go	importOneSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
-internal/panel/backup_import.go	importOneSite	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
-internal/panel/backup_import.go	importOneSite	WriteFile	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
-internal/panel/backup_import.go	precheckImport	Stat	if _, err := os.Stat(filepath.Join(xdir, "files", s.Name)); err != nil {
-internal/panel/backup_import.go	precheckImport	Stat	if _, err := os.Stat(filepath.Join(xdir, "sql", d.Name+".sql")); err != nil {
-internal/panel/backup_import.go	readManifest	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 读取的是刚由本程序写出的备份包
-internal/panel/backup_import.go	sweepImportDirs	ReadDir	ents, err := os.ReadDir(root)
-internal/panel/backup_import.go	sweepImportDirs	RemoveAll	_ = os.RemoveAll(filepath.Join(root, e.Name()))
-internal/panel/backup_job.go	runBackupJob	Chmod	_ = os.Chmod(fpath, 0o600)
-internal/panel/backup_job.go	runBackupJob	Remove	_ = os.Remove(fpath)
-internal/panel/backup_job.go	runBackupJob	RemoveAll	defer os.RemoveAll(filepath.Join(DataDir, "tmp-manifest"))
-internal/panel/backup_job.go	runBackupJob	RemoveAll	defer os.RemoveAll(filepath.Join(DataDir, "tmp-sql"))
-internal/panel/backup_job.go	runBackupJob	Stat	info, _ := os.Stat(fpath)
-internal/panel/backup_mirror.go	ensureMirrorKey	MkdirAll	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-internal/panel/backup_mirror.go	ensureMirrorKey	ReadFile	if raw, err := os.ReadFile(p); err == nil { // #nosec G304 -- 路径由数据目录拼出，固定文件名
-internal/panel/backup_mirror.go	ensureMirrorKey	Rename	_ = os.Rename(p, p+".bad-"+time.Now().Format("20060102-150405"))
-internal/panel/backup_mirror.go	ensureMirrorKey	WriteFile	if err := os.WriteFile(p, pem.EncodeToMemory(block), 0o600); err != nil {
-internal/panel/backup_mirror.go	mirrorCopyTimeout	Stat	if fi, err := os.Stat(localPath); err == nil && fi.Size() > 0 { // #nosec G703 -- 本机备份目录里的文件，路径由面板生成
-internal/panel/backup_mirror.go	mirrorPushDir	Chmod	_ = os.Chmod(tmp, 0o600)
-internal/panel/backup_mirror.go	mirrorPushDir	Create	out, err := os.Create(tmp) // #nosec G304 -- 目标目录由管理员在面板里填，只允许干净绝对路径
-internal/panel/backup_mirror.go	mirrorPushDir	MkdirAll	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
-internal/panel/backup_mirror.go	mirrorPushDir	Open	in, err := os.Open(localPath) // #nosec G304,G703 -- 本机备份目录里的文件
-internal/panel/backup_mirror.go	mirrorPushDir	Remove	_ = os.Remove(tmp)
-internal/panel/backup_mirror.go	mirrorPushDir	Rename	if err := os.Rename(tmp, dst); err != nil {
-internal/panel/backup_mirror.go	pruneDir	ReadDir	ents, err := os.ReadDir(dir)
-internal/panel/backup_mirror.go	pruneDir	Remove	_ = os.Remove(filepath.Join(dir, n))
-internal/panel/backup_mirror_api.go	apiBackupMirrorPush	Stat	if _, err := os.Stat(p); err != nil {
-internal/panel/backup_mirror_api.go	apiBackupMirrorTest	Remove	_ = os.Remove(probe)
-internal/panel/backup_mirror_api.go	apiBackupMirrorTest	Stat	if _, err := os.Stat(cfg.Dir); err != nil {
-internal/panel/backup_mirror_api.go	apiBackupMirrorTest	WriteFile	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
-internal/panel/backup_mirror_s3.go		Chmod	_ = os.Chmod(tmp, 0o600)
-internal/panel/backup_mirror_s3.go		Create	out, err := os.Create(tmp) // #nosec G304 -- 落到本机备份目录，文件名来自对象键的末段
-internal/panel/backup_mirror_s3.go		Open	f, err := os.Open(localPath) // #nosec G304,G703 -- 本面板自己刚做好的备份文件
-internal/panel/backup_mirror_s3.go		Remove	_ = os.Remove(tmp)
-internal/panel/backup_mirror_s3.go		Rename	if err := os.Rename(tmp, localPath); err != nil {
-internal/panel/backup_mirror_s3_api.go	apiMirrorS3Pull	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
-internal/panel/backup_mirror_s3_api.go	apiMirrorS3Pull	Stat	if _, err := os.Stat(dst); err == nil {
-internal/panel/backup_mirror_s3_api.go	apiMirrorS3Pull	Stat	st, _ := os.Stat(dst)
-internal/panel/backup_restore_inplace.go	precheckRestore	Stat	_, statErr := os.Stat(sql)
-internal/panel/backup_restore_inplace.go	precheckRestore	Stat	if _, err := os.Stat(src); err != nil {
-internal/panel/backup_restore_inplace.go	regenerateSiteConf	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
-internal/panel/backup_restore_inplace.go	regenerateSiteConf	WriteFile	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
-internal/panel/backup_restore_inplace.go	restoreSiteInPlace	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
-internal/panel/backup_restore_inplace.go	restoreSiteInPlace	Stat	if fi, err := os.Stat(srcDir); err != nil || !fi.IsDir() {
-internal/panel/backup_restore_inplace.go	runRestoreSteps	Stat	if _, err := os.Stat(sql); err != nil {
-internal/panel/backup_restore_inplace.go	swapInTree	Lstat	if _, lerr := os.Lstat(to); lerr == nil {
-internal/panel/backup_restore_inplace.go	swapInTree	ReadDir	children, rerr := os.ReadDir(srcRoot)
-internal/panel/backup_restore_inplace.go	swapInTree	ReadDir	if dsts, derr := os.ReadDir(dstRoot); derr == nil {
-internal/panel/backup_restore_inplace.go	swapInTree	Rename	if rerr := os.Rename(from, to); rerr != nil {
+internal/panel/backup_2.go		Chmod	_ = os.Chmod(tmp, 0o600)
+internal/panel/backup_2.go		Create	out, err := os.Create(tmp) // #nosec G304 -- 落到本机备份目录，文件名来自对象键的末段
+internal/panel/backup_2.go		Open	f, err := os.Open(localPath) // #nosec G304,G703 -- 本面板自己刚做好的备份文件
+internal/panel/backup_2.go		Remove	_ = os.Remove(tmp)
+internal/panel/backup_2.go		Rename	if err := os.Rename(tmp, localPath); err != nil {
+internal/panel/backup_2.go	apiBackupImportRun	RemoveAll	_ = os.RemoveAll(dir)
+internal/panel/backup_2.go	apiBackupImportUpload	Create	out, err := os.Create(pkg) // #nosec G304 -- 备份包落点由数据目录 + 随机名组成，不含外部输入
+internal/panel/backup_2.go	apiBackupImportUpload	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
+internal/panel/backup_2.go	apiBackupImportUpload	Remove	_ = os.Remove(pkg)
+internal/panel/backup_2.go	apiBackupImportUpload	RemoveAll	_ = os.RemoveAll(dir)
+internal/panel/backup_2.go	importOneDB	Stat	if _, err := os.Stat(sqlFile); err == nil {
+internal/panel/backup_2.go	importOneSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
+internal/panel/backup_2.go	importOneSite	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
+internal/panel/backup_2.go	importOneSite	WriteFile	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
+internal/panel/backup_2.go	precheckImport	Stat	if _, err := os.Stat(filepath.Join(xdir, "files", s.Name)); err != nil {
+internal/panel/backup_2.go	precheckImport	Stat	if _, err := os.Stat(filepath.Join(xdir, "sql", d.Name+".sql")); err != nil {
+internal/panel/backup_2.go	readManifest	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 读取的是刚由本程序写出的备份包
+internal/panel/backup_2.go	sweepImportDirs	ReadDir	ents, err := os.ReadDir(root)
+internal/panel/backup_2.go	sweepImportDirs	RemoveAll	_ = os.RemoveAll(filepath.Join(root, e.Name()))
+internal/panel/backup_3.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil {
+internal/panel/backup_3.go	apiBackupCheck	Lstat	if _, err := os.Lstat(archive); err != nil {
+internal/panel/backup_3.go	ensureMirrorKey	MkdirAll	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+internal/panel/backup_3.go	ensureMirrorKey	ReadFile	if raw, err := os.ReadFile(p); err == nil { // #nosec G304 -- 路径由数据目录拼出，固定文件名
+internal/panel/backup_3.go	ensureMirrorKey	Rename	_ = os.Rename(p, p+".bad-"+time.Now().Format("20060102-150405"))
+internal/panel/backup_3.go	ensureMirrorKey	WriteFile	if err := os.WriteFile(p, pem.EncodeToMemory(block), 0o600); err != nil {
+internal/panel/backup_3.go	mirrorCopyTimeout	Stat	if fi, err := os.Stat(localPath); err == nil && fi.Size() > 0 { // #nosec G703 -- 本机备份目录里的文件，路径由面板生成
+internal/panel/backup_3.go	mirrorPushDir	Chmod	_ = os.Chmod(tmp, 0o600)
+internal/panel/backup_3.go	mirrorPushDir	Create	out, err := os.Create(tmp) // #nosec G304 -- 目标目录由管理员在面板里填，只允许干净绝对路径
+internal/panel/backup_3.go	mirrorPushDir	MkdirAll	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+internal/panel/backup_3.go	mirrorPushDir	Open	in, err := os.Open(localPath) // #nosec G304,G703 -- 本机备份目录里的文件
+internal/panel/backup_3.go	mirrorPushDir	Remove	_ = os.Remove(tmp)
+internal/panel/backup_3.go	mirrorPushDir	Rename	if err := os.Rename(tmp, dst); err != nil {
+internal/panel/backup_3.go	pruneDir	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/backup_3.go	pruneDir	Remove	_ = os.Remove(filepath.Join(dir, n))
+internal/panel/backup_4.go	backupFileEncrypted	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+internal/panel/backup_4.go	backupKeyEnsure	Chmod	_ = os.Chmod(backupKeyPath(), 0o600)
+internal/panel/backup_4.go	backupKeyEnsure	MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
+internal/panel/backup_4.go	backupKeyEnsure	OpenFile	f, err := os.OpenFile(backupKeyPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+internal/panel/backup_4.go	backupKeyEnsure	Remove	_ = os.Remove(backupKeyPath())
+internal/panel/backup_4.go	backupKeyRead	ReadFile	b, err := os.ReadFile(backupKeyPath()) // #nosec G304 -- 固定路径：数据目录下的 backups.key
+internal/panel/backup_4.go	chownAppTree	Lchown	if e := os.Lchown(p, uid, gid); e != nil && firstErr == nil {
+internal/panel/backup_4.go	importOneApp	MkdirAll	if err := os.MkdirAll(wd, 0o755); err != nil {
+internal/panel/backup_4.go	importOneApp	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+internal/panel/backup_4.go	openBackupPlain	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+internal/panel/backup_4.go	precheckRestore	Stat	_, statErr := os.Stat(sql)
+internal/panel/backup_4.go	precheckRestore	Stat	if _, err := os.Stat(src); err != nil {
+internal/panel/backup_4.go	regenerateSiteConf	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+internal/panel/backup_4.go	regenerateSiteConf	WriteFile	if err := os.WriteFile(localConf, []byte(conf), 0o644); err != nil {
+internal/panel/backup_4.go	restoreAppInPlace	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
+internal/panel/backup_4.go	restoreAppInPlace	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
+internal/panel/backup_4.go	restoreSiteInPlace	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
+internal/panel/backup_4.go	restoreSiteInPlace	Stat	if fi, err := os.Stat(srcDir); err != nil || !fi.IsDir() {
+internal/panel/backup_4.go	runRestoreSteps	Stat	if _, err := os.Stat(sql); err != nil {
+internal/panel/backup_4.go	swapInTree	Lstat	if _, lerr := os.Lstat(to); lerr == nil {
+internal/panel/backup_4.go	swapInTree	ReadDir	children, rerr := os.ReadDir(srcRoot)
+internal/panel/backup_4.go	swapInTree	ReadDir	if dsts, derr := os.ReadDir(dstRoot); derr == nil {
+internal/panel/backup_4.go	swapInTree	Rename	if rerr := os.Rename(from, to); rerr != nil {
+internal/panel/backup_5.go	adoptPreRestoreFiles	ReadDir	ents, err := os.ReadDir(backupsDir())
+internal/panel/backup_5.go	apiBackupEncryptionImport	Chmod	_ = os.Chmod(backupKeyPath(), 0o600)
+internal/panel/backup_5.go	apiBackupEncryptionImport	Remove	_ = os.Remove(tmp)
+internal/panel/backup_5.go	apiBackupEncryptionImport	Rename	if err := os.Rename(tmp, backupKeyPath()); err != nil {
+internal/panel/backup_5.go	apiBackupEncryptionImport	WriteFile	if err := os.WriteFile(tmp, []byte(base64.StdEncoding.EncodeToString(newKey)+"\n"), 0o600); err != nil {
+internal/panel/backup_5.go	apiBackupMirrorPush	Stat	if _, err := os.Stat(p); err != nil {
+internal/panel/backup_5.go	apiBackupMirrorTest	Remove	_ = os.Remove(probe)
+internal/panel/backup_5.go	apiBackupMirrorTest	Stat	if _, err := os.Stat(cfg.Dir); err != nil {
+internal/panel/backup_5.go	apiBackupMirrorTest	WriteFile	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+internal/panel/backup_5.go	backupEncState	ReadDir	if ents, derr := os.ReadDir(backupsDir()); derr == nil {
+internal/panel/backup_5.go	backupEncryptionHealth	ReadDir	if ents, derr := os.ReadDir(backupsDir()); derr == nil {
+internal/panel/backup_5.go	backupEncryptionHealth	Stat	if st, serr := os.Stat(backupKeyPath()); serr == nil {
+internal/panel/backup_5.go	makePreRestoreSnapshot	Lstat	if _, err := os.Lstat(DBPath); err != nil {
+internal/panel/backup_5.go	makePreRestoreSnapshot	Lstat	if _, err := os.Lstat(fpath); os.IsNotExist(err) {
+internal/panel/backup_5.go	makePreRestoreSnapshot	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
+internal/panel/backup_5.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fpath + ".part")
+internal/panel/backup_5.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fpath)
+internal/panel/backup_5.go	makePreRestoreSnapshot	Stat	if st, err := os.Stat(filepath.Join(DataDir, "nginx")); err == nil && st.IsDir() {
+internal/panel/backup_5.go	makePreRestoreSnapshot	Stat	st, err := os.Stat(fpath)
+internal/panel/backup_5.go	prunePreRestoreSnapshots	Remove	_ = os.Remove(p)
+internal/panel/backup_5.go	readBackupKeyHeader	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+internal/panel/backup_5.go	runBackupJob	Chmod	_ = os.Chmod(fpath, 0o600)
+internal/panel/backup_5.go	runBackupJob	Remove	_ = os.Remove(fpath)
+internal/panel/backup_5.go	runBackupJob	RemoveAll	defer os.RemoveAll(filepath.Join(DataDir, "tmp-manifest"))
+internal/panel/backup_5.go	runBackupJob	RemoveAll	defer os.RemoveAll(filepath.Join(DataDir, "tmp-sql"))
+internal/panel/backup_5.go	runBackupJob	Stat	info, _ := os.Stat(fpath)
+internal/panel/backup_6.go	apiMirrorS3Pull	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
+internal/panel/backup_6.go	apiMirrorS3Pull	Stat	if _, err := os.Stat(dst); err == nil {
+internal/panel/backup_6.go	apiMirrorS3Pull	Stat	st, _ := os.Stat(dst)
+internal/panel/backup_6.go	pickBackupFiles	Lstat	if _, err := os.Lstat(p); err != nil {
+internal/panel/backup_6.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil {
+internal/panel/backup_6.go	verifySQLDump	Open	f, err := os.Open(path)
+internal/panel/backup_6.go	verifySQLDump	Stat	fi, err := os.Stat(path)
 internal/panel/backup_scope.go		Lstat	if _, err := os.Lstat(DBPath); err == nil {
 internal/panel/backup_scope.go		Lstat	if _, err := os.Lstat(c.KeyPath); err == nil {
 internal/panel/backup_scope.go		Lstat	if _, err := os.Lstat(path); err != nil {
@@ -235,28 +246,16 @@ internal/panel/backup_scope.go		RemoveAll	_ = os.RemoveAll(sqlDir)
 internal/panel/backup_scope.go		Stat	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
 internal/panel/backup_scope.go		WriteFile	if err := os.WriteFile(manFile, raw, 0o600); err != nil {
 internal/panel/backup_scope.go	appFilesSub	Stat	fi, err := os.Stat(dir)
-internal/panel/backup_snapshot.go	adoptPreRestoreFiles	ReadDir	ents, err := os.ReadDir(backupsDir())
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Lstat	if _, err := os.Lstat(DBPath); err != nil {
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Lstat	if _, err := os.Lstat(fpath); os.IsNotExist(err) {
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fpath + ".part")
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fpath)
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	if st, err := os.Stat(filepath.Join(DataDir, "nginx")); err == nil && st.IsDir() {
-internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	st, err := os.Stat(fpath)
-internal/panel/backup_snapshot.go	prunePreRestoreSnapshots	Remove	_ = os.Remove(p)
-internal/panel/backup_verify.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil {
-internal/panel/backup_verify.go	verifySQLDump	Open	f, err := os.Open(path)
-internal/panel/backup_verify.go	verifySQLDump	Stat	fi, err := os.Stat(path)
 internal/panel/boot.go	Main	WriteFile	_ = os.WriteFile(pwFile, []byte("账号："+u.Username+"\n密码："+newPw+
-internal/panel/capacity_apply.go	apiDBCapacityRestart	ReadFile	raw, rerr := os.ReadFile(path)
-internal/panel/capacity_apply.go	apiDBCapacityStatus	ReadFile	if raw, rerr := os.ReadFile(path); rerr == nil {
-internal/panel/capacity_apply.go	dbCapPendingDrop	Remove	_ = os.Remove(p)
-internal/panel/capacity_apply.go	dbCapPendingLoad	ReadFile	b, err := os.ReadFile(p)
-internal/panel/capacity_apply.go	dbCapPendingSave	WriteFile	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
-internal/panel/capacity_apply.go	dbCapTarget	Stat	if st, err := os.Stat(cnf); err == nil && !st.IsDir() {
-internal/panel/capacity_apply.go	dbCapWrite	ReadFile	raw, rerr := os.ReadFile(path)
-internal/panel/capacity_apply.go	keepDBBackup	Stat	if _, err := os.Stat(p); err == nil {
-internal/panel/capacity_apply.go	keepDBBackup	WriteFile	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
+internal/panel/capacity.go	apiDBCapacityRestart	ReadFile	raw, rerr := os.ReadFile(path)
+internal/panel/capacity.go	apiDBCapacityStatus	ReadFile	if raw, rerr := os.ReadFile(path); rerr == nil {
+internal/panel/capacity.go	dbCapPendingDrop	Remove	_ = os.Remove(p)
+internal/panel/capacity.go	dbCapPendingLoad	ReadFile	b, err := os.ReadFile(p)
+internal/panel/capacity.go	dbCapPendingSave	WriteFile	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
+internal/panel/capacity.go	dbCapTarget	Stat	if st, err := os.Stat(cnf); err == nil && !st.IsDir() {
+internal/panel/capacity.go	dbCapWrite	ReadFile	raw, rerr := os.ReadFile(path)
+internal/panel/capacity.go	keepDBBackup	Stat	if _, err := os.Stat(p); err == nil {
+internal/panel/capacity.go	keepDBBackup	WriteFile	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
 internal/panel/cdn.go	republishSiteConf	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
 internal/panel/config.go	detectDemo	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
 internal/panel/config.go	detectDemo	Remove	os.Remove(testFile)
@@ -269,42 +268,42 @@ internal/panel/config.go	init	Stat	if _, err3 := os.Stat(filepath.Join(dir, "web
 internal/panel/config.go	loadOrCreateSecret	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
 internal/panel/config.go	loadOrCreateSecret	ReadFile	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) >= 32 { // #nosec G304 -- 会话密钥固定放在 data 目录下，文件名是常量
 internal/panel/config.go	loadOrCreateSecret	WriteFile	if err := os.WriteFile(path, []byte(key), 0o600); err != nil {
-internal/panel/cron_orphan.go	findOrphanCrons	ReadDir	ents, err := os.ReadDir(cronDir)
-internal/panel/cron_orphan.go	findOrphanCrons	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项，不是外面传进来的
-internal/panel/cron_orphan.go	purgeOrphanCrons	Remove	_ = os.Remove(cronLastFile(it.ID))
-internal/panel/cron_orphan.go	purgeOrphanCrons	Remove	if err := os.Remove(it.Path); err != nil && !os.IsNotExist(err) {
-internal/panel/cron_system.go	applyCron	MkdirAll	_ = os.MkdirAll(filepath.Dir(lastFile), 0o755)
-internal/panel/cron_system.go	applyCron	WriteFile	return os.WriteFile(cronFilePath(j.ID), []byte(content), 0o644)
-internal/panel/cron_system.go	cronLastRun	ReadFile	b, err := os.ReadFile(cronLastFile(id))
-internal/panel/cron_system.go	removeCron	Remove	_ = os.Remove(cronLastFile(id))
-internal/panel/cron_system.go	removeCron	Remove	err := os.Remove(cronFilePath(id))
-internal/panel/database_manage.go	hardenMariaDBBind	Stat	if st, err := os.Stat(cnf); err != nil || st.IsDir() {
-internal/panel/database_manage.go	hardenMariaDBBindAt	ReadFile	raw, err := os.ReadFile(path)
-internal/panel/database_manage.go	hardenMariaDBBindAt	WriteFile	_ = os.WriteFile(path+".sanyi.bak", raw, 0o644) // #nosec G703 -- 同上，path 是写死的系统配置路径
-internal/panel/database_manage.go	hardenMariaDBBindAt	WriteFile	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil { // #nosec G703 -- 同上，path 是写死的系统配置路径
-internal/panel/database_manage.go	syncWordPressDBPassword	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 路径由台账里的站点根目录拼出
-internal/panel/database_manage.go	syncWordPressDBPassword	WriteFile	if err := os.WriteFile(bak, raw, 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
-internal/panel/database_manage.go	syncWordPressDBPassword	WriteFile	if err := os.WriteFile(p, []byte(replaced), 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
-internal/panel/db_api.go	apiDatabasesDelete	Remove	_ = os.Remove(snap.File)
-internal/panel/db_api.go	apiDatabasesDelete	Remove	_ = os.Remove(snap.File) // 库里那份记录已经没了，备份跟着清掉，别留孤儿
-internal/panel/db_trash.go	apiDbTrashRestore	CreateTemp	tmp, err := os.CreateTemp("", "sanyi-dbrestore-*.sql")
-internal/panel/db_trash.go	apiDbTrashRestore	Remove	_ = os.Remove(t.File)
-internal/panel/db_trash.go	apiDbTrashRestore	Remove	defer os.Remove(tmpPath)
-internal/panel/db_trash.go	apiDbTrashRestore	Stat	if _, err := os.Stat(t.File); err != nil {
-internal/panel/db_trash.go	dbTrashPurge	Remove	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
-internal/panel/db_trash.go	dbTrashSweep	Remove	_ = os.Remove(t.File)
-internal/panel/db_trash.go	gunzipLimit	Stat	if st, err := os.Stat(src); err == nil && st.Size() > 0 {
-internal/panel/db_trash.go	gunzipTo	Create	out, err := os.Create(dst) // #nosec G304 -- dst 在数据目录下的临时区
-internal/panel/db_trash.go	gunzipTo	Open	in, err := os.Open(src) // #nosec G304 -- src 来自台账里的备份路径，由程序自己拼出
-internal/panel/db_trash.go	gunzipTo	Remove	_ = os.Remove(dst)
-internal/panel/db_trash.go	gunzipTo	Stat	if st, serr := os.Stat(dst); serr == nil && st.Size() > limit {
-internal/panel/db_trash.go	gzipTo	Create	out, err := os.Create(dst) // #nosec G304 -- dst 在数据目录下的回收站
-internal/panel/db_trash.go	gzipTo	Open	in, err := os.Open(src) // #nosec G304 -- src 是刚导出的临时文件
-internal/panel/db_trash.go	gzipTo	Remove	_ = os.Remove(dst)
-internal/panel/db_trash.go	gzipTo	Stat	fi, err := os.Stat(dst)
-internal/panel/db_trash.go	takeDbSnapshot	MkdirAll	if err := os.MkdirAll(dbTrashRoot(), 0o700); err != nil {
-internal/panel/db_trash.go	takeDbSnapshot	Remove	_ = os.Remove(final)
-internal/panel/db_trash.go	takeDbSnapshot	Remove	_ = os.Remove(raw)
+internal/panel/cron.go	applyCron	MkdirAll	_ = os.MkdirAll(filepath.Dir(lastFile), 0o755)
+internal/panel/cron.go	applyCron	WriteFile	return os.WriteFile(cronFilePath(j.ID), []byte(content), 0o644)
+internal/panel/cron.go	cronLastRun	ReadFile	b, err := os.ReadFile(cronLastFile(id))
+internal/panel/cron.go	findOrphanCrons	ReadDir	ents, err := os.ReadDir(cronDir)
+internal/panel/cron.go	findOrphanCrons	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项，不是外面传进来的
+internal/panel/cron.go	purgeOrphanCrons	Remove	_ = os.Remove(cronLastFile(it.ID))
+internal/panel/cron.go	purgeOrphanCrons	Remove	if err := os.Remove(it.Path); err != nil && !os.IsNotExist(err) {
+internal/panel/cron.go	removeCron	Remove	_ = os.Remove(cronLastFile(id))
+internal/panel/cron.go	removeCron	Remove	err := os.Remove(cronFilePath(id))
+internal/panel/database.go	hardenMariaDBBind	Stat	if st, err := os.Stat(cnf); err != nil || st.IsDir() {
+internal/panel/database.go	hardenMariaDBBindAt	ReadFile	raw, err := os.ReadFile(path)
+internal/panel/database.go	hardenMariaDBBindAt	WriteFile	_ = os.WriteFile(path+".sanyi.bak", raw, 0o644) // #nosec G703 -- 同上，path 是写死的系统配置路径
+internal/panel/database.go	hardenMariaDBBindAt	WriteFile	if err := os.WriteFile(path, []byte(newText), 0o644); err != nil { // #nosec G703 -- 同上，path 是写死的系统配置路径
+internal/panel/database.go	syncWordPressDBPassword	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 路径由台账里的站点根目录拼出
+internal/panel/database.go	syncWordPressDBPassword	WriteFile	if err := os.WriteFile(bak, raw, 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
+internal/panel/database.go	syncWordPressDBPassword	WriteFile	if err := os.WriteFile(p, []byte(replaced), 0o600); err != nil { // #nosec G304,G703 -- 路径由台账里的站点根目录拼出，文件名固定
+internal/panel/db.go	apiDatabasesDelete	Remove	_ = os.Remove(snap.File)
+internal/panel/db.go	apiDatabasesDelete	Remove	_ = os.Remove(snap.File) // 库里那份记录已经没了，备份跟着清掉，别留孤儿
+internal/panel/db.go	apiDbTrashRestore	CreateTemp	tmp, err := os.CreateTemp("", "sanyi-dbrestore-*.sql")
+internal/panel/db.go	apiDbTrashRestore	Remove	_ = os.Remove(t.File)
+internal/panel/db.go	apiDbTrashRestore	Remove	defer os.Remove(tmpPath)
+internal/panel/db.go	apiDbTrashRestore	Stat	if _, err := os.Stat(t.File); err != nil {
+internal/panel/db.go	dbTrashPurge	Remove	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+internal/panel/db.go	dbTrashSweep	Remove	_ = os.Remove(t.File)
+internal/panel/db.go	gunzipLimit	Stat	if st, err := os.Stat(src); err == nil && st.Size() > 0 {
+internal/panel/db.go	gunzipTo	Create	out, err := os.Create(dst) // #nosec G304 -- dst 在数据目录下的临时区
+internal/panel/db.go	gunzipTo	Open	in, err := os.Open(src) // #nosec G304 -- src 来自台账里的备份路径，由程序自己拼出
+internal/panel/db.go	gunzipTo	Remove	_ = os.Remove(dst)
+internal/panel/db.go	gunzipTo	Stat	if st, serr := os.Stat(dst); serr == nil && st.Size() > limit {
+internal/panel/db.go	gzipTo	Create	out, err := os.Create(dst) // #nosec G304 -- dst 在数据目录下的回收站
+internal/panel/db.go	gzipTo	Open	in, err := os.Open(src) // #nosec G304 -- src 是刚导出的临时文件
+internal/panel/db.go	gzipTo	Remove	_ = os.Remove(dst)
+internal/panel/db.go	gzipTo	Stat	fi, err := os.Stat(dst)
+internal/panel/db.go	takeDbSnapshot	MkdirAll	if err := os.MkdirAll(dbTrashRoot(), 0o700); err != nil {
+internal/panel/db.go	takeDbSnapshot	Remove	_ = os.Remove(final)
+internal/panel/db.go	takeDbSnapshot	Remove	_ = os.Remove(raw)
 internal/panel/dbbak.go	apiDBBackupsFiles	ReadDir	entries, err := os.ReadDir(dir)
 internal/panel/dbbak.go	countDBBackupFiles	ReadDir	entries, err := os.ReadDir(dir)
 internal/panel/dbbak.go	pruneDBBackups	ReadDir	entries, err := os.ReadDir(dir)
@@ -353,34 +352,34 @@ internal/panel/feedback.go	feedbackFlush	Rename	if err := os.Rename(tmp, feedbac
 internal/panel/feedback.go	feedbackFlush	Stat	if info, err := os.Stat(feedbackFile()); err == nil && info.Size() > feedbackFileMax {
 internal/panel/feedback.go	feedbackFlush	WriteFile	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 internal/panel/feedback.go	loadFeedback	ReadFile	data, err := os.ReadFile(feedbackFile()) // #nosec G304 -- 路径由数据目录拼出
+internal/panel/files_2.go	alignOwnerSelf	Lchown	_ = os.Lchown(p, uid, gid)
+internal/panel/files_2.go	alignOwnerSelf	Stat	if fi, err := os.Stat(like); err == nil {
+internal/panel/files_2.go	alignOwnerTree	Chmod	_ = os.Chmod(p, m&^0o002)
+internal/panel/files_2.go	alignOwnerTree	Lchown	_ = os.Lchown(p, uid, gid)
+internal/panel/files_2.go	alignOwnerTree	Stat	if fi, err := os.Stat(like); err == nil { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
+internal/panel/files_2.go	apiFilesLift	Lstat	if fi, err := os.Lstat(srcAbs); err != nil || !fi.IsDir() {
+internal/panel/files_2.go	apiFilesLift	ReadDir	if ents, e := os.ReadDir(srcAbs); e == nil {
+internal/panel/files_2.go	apiFilesLift	Remove	_ = os.Remove(srcAbs) // 壳搬空了就撤掉，留着只会让人以为里面还有东西
+internal/panel/files_2.go	apiFilesUnzip	MkdirAll	if err := os.MkdirAll(tmpAbs, 0o755); err != nil {
+internal/panel/files_2.go	apiFilesUnzip	RemoveAll	_ = os.RemoveAll(dstAbs)
+internal/panel/files_2.go	apiFilesUnzip	RemoveAll	_ = os.RemoveAll(dstAbs) // 只删这次自己刚建出来的那个空壳
+internal/panel/files_2.go	apiFilesUnzip	RemoveAll	cleanup := func() { _ = os.RemoveAll(tmpAbs) }
+internal/panel/files_2.go	apiFilesUnzip	Stat	if fi, e := os.Stat(dstAbs); e != nil || !fi.IsDir() {
+internal/panel/files_2.go	apiFilesUnzip	Stat	if fi, err := os.Stat(pkgAbs); err != nil || fi.IsDir() {
+internal/panel/files_2.go	archiveTopNames	Open	f, err := os.Open(pkg) // #nosec G304 -- 包路径已过 safePath，落在网站目录内
+internal/panel/files_2.go	siteHasHome	Stat	if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
 internal/panel/files_api.go	saveOneUpload	Chmod	_ = os.Chmod(dst, oldMode)
 internal/panel/files_api.go	saveOneUpload	Remove	_ = os.Remove(dst) // #nosec G304 -- dst 已过 withinBase 校验，且这是刚写坏的自己的临时产物
 internal/panel/files_api.go	saveOneUpload	Stat	if fi, serr := os.Stat(dst); serr == nil {
 internal/panel/files_api.go	saveOneUpload	Stat	if fi, serr := os.Stat(parent); serr != nil || !fi.IsDir() {
-internal/panel/files_unzip.go	alignOwnerSelf	Lchown	_ = os.Lchown(p, uid, gid)
-internal/panel/files_unzip.go	alignOwnerSelf	Stat	if fi, err := os.Stat(like); err == nil {
-internal/panel/files_unzip.go	alignOwnerTree	Chmod	_ = os.Chmod(p, m&^0o002)
-internal/panel/files_unzip.go	alignOwnerTree	Lchown	_ = os.Lchown(p, uid, gid)
-internal/panel/files_unzip.go	alignOwnerTree	Stat	if fi, err := os.Stat(like); err == nil { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
-internal/panel/files_unzip.go	apiFilesLift	Lstat	if fi, err := os.Lstat(srcAbs); err != nil || !fi.IsDir() {
-internal/panel/files_unzip.go	apiFilesLift	ReadDir	if ents, e := os.ReadDir(srcAbs); e == nil {
-internal/panel/files_unzip.go	apiFilesLift	Remove	_ = os.Remove(srcAbs) // 壳搬空了就撤掉，留着只会让人以为里面还有东西
-internal/panel/files_unzip.go	apiFilesUnzip	MkdirAll	if err := os.MkdirAll(tmpAbs, 0o755); err != nil {
-internal/panel/files_unzip.go	apiFilesUnzip	RemoveAll	_ = os.RemoveAll(dstAbs)
-internal/panel/files_unzip.go	apiFilesUnzip	RemoveAll	_ = os.RemoveAll(dstAbs) // 只删这次自己刚建出来的那个空壳
-internal/panel/files_unzip.go	apiFilesUnzip	RemoveAll	cleanup := func() { _ = os.RemoveAll(tmpAbs) }
-internal/panel/files_unzip.go	apiFilesUnzip	Stat	if fi, e := os.Stat(dstAbs); e != nil || !fi.IsDir() {
-internal/panel/files_unzip.go	apiFilesUnzip	Stat	if fi, err := os.Stat(pkgAbs); err != nil || fi.IsDir() {
-internal/panel/files_unzip.go	archiveTopNames	Open	f, err := os.Open(pkg) // #nosec G304 -- 包路径已过 safePath，落在网站目录内
-internal/panel/files_unzip.go	siteHasHome	Stat	if fi, err := os.Stat(filepath.Join(dir, n)); err == nil && !fi.IsDir() { // #nosec G703 -- 路径是解压根目录/站点目录 + 写死的文件名，目录由面板传入
-internal/panel/firewall_apply.go	bootID	ReadFile	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-internal/panel/firewall_persist.go	fwPersistInstall	WriteFile	if err := os.WriteFile(fwUnitPath, []byte(content), 0o644); err != nil {
-internal/panel/firewall_persist.go	fwPersistState	Stat	if _, err := os.Stat(fwUnitPath); err == nil {
-internal/panel/firewall_persist.go	fwPersistUninstall	Remove	_ = os.Remove(fwMarkerPath())
-internal/panel/firewall_persist.go	fwPersistUninstall	Remove	if err := os.Remove(fwUnitPath); err != nil && !os.IsNotExist(err) {
-internal/panel/firewall_persist.go	fwSystemdReadyReal	Stat	if _, err := os.Stat("/run/systemd/system"); err != nil {
-internal/panel/firewall_persist.go	readFirewallRestore	ReadFile	b, err := os.ReadFile(fwMarkerPath())
-internal/panel/firewall_persist.go	writeFirewallRestore	WriteFile	_ = os.WriteFile(fwMarkerPath(), b, 0o600)
+internal/panel/firewall.go	bootID	ReadFile	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+internal/panel/firewall.go	fwPersistInstall	WriteFile	if err := os.WriteFile(fwUnitPath, []byte(content), 0o644); err != nil {
+internal/panel/firewall.go	fwPersistState	Stat	if _, err := os.Stat(fwUnitPath); err == nil {
+internal/panel/firewall.go	fwPersistUninstall	Remove	_ = os.Remove(fwMarkerPath())
+internal/panel/firewall.go	fwPersistUninstall	Remove	if err := os.Remove(fwUnitPath); err != nil && !os.IsNotExist(err) {
+internal/panel/firewall.go	fwSystemdReadyReal	Stat	if _, err := os.Stat("/run/systemd/system"); err != nil {
+internal/panel/firewall.go	readFirewallRestore	ReadFile	b, err := os.ReadFile(fwMarkerPath())
+internal/panel/firewall.go	writeFirewallRestore	WriteFile	_ = os.WriteFile(fwMarkerPath(), b, 0o600)
 internal/panel/fpm_capacity.go	readMemInfo	ReadFile	raw, err := os.ReadFile("/proc/meminfo")
 internal/panel/journal_cap.go	ensureJournalCap	MkdirAll	if err := os.MkdirAll(filepath.Dir(journalCapDropin), 0o755); err != nil {
 internal/panel/journal_cap.go	ensureJournalCap	WriteFile	if err := os.WriteFile(journalCapDropin, []byte(body), 0o644); err != nil {
@@ -396,113 +395,113 @@ internal/panel/logfile.go	newRotatingFileWriter	OpenFile	f, err := os.OpenFile(p
 internal/panel/mcp.go	mcpCheckPackage	RemoveAll	_ = os.RemoveAll(dir)
 internal/panel/mcp.go	mcpCheckPackage	WriteFile	if err := os.WriteFile(pkgPath, raw, 0o600); err != nil {
 internal/panel/mcp.go	objSchema	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
-internal/panel/migrate_adopt.go	adoptOneSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
-internal/panel/migrate_adopt.go	adoptOneSite	Stat	if st, err := os.Stat(docRoot); err == nil && st.IsDir() {
-internal/panel/migrate_adopt.go	adoptOneSite	Stat	if st, err := os.Stat(root); err != nil || !st.IsDir() {
-internal/panel/migrate_adopt.go	adoptOneSite	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	MkdirAll	if err := os.MkdirAll(dbwork, 0o700); err != nil {
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	MkdirAll	if err := os.MkdirAll(work, 0o700); err != nil {
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	RemoveAll	_ = os.RemoveAll(work)
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	RemoveAll	defer os.RemoveAll(dir)
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(gz); err != nil {
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(pkg); err == nil {
-internal/panel/migrate_fleet.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(xdir); err != nil {
-internal/panel/migrate_fleet.go	importBtCert	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
-internal/panel/migrate_fleet.go	importBtCert	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 路径来自解包目录
-internal/panel/migrate_fleet.go	importBtCert	Remove	_ = os.Remove(cp)
-internal/panel/migrate_fleet.go	importBtCert	Remove	_ = os.Remove(kp)
-internal/panel/migrate_fleet.go	importBtCert	Stat	fi, err := os.Stat(p)
-internal/panel/migrate_fleet.go	importBtCert	WriteFile	if err := os.WriteFile(cp, []byte(certPEM+"\n"), 0o600); err != nil {
-internal/panel/migrate_fleet.go	importBtCert	WriteFile	if err := os.WriteFile(kp, []byte(keyPEM+"\n"), 0o600); err != nil {
-internal/panel/migrate_fleet.go	readFleetManifest	ReadDir	if ents, err := os.ReadDir(xdir); err == nil && len(ents) == 1 && ents[0].IsDir() {
-internal/panel/migrate_fleet.go	readFleetManifest	ReadFile	b, err := os.ReadFile(filepath.Join(d, "manifest.json")) // #nosec G304 -- 路径来自解包目录
-internal/panel/migrate_import.go	apiMigrateImport	RemoveAll	defer os.RemoveAll(dir)
-internal/panel/migrate_import.go	apiMigrateImport	Stat	if _, err := os.Stat(xdir); err != nil {
-internal/panel/migrate_import.go	apiMigrateUpload	Create	out, err := os.Create(pkg) // #nosec G304
-internal/panel/migrate_import.go	apiMigrateUpload	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
-internal/panel/migrate_import.go	apiMigrateUpload	RemoveAll	_ = os.RemoveAll(dir)
-internal/panel/migrate_import.go	copyFileTo	Create	out, err := os.Create(dst) // #nosec G304
-internal/panel/migrate_import.go	copyFileTo	Open	in, err := os.Open(src) // #nosec G304
-internal/panel/migrate_import.go	extractZip	MkdirAll	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-internal/panel/migrate_import.go	extractZip	MkdirAll	if err := os.MkdirAll(target, 0o755); err != nil {
-internal/panel/migrate_import.go	extractZip	OpenFile	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) // #nosec G304
-internal/panel/migrate_import.go	findSQLFile	ReadDir	ents, err := os.ReadDir(d)
-internal/panel/migrate_import.go	gunzipFile	Create	out, err := os.Create(dst) // #nosec G304
-internal/panel/migrate_import.go	gunzipFile	Open	in, err := os.Open(src) // #nosec G304
-internal/panel/migrate_import.go	gunzipFile	Remove	_ = os.Remove(dst)
-internal/panel/migrate_import.go	importBtSiteAs	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
-internal/panel/migrate_import.go	importBtSiteAs	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
-internal/panel/migrate_import.go	importBtSiteAs	ReadDir	if ents, err := os.ReadDir(xdir); err == nil && len(ents) == 1 && ents[0].IsDir() {
-internal/panel/migrate_import.go	importBtSiteAs	RemoveAll	_ = os.RemoveAll(root)
-internal/panel/migrate_import.go	importBtSiteAs	Stat	if _, err := os.Stat(root); err == nil {
-internal/panel/migrate_import.go	importBtSiteAs	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
-internal/panel/migrate_import.go	inspectDir	ReadDir	ents, err := os.ReadDir(dir)
-internal/panel/migrate_import.go	inspectDir	ReadDir	if sub, err2 := os.ReadDir(filepath.Join(dir, e.Name())); err2 == nil {
-internal/panel/migrate_import.go	sniffBtPackage	MkdirAll	if err := os.MkdirAll(xdir, 0o700); err != nil {
-internal/panel/migrate_import.go	sniffBtPackage	ReadDir	ents, err := os.ReadDir(xdir)
-internal/panel/migrate_import.go	sniffBtPackage	Stat	if size, e := os.Stat(filepath.Join(mdir, "sites", st.Name+".tar.gz")); e == nil {
-internal/panel/migrate_import.go	sniffBtPackage	Stat	if st, e := os.Stat(pkg); e == nil {
-internal/panel/migrate_probe.go	btRewriteBlock	ReadFile	raw, err := os.ReadFile(p) // #nosec G304,G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
-internal/panel/migrate_probe.go	btRewriteBlock	Stat	if st, err := os.Stat(p); err != nil || st.Size() > maxRewriteBytes { // #nosec G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
-internal/panel/migrate_probe.go	countBackupFiles	ReadDir	ents, err := os.ReadDir(dir)
-internal/panel/migrate_probe.go	hasBtRewrite	Stat	_, err := os.Stat(filepath.Join(btRewriteDir, name+".conf"))
-internal/panel/migrate_probe.go	probeBtEnv	ReadDir	if ents, err := os.ReadDir(NginxWebRoot); err == nil {
-internal/panel/migrate_probe.go	probeBtEnv	ReadDir	if ents, err := os.ReadDir(btVhostDir); err == nil {
-internal/panel/migrate_probe.go	probeBtEnv	Stat	if _, err := os.Stat(btNginxBin); err == nil {
-internal/panel/migrate_probe.go	probeBtEnv	Stat	if st, err := os.Stat(btPanelDir); err == nil && st.IsDir() {
-internal/panel/migrate_scan.go	collectDBPasswords	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
-internal/panel/migrate_scan.go	collectDBPasswords	ReadFile	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304
-internal/panel/migrate_scan.go	readBtVhost	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 候选路径都是固定目录 + 已校验站点名
-internal/panel/migrate_scan.go	scanAdoptSites	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
-internal/panel/migrate_scan.go	scanAdoptSites	ReadFile	if raw, rerr := os.ReadFile(cfg); rerr == nil { // #nosec G304 -- 路径由 /www/wwwroot + 已校验目录名拼成
-internal/panel/migrate_util.go	copyNoSymlink	MkdirAll	return os.MkdirAll(target, info.Mode().Perm()|0o700)
-internal/panel/migrate_util.go	dirHasPHP	ReadDir	ents, err := os.ReadDir(dir)
-internal/panel/migrate_util.go	fileHasPHP	ReadDir	ents, err := os.ReadDir(root)
-internal/panel/nginx_backups.go	scanNginxOldConfs	ReadDir	entries, err := os.ReadDir(dir)
-internal/panel/nginx_default.go	confOwnerSite	ReadFile	b, err := os.ReadFile(path) // #nosec G304,G703 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
-internal/panel/nginx_default.go	defaultSlotHolder	ReadFile	if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
-internal/panel/nginx_default.go	defaultSlotHolder	ReadFile	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
-internal/panel/nginx_default.go	ensureDefaultServer	Remove	_ = os.Remove(systemNginxConf("sanyi-default"))
-internal/panel/nginx_default.go	ensureSiteHolds80Default	ReadFile	if b, err := os.ReadFile(systemNginxConf(name)); err == nil && confHasDefaultServer(string(b)) { // #nosec G304 -- name 来自台账里的站点名，拼的是固定目录下的固定文件名
-internal/panel/nginx_default.go	foreignDefaultSlotHolder	ReadFile	if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- 固定目录下 Glob 出来的既有文件
-internal/panel/nginx_default.go	foreignDefaultSlotHolder	ReadFile	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
-internal/panel/nginx_default.go	foreignDefaultSlotHolder	Stat	if _, err := os.Stat(filepath.Join(nginxConfDir(), base)); err == nil {
-internal/panel/nginx_default.go	removeDefaultServer	Remove	_ = os.Remove(filepath.Join(nginxConfDir(), defaultConfName+".conf"))
-internal/panel/nginx_default.go	writeDefaultConf	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
-internal/panel/nginx_default.go	writeDefaultConf	ReadFile	if cur, err := os.ReadFile(local); err == nil && string(cur) == want { // #nosec G304 -- local 由常量 defaultConfName 拼出，不含任何外部输入
-internal/panel/nginx_default.go	writeDefaultConf	ReadFile	if sys, err2 := os.ReadFile(systemNginxConf(defaultConfName)); err2 == nil && string(sys) == want { // #nosec G304 -- 固定目录下的固定文件名
-internal/panel/nginx_default.go	writeDefaultConf	WriteFile	if err := os.WriteFile(local, []byte(want), 0o644); err != nil {
-internal/panel/nginx_orphan.go	findOrphanConfs	ReadDir	entries, err := os.ReadDir(systemNginxConfDir)
-internal/panel/nginx_publish.go	panelDefaultHolds80	ReadFile	b, err := os.ReadFile(systemNginxConf(defaultConfName)) // #nosec G304 -- 固定目录下的固定文件名
-internal/panel/nginx_publish.go	publishNginx	ReadFile	confBody, _ := os.ReadFile(localConf)
-internal/panel/nginx_publish.go	refreshSiteConfsForDomain	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
-internal/panel/nginx_publish.go	restoreConfFile	Remove	_ = os.Remove(path)
-internal/panel/nginx_publish.go	restoreConfFile	WriteFile	_ = os.WriteFile(path, prev, 0o644) // #nosec G703 -- path 由站点名拼出，站点名进门前已过 safeToken，不含 / 和 ..
-internal/panel/nginx_publish.go	syncSiteConfsWithCerts	ReadFile	raw, err := os.ReadFile(local)
-internal/panel/nginx_publish.go	syncSiteConfsWithCerts	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
-internal/panel/nginx_render.go	renderNginxConf	Stat	if fi, statErr := os.Stat(filepath.Join(root, "404.html")); statErr == nil && !fi.IsDir() {
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	ReadFile	if raw, err := os.ReadFile(local); err == nil { // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	Remove	_ = os.Remove(local)
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	Stat	if _, err := os.Stat(systemNginxConf(s.Name)); err == nil {
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
-internal/panel/nginx_repair.go	ensureSiteConfsHeld	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr == nil {
-internal/panel/nginx_repair.go	repairSiteConfsHeld	ReadFile	raw, err := os.ReadFile(local)
-internal/panel/nginx_repair.go	repairSiteConfsHeld	WriteFile	_ = os.WriteFile(local, raw, 0o644) // #nosec G703 -- 同上，路径来自校验过的站点名，且写的是面板自己的配置目录
-internal/panel/nginx_repair.go	repairSiteConfsHeld	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
-internal/panel/nginx_repair.go	rescuePanelPort	ReadDir	entries, err := os.ReadDir(nginxConfDir())
-internal/panel/nginx_repair.go	rescuePanelPort	ReadDir	if sysEntries, serr := os.ReadDir(systemNginxConfDirFn()); serr == nil {
-internal/panel/nginx_repair.go	rescuePanelPort	ReadFile	data, rerr := os.ReadFile(full) // #nosec G304 -- 目录固定，文件名取自目录列举
-internal/panel/nginx_repair.go	rescuePanelPort	ReadFile	raw, rerr := os.ReadFile(local) // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
-internal/panel/nginx_repair.go	rescuePanelPort	Remove	_ = os.Remove(local)
-internal/panel/nginx_repair.go	rescuePanelPort	Stat	if _, lerr := os.Stat(filepath.Join(nginxConfDir(), stem+".conf")); lerr == nil {
-internal/panel/nginx_repair.go	rescuePanelPort	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
-internal/panel/nginx_repair.go	syncSystemConfs	ReadFile	got, gerr := os.ReadFile(systemNginxConf(s.Name))
-internal/panel/nginx_repair.go	syncSystemConfs	ReadFile	want, err := os.ReadFile(local)
-internal/panel/nginx_verify.go	nginxLogMark	Stat	st, err := os.Stat(nginxErrorLogPath)
-internal/panel/nginx_verify.go	nginxLogSince	Open	f, err := os.Open(nginxErrorLogPath)
-internal/panel/onboard_job.go		MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
-internal/panel/onboard_job.go	loadOnboardJob	ReadFile	data, err := os.ReadFile(onboardJobPath())
+internal/panel/migrate.go	apiMigrateImport	RemoveAll	defer os.RemoveAll(dir)
+internal/panel/migrate.go	apiMigrateImport	Stat	if _, err := os.Stat(xdir); err != nil {
+internal/panel/migrate.go	apiMigrateImportFleet	MkdirAll	if err := os.MkdirAll(dbwork, 0o700); err != nil {
+internal/panel/migrate.go	apiMigrateImportFleet	MkdirAll	if err := os.MkdirAll(work, 0o700); err != nil {
+internal/panel/migrate.go	apiMigrateImportFleet	RemoveAll	_ = os.RemoveAll(work)
+internal/panel/migrate.go	apiMigrateImportFleet	RemoveAll	defer os.RemoveAll(dir)
+internal/panel/migrate.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(gz); err != nil {
+internal/panel/migrate.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(pkg); err == nil {
+internal/panel/migrate.go	apiMigrateImportFleet	Stat	if _, err := os.Stat(xdir); err != nil {
+internal/panel/migrate.go	apiMigrateUpload	Create	out, err := os.Create(pkg) // #nosec G304
+internal/panel/migrate.go	apiMigrateUpload	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
+internal/panel/migrate.go	apiMigrateUpload	RemoveAll	_ = os.RemoveAll(dir)
+internal/panel/migrate.go	copyFileTo	Create	out, err := os.Create(dst) // #nosec G304
+internal/panel/migrate.go	copyFileTo	Open	in, err := os.Open(src) // #nosec G304
+internal/panel/migrate.go	extractZip	MkdirAll	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+internal/panel/migrate.go	extractZip	MkdirAll	if err := os.MkdirAll(target, 0o755); err != nil {
+internal/panel/migrate.go	extractZip	OpenFile	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) // #nosec G304
+internal/panel/migrate.go	findSQLFile	ReadDir	ents, err := os.ReadDir(d)
+internal/panel/migrate.go	gunzipFile	Create	out, err := os.Create(dst) // #nosec G304
+internal/panel/migrate.go	gunzipFile	Open	in, err := os.Open(src) // #nosec G304
+internal/panel/migrate.go	gunzipFile	Remove	_ = os.Remove(dst)
+internal/panel/migrate.go	importBtCert	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
+internal/panel/migrate.go	importBtCert	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 路径来自解包目录
+internal/panel/migrate.go	importBtCert	Remove	_ = os.Remove(cp)
+internal/panel/migrate.go	importBtCert	Remove	_ = os.Remove(kp)
+internal/panel/migrate.go	importBtCert	Stat	fi, err := os.Stat(p)
+internal/panel/migrate.go	importBtCert	WriteFile	if err := os.WriteFile(cp, []byte(certPEM+"\n"), 0o600); err != nil {
+internal/panel/migrate.go	importBtCert	WriteFile	if err := os.WriteFile(kp, []byte(keyPEM+"\n"), 0o600); err != nil {
+internal/panel/migrate.go	importBtSiteAs	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
+internal/panel/migrate.go	importBtSiteAs	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
+internal/panel/migrate.go	importBtSiteAs	ReadDir	if ents, err := os.ReadDir(xdir); err == nil && len(ents) == 1 && ents[0].IsDir() {
+internal/panel/migrate.go	importBtSiteAs	RemoveAll	_ = os.RemoveAll(root)
+internal/panel/migrate.go	importBtSiteAs	Stat	if _, err := os.Stat(root); err == nil {
+internal/panel/migrate.go	importBtSiteAs	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+internal/panel/migrate.go	inspectDir	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/migrate.go	inspectDir	ReadDir	if sub, err2 := os.ReadDir(filepath.Join(dir, e.Name())); err2 == nil {
+internal/panel/migrate.go	readFleetManifest	ReadDir	if ents, err := os.ReadDir(xdir); err == nil && len(ents) == 1 && ents[0].IsDir() {
+internal/panel/migrate.go	readFleetManifest	ReadFile	b, err := os.ReadFile(filepath.Join(d, "manifest.json")) // #nosec G304 -- 路径来自解包目录
+internal/panel/migrate.go	sniffBtPackage	MkdirAll	if err := os.MkdirAll(xdir, 0o700); err != nil {
+internal/panel/migrate.go	sniffBtPackage	ReadDir	ents, err := os.ReadDir(xdir)
+internal/panel/migrate.go	sniffBtPackage	Stat	if size, e := os.Stat(filepath.Join(mdir, "sites", st.Name+".tar.gz")); e == nil {
+internal/panel/migrate.go	sniffBtPackage	Stat	if st, e := os.Stat(pkg); e == nil {
+internal/panel/migrate_2.go	adoptOneSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
+internal/panel/migrate_2.go	adoptOneSite	Stat	if st, err := os.Stat(docRoot); err == nil && st.IsDir() {
+internal/panel/migrate_2.go	adoptOneSite	Stat	if st, err := os.Stat(root); err != nil || !st.IsDir() {
+internal/panel/migrate_2.go	adoptOneSite	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+internal/panel/migrate_2.go	btRewriteBlock	ReadFile	raw, err := os.ReadFile(p) // #nosec G304,G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
+internal/panel/migrate_2.go	btRewriteBlock	Stat	if st, err := os.Stat(p); err != nil || st.Size() > maxRewriteBytes { // #nosec G703 -- 路径是旧面板伪静态目录 + 已过 safeToken 的站名
+internal/panel/migrate_2.go	collectDBPasswords	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
+internal/panel/migrate_2.go	collectDBPasswords	ReadFile	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304
+internal/panel/migrate_2.go	copyNoSymlink	MkdirAll	return os.MkdirAll(target, info.Mode().Perm()|0o700)
+internal/panel/migrate_2.go	countBackupFiles	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/migrate_2.go	dirHasPHP	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/migrate_2.go	fileHasPHP	ReadDir	ents, err := os.ReadDir(root)
+internal/panel/migrate_2.go	hasBtRewrite	Stat	_, err := os.Stat(filepath.Join(btRewriteDir, name+".conf"))
+internal/panel/migrate_2.go	probeBtEnv	ReadDir	if ents, err := os.ReadDir(NginxWebRoot); err == nil {
+internal/panel/migrate_2.go	probeBtEnv	ReadDir	if ents, err := os.ReadDir(btVhostDir); err == nil {
+internal/panel/migrate_2.go	probeBtEnv	Stat	if _, err := os.Stat(btNginxBin); err == nil {
+internal/panel/migrate_2.go	probeBtEnv	Stat	if st, err := os.Stat(btPanelDir); err == nil && st.IsDir() {
+internal/panel/migrate_2.go	readBtVhost	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 候选路径都是固定目录 + 已校验站点名
+internal/panel/migrate_2.go	scanAdoptSites	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
+internal/panel/migrate_2.go	scanAdoptSites	ReadFile	if raw, rerr := os.ReadFile(cfg); rerr == nil { // #nosec G304 -- 路径由 /www/wwwroot + 已校验目录名拼成
+internal/panel/nginx.go	ensureSiteConfsHeld	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+internal/panel/nginx.go	ensureSiteConfsHeld	ReadFile	if raw, err := os.ReadFile(local); err == nil { // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
+internal/panel/nginx.go	ensureSiteConfsHeld	Remove	_ = os.Remove(local)
+internal/panel/nginx.go	ensureSiteConfsHeld	Stat	if _, err := os.Stat(systemNginxConf(s.Name)); err == nil {
+internal/panel/nginx.go	ensureSiteConfsHeld	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+internal/panel/nginx.go	ensureSiteConfsHeld	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr == nil {
+internal/panel/nginx.go	renderNginxConf	Stat	if fi, statErr := os.Stat(filepath.Join(root, "404.html")); statErr == nil && !fi.IsDir() {
+internal/panel/nginx.go	repairSiteConfsHeld	ReadFile	raw, err := os.ReadFile(local)
+internal/panel/nginx.go	repairSiteConfsHeld	WriteFile	_ = os.WriteFile(local, raw, 0o644) // #nosec G703 -- 同上，路径来自校验过的站点名，且写的是面板自己的配置目录
+internal/panel/nginx.go	repairSiteConfsHeld	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+internal/panel/nginx.go	rescuePanelPort	ReadDir	entries, err := os.ReadDir(nginxConfDir())
+internal/panel/nginx.go	rescuePanelPort	ReadDir	if sysEntries, serr := os.ReadDir(systemNginxConfDirFn()); serr == nil {
+internal/panel/nginx.go	rescuePanelPort	ReadFile	data, rerr := os.ReadFile(full) // #nosec G304 -- 目录固定，文件名取自目录列举
+internal/panel/nginx.go	rescuePanelPort	ReadFile	raw, rerr := os.ReadFile(local) // #nosec G304 -- 文件名来自配置目录列举，已过 safeToken
+internal/panel/nginx.go	rescuePanelPort	Remove	_ = os.Remove(local)
+internal/panel/nginx.go	rescuePanelPort	Stat	if _, lerr := os.Stat(filepath.Join(nginxConfDir(), stem+".conf")); lerr == nil {
+internal/panel/nginx.go	rescuePanelPort	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
+internal/panel/nginx.go	syncSystemConfs	ReadFile	got, gerr := os.ReadFile(systemNginxConf(s.Name))
+internal/panel/nginx.go	syncSystemConfs	ReadFile	want, err := os.ReadFile(local)
+internal/panel/nginx_2.go	confOwnerSite	ReadFile	b, err := os.ReadFile(path) // #nosec G304,G703 -- path 来自 /etc/nginx/conf.d 下 Glob 的结果
+internal/panel/nginx_2.go	defaultSlotHolder	ReadFile	if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- f 来自 /etc/nginx/conf.d 下 Glob 出来的既有文件
+internal/panel/nginx_2.go	defaultSlotHolder	ReadFile	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
+internal/panel/nginx_2.go	ensureDefaultServer	Remove	_ = os.Remove(systemNginxConf("sanyi-default"))
+internal/panel/nginx_2.go	ensureSiteHolds80Default	ReadFile	if b, err := os.ReadFile(systemNginxConf(name)); err == nil && confHasDefaultServer(string(b)) { // #nosec G304 -- name 来自台账里的站点名，拼的是固定目录下的固定文件名
+internal/panel/nginx_2.go	findOrphanConfs	ReadDir	entries, err := os.ReadDir(systemNginxConfDir)
+internal/panel/nginx_2.go	foreignDefaultSlotHolder	ReadFile	if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "default_server") { // #nosec G304 -- 固定目录下 Glob 出来的既有文件
+internal/panel/nginx_2.go	foreignDefaultSlotHolder	ReadFile	if b, err := os.ReadFile(systemNginxMainConf); err == nil && // #nosec G304 -- 固定路径的系统主配置
+internal/panel/nginx_2.go	foreignDefaultSlotHolder	Stat	if _, err := os.Stat(filepath.Join(nginxConfDir(), base)); err == nil {
+internal/panel/nginx_2.go	nginxLogMark	Stat	st, err := os.Stat(nginxErrorLogPath)
+internal/panel/nginx_2.go	nginxLogSince	Open	f, err := os.Open(nginxErrorLogPath)
+internal/panel/nginx_2.go	panelDefaultHolds80	ReadFile	b, err := os.ReadFile(systemNginxConf(defaultConfName)) // #nosec G304 -- 固定目录下的固定文件名
+internal/panel/nginx_2.go	publishNginx	ReadFile	confBody, _ := os.ReadFile(localConf)
+internal/panel/nginx_2.go	refreshSiteConfsForDomain	WriteFile	if err := os.WriteFile(local, []byte(conf), 0o644); err != nil {
+internal/panel/nginx_2.go	removeDefaultServer	Remove	_ = os.Remove(filepath.Join(nginxConfDir(), defaultConfName+".conf"))
+internal/panel/nginx_2.go	restoreConfFile	Remove	_ = os.Remove(path)
+internal/panel/nginx_2.go	restoreConfFile	WriteFile	_ = os.WriteFile(path, prev, 0o644) // #nosec G703 -- path 由站点名拼出，站点名进门前已过 safeToken，不含 / 和 ..
+internal/panel/nginx_2.go	scanNginxOldConfs	ReadDir	entries, err := os.ReadDir(dir)
+internal/panel/nginx_2.go	syncSiteConfsWithCerts	ReadFile	raw, err := os.ReadFile(local)
+internal/panel/nginx_2.go	syncSiteConfsWithCerts	WriteFile	if werr := os.WriteFile(local, []byte(conf), 0o644); werr != nil {
+internal/panel/nginx_2.go	writeDefaultConf	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+internal/panel/nginx_2.go	writeDefaultConf	ReadFile	if cur, err := os.ReadFile(local); err == nil && string(cur) == want { // #nosec G304 -- local 由常量 defaultConfName 拼出，不含任何外部输入
+internal/panel/nginx_2.go	writeDefaultConf	ReadFile	if sys, err2 := os.ReadFile(systemNginxConf(defaultConfName)); err2 == nil && string(sys) == want { // #nosec G304 -- 固定目录下的固定文件名
+internal/panel/nginx_2.go	writeDefaultConf	WriteFile	if err := os.WriteFile(local, []byte(want), 0o644); err != nil {
+internal/panel/onboard.go		MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
+internal/panel/onboard.go	loadOnboardJob	ReadFile	data, err := os.ReadFile(onboardJobPath())
 internal/panel/page_render.go	readTemplate	ReadFile	b, err := os.ReadFile(path) // #nosec G304 -- 模板名是本程序内部常量（base/login/404 等），不来自请求
 internal/panel/page_render.go	webAssetsStale	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 候选路径是程序内置的固定两处 VERSION 文件
 internal/panel/panel_https.go	apiPanelHTTPSDisable	Remove	_ = os.Remove(filepath.Join(DataDir, panelHTTPSPending))
@@ -522,10 +521,10 @@ internal/panel/perf.go	ensurePerfConf	ReadFile	if b, e := os.ReadFile(path); e =
 internal/panel/perf.go	ensurePerfConf	Remove	defer os.Remove(tmp)
 internal/panel/perf.go	ensurePerfConf	WriteFile	if e := os.WriteFile(tmp, []byte(perfConfBody), 0o644); e != nil { // #nosec G306 -- 无密钥
 internal/panel/php.go	fileExists	Stat	st, err := os.Stat(p) // #nosec G703 -- p 只可能是 PHP 版本目录下的固定文件名或系统 PHP 路径
+internal/panel/php_2.go	readTextFile	ReadFile	b, err := os.ReadFile(path) // #nosec G304 G703 -- path 只来自 phpIniPathFor / phpFpmPoolFor 的白名单拼装
 internal/panel/php_install.go		Rename	_ = os.Rename(tmp, phpInstallPath())
 internal/panel/php_install.go		WriteFile	if err := os.WriteFile(tmp, buf, 0o600); err != nil { // #nosec G304 -- 路径由面板自己拼
 internal/panel/php_install.go	loadPHPInstall	ReadFile	buf, err := os.ReadFile(phpInstallPath()) // #nosec G304 -- 面板自己的数据目录
-internal/panel/php_settings.go	readTextFile	ReadFile	b, err := os.ReadFile(path) // #nosec G304 G703 -- path 只来自 phpIniPathFor / phpFpmPoolFor 的白名单拼装
 internal/panel/precheck.go	checkInstalled	MkdirAll	if err := os.MkdirAll(backupDir, 0o700); err == nil {
 internal/panel/precheck.go	checkInstalled	ReadFile	if data, err := os.ReadFile(DBPath); err == nil { // #nosec G304 -- DBPath 为启动期固定的数据库路径
 internal/panel/precheck.go	checkInstalled	Stat	_, storeErr := os.Stat(DBPath)
@@ -565,14 +564,27 @@ internal/panel/shared_identity.go	fixSessionDir	Chmod	if err := os.Chmod(dir, 0o
 internal/panel/shared_identity.go	fixSessionDir	Chown	if err := os.Chown(dir, 0, gid); err != nil {
 internal/panel/shared_identity.go	fixSessionDir	Stat	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 internal/panel/shared_identity.go	sharedSitesStale	Stat	fi, err := os.Stat(root)
-internal/panel/site_cert.go	certCoversHost	Stat	if _, err := os.Stat(c.CertPath); err != nil {
-internal/panel/site_cert.go	certCoversHost	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
-internal/panel/site_cert.go	siteCertFor	Stat	if _, err := os.Stat(c.CertPath); err != nil {
-internal/panel/site_cert.go	siteCertFor	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
-internal/panel/site_cert_state.go	confCertPath	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 路径由受校验的站点名拼出
-internal/panel/site_cert_state.go	siteCertState	Stat	if st, err := os.Stat(certPath); err != nil || st.IsDir() {
-internal/panel/site_dir_repair.go	apiSiteRepairDir	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
-internal/panel/site_dir_repair.go	missingDirSites	Chmod	_ = os.Chmod(root, 0o755)
+internal/panel/site_2.go	apiSiteOrphanDirsPurge	RemoveAll	if err := os.RemoveAll(it.Path); err != nil {
+internal/panel/site_2.go	confCertPath	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- 路径由受校验的站点名拼出
+internal/panel/site_2.go	findOrphanIsolation	ReadDir	ents, err := os.ReadDir(base)
+internal/panel/site_2.go	findOrphanIsolation	ReadDir	ents, err := os.ReadDir(d.dir)
+internal/panel/site_2.go	findOrphanSiteDirs	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
+internal/panel/site_2.go	orphanFootprint	Lstat	if info, err := os.Lstat(path); err == nil {
+internal/panel/site_2.go	purgeOrphanIsolation	Remove	if err := os.Remove(it.Path); err != nil && !os.IsNotExist(err) {
+internal/panel/site_2.go	purgeOrphanIsolation	RemoveAll	if err := os.RemoveAll(it.Path); err != nil {
+internal/panel/site_2.go	scanSwUsers	ReadFile	b, err := os.ReadFile(etcPasswdPath)
+internal/panel/site_2.go	sisoPendingLoad	ReadFile	b, err := os.ReadFile(sisoPendingPath())
+internal/panel/site_2.go	sisoPendingSave	Remove	_ = os.Remove(sisoPendingPath())
+internal/panel/site_2.go	sisoPendingSave	WriteFile	_ = os.WriteFile(sisoPendingPath(), []byte(strings.Join(vs, " ")+"\n"), 0o600)
+internal/panel/site_2.go	sisoPoolInUse	ReadDir	ents, err := os.ReadDir(dir)
+internal/panel/site_2.go	sisoPoolInUse	ReadFile	b, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项
+internal/panel/site_2.go	siteCertState	Stat	if st, err := os.Stat(certPath); err != nil || st.IsDir() {
+internal/panel/site_3.go	apiSiteRepairDir	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
+internal/panel/site_3.go	certCoversHost	Stat	if _, err := os.Stat(c.CertPath); err != nil {
+internal/panel/site_3.go	certCoversHost	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
+internal/panel/site_3.go	missingDirSites	Chmod	_ = os.Chmod(root, 0o755)
+internal/panel/site_3.go	siteCertFor	Stat	if _, err := os.Stat(c.CertPath); err != nil {
+internal/panel/site_3.go	siteCertFor	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
 internal/panel/site_isolation.go	chownSiteFile	Chmod	_ = os.Chmod(p, 0o640)
 internal/panel/site_isolation.go	chownSiteFile	Lchown	_ = os.Lchown(p, uid, ngid)
 internal/panel/site_isolation.go	sisoAllocatedChildren	ReadFile	raw, err := os.ReadFile(f) // #nosec G304 -- 只读自己生成在池目录里的文件
@@ -601,19 +613,6 @@ internal/panel/site_isolation.go	sisoUninstall	Remove	if err := os.Remove(p); er
 internal/panel/site_isolation.go	sisoUninstall	RemoveAll	_ = os.RemoveAll(sisoSiteLogDir(siteName))
 internal/panel/site_isolation.go	sisoUninstall	RemoveAll	_ = os.RemoveAll(sisoSiteTmpDir(siteName))
 internal/panel/site_isolation.go	sisoUsageFor	ReadFile	if raw, err := os.ReadFile(f); err == nil { // #nosec G304 -- 只读自己生成在池目录里的文件
-internal/panel/site_orphan_dirs.go	apiSiteOrphanDirsPurge	RemoveAll	if err := os.RemoveAll(it.Path); err != nil {
-internal/panel/site_orphan_dirs.go	findOrphanSiteDirs	ReadDir	ents, err := os.ReadDir(NginxWebRoot)
-internal/panel/site_orphan_dirs.go	orphanFootprint	Lstat	if info, err := os.Lstat(path); err == nil {
-internal/panel/site_orphan_isolation.go	findOrphanIsolation	ReadDir	ents, err := os.ReadDir(base)
-internal/panel/site_orphan_isolation.go	findOrphanIsolation	ReadDir	ents, err := os.ReadDir(d.dir)
-internal/panel/site_orphan_isolation.go	purgeOrphanIsolation	Remove	if err := os.Remove(it.Path); err != nil && !os.IsNotExist(err) {
-internal/panel/site_orphan_isolation.go	purgeOrphanIsolation	RemoveAll	if err := os.RemoveAll(it.Path); err != nil {
-internal/panel/site_orphan_isolation.go	scanSwUsers	ReadFile	b, err := os.ReadFile(etcPasswdPath)
-internal/panel/site_orphan_isolation.go	sisoPendingLoad	ReadFile	b, err := os.ReadFile(sisoPendingPath())
-internal/panel/site_orphan_isolation.go	sisoPendingSave	Remove	_ = os.Remove(sisoPendingPath())
-internal/panel/site_orphan_isolation.go	sisoPendingSave	WriteFile	_ = os.WriteFile(sisoPendingPath(), []byte(strings.Join(vs, " ")+"\n"), 0o600)
-internal/panel/site_orphan_isolation.go	sisoPoolInUse	ReadDir	ents, err := os.ReadDir(dir)
-internal/panel/site_orphan_isolation.go	sisoPoolInUse	ReadFile	b, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项
 internal/panel/sitebackup.go	pruneSiteAutoBackupsLocked	Remove	if err := os.Remove(p); err != nil {
 internal/panel/sitebackup.go	runSiteAutoBackup	Chmod	_ = os.Chmod(fpath, 0o600) // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 internal/panel/sitebackup.go	runSiteAutoBackup	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
@@ -633,38 +632,38 @@ internal/panel/sitelogs.go	ensureLogrotateConf	WriteFile	if err := os.WriteFile(
 internal/panel/sitelogs.go	logTailFilter	Open	f, err := os.Open(path) // #nosec G304,G703 -- path 由 siteLogFile 用校验过的站点名拼出，只在日志目录里
 internal/panel/sitelogs.go	siteLogReady	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
 internal/panel/sitelogs.go	siteLogReady	Stat	st, err := os.Stat(dir)
+internal/panel/sites_2.go	buildSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
+internal/panel/sites_2.go	buildSite	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
+internal/panel/sites_2.go	buildSite	Stat	if _, err := os.Stat(idx); err != nil {
+internal/panel/sites_2.go	buildSite	WriteFile	_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
+internal/panel/sites_2.go	buildSite	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+internal/panel/sites_2.go	createSite	WriteFile	if werr := os.WriteFile(idx, []byte(wrapPastedHTML(pasteHTML)), 0o644); werr != nil {
+internal/panel/sites_2.go	ensureExpiredPage	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
+internal/panel/sites_2.go	ensureExpiredPage	Stat	if _, err := os.Stat(page); err == nil {
+internal/panel/sites_2.go	ensureExpiredPage	WriteFile	if err := os.WriteFile(page, []byte(html), 0o644); err != nil {
+internal/panel/sites_2.go	publishSiteDraft	Remove	_ = os.Remove(filepath.Join(nginxConfDir(), d.name+".conf"))
+internal/panel/sites_2.go	publishSiteEditErr	ReadFile	prevConf, prevErr := os.ReadFile(localConf) // #nosec G304 -- localConf 由站点名拼出，站点名已过 safeToken
+internal/panel/sites_2.go	publishSiteEditErr	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+internal/panel/sites_2.go	resumeExpiredSite	Stat	if _, err := os.Stat(localConf); err != nil {
+internal/panel/sites_2.go	suspendExpiredSite	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
+internal/panel/sites_2.go	suspendExpiredSite	Remove	_ = os.Remove(staged)
+internal/panel/sites_2.go	suspendExpiredSite	WriteFile	if err := os.WriteFile(staged, []byte(body), 0o644); err != nil {
 internal/panel/sites_api.go	apiSitesDelete	Lstat	if _, err := os.Lstat(site.RootPath); err == nil {
 internal/panel/sites_api.go	apiSitesDelete	Remove	_ = os.Remove(confPath)
-internal/panel/sites_expire.go	ensureExpiredPage	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
-internal/panel/sites_expire.go	ensureExpiredPage	Stat	if _, err := os.Stat(page); err == nil {
-internal/panel/sites_expire.go	ensureExpiredPage	WriteFile	if err := os.WriteFile(page, []byte(html), 0o644); err != nil {
-internal/panel/sites_expire.go	resumeExpiredSite	Stat	if _, err := os.Stat(localConf); err != nil {
-internal/panel/sites_expire.go	suspendExpiredSite	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
-internal/panel/sites_expire.go	suspendExpiredSite	Remove	_ = os.Remove(staged)
-internal/panel/sites_expire.go	suspendExpiredSite	WriteFile	if err := os.WriteFile(staged, []byte(body), 0o644); err != nil {
-internal/panel/sites_publish.go	buildSite	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
-internal/panel/sites_publish.go	buildSite	MkdirAll	if err := os.MkdirAll(root, 0o755); err != nil {
-internal/panel/sites_publish.go	buildSite	Stat	if _, err := os.Stat(idx); err != nil {
-internal/panel/sites_publish.go	buildSite	WriteFile	_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
-internal/panel/sites_publish.go	buildSite	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
-internal/panel/sites_publish.go	createSite	WriteFile	if werr := os.WriteFile(idx, []byte(wrapPastedHTML(pasteHTML)), 0o644); werr != nil {
-internal/panel/sites_publish.go	publishSiteDraft	Remove	_ = os.Remove(filepath.Join(nginxConfDir(), d.name+".conf"))
-internal/panel/sites_publish.go	publishSiteEditErr	ReadFile	prevConf, prevErr := os.ReadFile(localConf) // #nosec G304 -- localConf 由站点名拼出，站点名已过 safeToken
-internal/panel/sites_publish.go	publishSiteEditErr	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
-internal/panel/ssl_api.go	apiSSLAdd	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
-internal/panel/ssl_api.go	apiSSLAdd	Remove	_ = os.Remove(cp)
-internal/panel/ssl_api.go	apiSSLAdd	Remove	_ = os.Remove(kp)
-internal/panel/ssl_api.go	apiSSLAdd	WriteFile	if err := os.WriteFile(cp, []byte(certPEM+"\n"), 0o600); err != nil {
-internal/panel/ssl_api.go	apiSSLAdd	WriteFile	if err := os.WriteFile(kp, []byte(keyPEM+"\n"), 0o600); err != nil {
-internal/panel/ssl_api.go	certFilesOnDisk	Stat	if _, err := os.Stat(c.CertPath); err != nil {
-internal/panel/ssl_api.go	certFilesOnDisk	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
-internal/panel/ssl_api.go	certKeyMatch	ReadFile	certData, err := os.ReadFile(certPath) // #nosec G304 -- 路径由程序内部拼出
-internal/panel/ssl_api.go	certKeyMatch	ReadFile	keyData, err := os.ReadFile(keyPath) // #nosec G304 -- 路径由程序内部拼出
-internal/panel/ssl_dns.go	installCertFilesFor	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
-internal/panel/ssl_domains.go	collectConfDomains	ReadDir	entries, err := os.ReadDir(dir)
-internal/panel/ssl_domains.go	collectConfDomains	ReadFile	b, rerr := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 只读固定目录下的 .conf
-internal/panel/ssl_job.go		MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
-internal/panel/ssl_job.go	loadSSLJob	ReadFile	data, err := os.ReadFile(sslJobPath())
+internal/panel/ssl.go		MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
+internal/panel/ssl.go	apiSSLAdd	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
+internal/panel/ssl.go	apiSSLAdd	Remove	_ = os.Remove(cp)
+internal/panel/ssl.go	apiSSLAdd	Remove	_ = os.Remove(kp)
+internal/panel/ssl.go	apiSSLAdd	WriteFile	if err := os.WriteFile(cp, []byte(certPEM+"\n"), 0o600); err != nil {
+internal/panel/ssl.go	apiSSLAdd	WriteFile	if err := os.WriteFile(kp, []byte(keyPEM+"\n"), 0o600); err != nil {
+internal/panel/ssl.go	certFilesOnDisk	Stat	if _, err := os.Stat(c.CertPath); err != nil {
+internal/panel/ssl.go	certFilesOnDisk	Stat	if _, err := os.Stat(c.KeyPath); err != nil {
+internal/panel/ssl.go	certKeyMatch	ReadFile	certData, err := os.ReadFile(certPath) // #nosec G304 -- 路径由程序内部拼出
+internal/panel/ssl.go	certKeyMatch	ReadFile	keyData, err := os.ReadFile(keyPath) // #nosec G304 -- 路径由程序内部拼出
+internal/panel/ssl.go	loadSSLJob	ReadFile	data, err := os.ReadFile(sslJobPath())
+internal/panel/ssl_2.go	collectConfDomains	ReadDir	entries, err := os.ReadDir(dir)
+internal/panel/ssl_2.go	collectConfDomains	ReadFile	b, rerr := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 只读固定目录下的 .conf
+internal/panel/ssl_2.go	installCertFilesFor	MkdirAll	if err := os.MkdirAll(dir, 0o700); err != nil {
 internal/panel/storage.go	pruneDBBackupsTo	ReadDir	dirs, err := os.ReadDir(root)
 internal/panel/storage.go	pruneDBBackupsTo	ReadDir	ents, err := os.ReadDir(sub)
 internal/panel/storage.go	pruneDBBackupsTo	Remove	if err := os.Remove(x.path); err != nil {
@@ -690,8 +689,8 @@ internal/panel/traffic.go	loadTrafficLocked	ReadFile	if raw, err := os.ReadFile(
 internal/panel/traffic.go	outBytesNow	ReadFile	raw, err := os.ReadFile("/proc/net/dev")
 internal/panel/traffic.go	saveTrafficLocked	MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
 internal/panel/traffic.go	trafficTickLocked	Stat	if fi, serr := os.Stat(path); serr == nil && !fi.IsDir() {
-internal/panel/traffic_log.go	trafficReadLog	Open	f, err := os.Open(path) // #nosec G304 -- path 由 siteLogFile 拼出，站点名过了 safeToken
-internal/panel/traffic_log.go	trafficReadLog	Stat	fi, err := os.Stat(path)
+internal/panel/traffic_2.go	trafficReadLog	Open	f, err := os.Open(path) // #nosec G304 -- path 由 siteLogFile 拼出，站点名过了 safeToken
+internal/panel/traffic_2.go	trafficReadLog	Stat	fi, err := os.Stat(path)
 internal/panel/trash.go	apiTrashList	Lstat	if _, err := os.Lstat(trashItemPath(t.ID)); err != nil {
 internal/panel/trash.go	copyFile	Open	in, err := os.Open(src) // #nosec G304 -- dst 是 item.OriginalPath，调用方已用 siteRel 确认在站点内
 internal/panel/trash.go	copyFile	OpenFile	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- dst 是 item.OriginalPath，restoreTrash 入口已用 siteRel 确认在站点内
@@ -723,27 +722,27 @@ internal/panel/troubleshoot.go	collectSignals	Stat	if _, err := os.Stat(systemNg
 internal/panel/troubleshoot.go	collectSignals	Stat	if _, err1 := os.Stat(cert); err1 == nil {
 internal/panel/troubleshoot.go	collectSignals	Stat	if _, err2 := os.Stat(key); err2 == nil {
 internal/panel/troubleshoot.go	collectSignals	Stat	if st, err := os.Stat(root); err == nil && st.IsDir() {
-internal/panel/update_fetch.go	downloadTo	Remove	_ = os.Remove(dst)
-internal/panel/update_fetch.go	fileSHA256	Open	f, err := os.Open(path) // #nosec G304 -- 只校验面板自己刚下到临时目录的文件
-internal/panel/update_fetch.go	httpDownload	OpenFile	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- 目标路径由面板自己的临时目录拼出
-internal/panel/update_plan.go	mustReadFile	ReadFile	b, _ := os.ReadFile(path) // #nosec G304 -- 固定落在升级临时目录里
-internal/panel/update_run.go	apiUpdateApply	MkdirAll	if err := os.MkdirAll(workDir, 0o700); err != nil {
-internal/panel/update_run.go	apiUpdateApply	MkdirTemp	stage, err := os.MkdirTemp(workDir, "dl-")
-internal/panel/update_run.go	apiUpdateApply	Remove	_ = os.Remove(updateResultPath())
-internal/panel/update_run.go	apiUpdateApply	RemoveAll	_ = os.RemoveAll(stage)
-internal/panel/update_run.go	apiUpdateApply	Stat	if st, err := os.Stat(webDir); err != nil || !st.IsDir() {
-internal/panel/update_run.go	apiUpdateApply	WriteFile	if err := os.WriteFile(scriptPath, []byte(plan.script()), 0o700); err != nil {
-internal/panel/update_run.go	cleanOldUpdateDirs	ReadDir	ents, err := os.ReadDir(workDir)
-internal/panel/update_run.go	cleanOldUpdateDirs	RemoveAll	_ = os.RemoveAll(filepath.Join(workDir, e.Name())) // #nosec G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），或条目取自 os.ReadDir
-internal/panel/update_run.go	readUpdateResult	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- p 是 updateResultPath()，固定落在数据目录里
-internal/panel/update_run.go	readUpdateResult	Stat	st, err := os.Stat(p)
-internal/panel/update_run.go	writeUpdateResult	MkdirAll	if err := os.MkdirAll(filepath.Dir(updateResultPath()), 0o700); err != nil {
-internal/panel/update_run.go	writeUpdateResult	WriteFile	return os.WriteFile(updateResultPath(), []byte(phase+"|"+version+"|"+msg), 0o600)
-internal/panel/update_unit.go	detectServiceUnit	ReadFile	if b, err := os.ReadFile("/proc/self/cgroup"); err == nil {
-internal/panel/update_unit.go	looksLikeELF	Open	f, err := os.Open(path) // #nosec G304 -- 同上，路径来自面板自己的临时目录
-internal/panel/update_unit.go	looksLikeGzip	Open	f, err := os.Open(path) // #nosec G304 -- 同上
-internal/panel/update_unit.go	unitExecStart	ReadFile	b, err := os.ReadFile(filepath.Join(updateUnitDir, name+".service")) // #nosec G304,G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），目录是固定的 unit 目录
-internal/panel/update_unit.go	unitLoaded	Stat	if _, err := os.Stat("/run/systemd/system"); err != nil {
+internal/panel/update.go	apiUpdateApply	MkdirAll	if err := os.MkdirAll(workDir, 0o700); err != nil {
+internal/panel/update.go	apiUpdateApply	MkdirTemp	stage, err := os.MkdirTemp(workDir, "dl-")
+internal/panel/update.go	apiUpdateApply	Remove	_ = os.Remove(updateResultPath())
+internal/panel/update.go	apiUpdateApply	RemoveAll	_ = os.RemoveAll(stage)
+internal/panel/update.go	apiUpdateApply	Stat	if st, err := os.Stat(webDir); err != nil || !st.IsDir() {
+internal/panel/update.go	apiUpdateApply	WriteFile	if err := os.WriteFile(scriptPath, []byte(plan.script()), 0o700); err != nil {
+internal/panel/update.go	cleanOldUpdateDirs	ReadDir	ents, err := os.ReadDir(workDir)
+internal/panel/update.go	cleanOldUpdateDirs	RemoveAll	_ = os.RemoveAll(filepath.Join(workDir, e.Name())) // #nosec G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），或条目取自 os.ReadDir
+internal/panel/update.go	detectServiceUnit	ReadFile	if b, err := os.ReadFile("/proc/self/cgroup"); err == nil {
+internal/panel/update.go	downloadTo	Remove	_ = os.Remove(dst)
+internal/panel/update.go	fileSHA256	Open	f, err := os.Open(path) // #nosec G304 -- 只校验面板自己刚下到临时目录的文件
+internal/panel/update.go	httpDownload	OpenFile	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- 目标路径由面板自己的临时目录拼出
+internal/panel/update.go	looksLikeELF	Open	f, err := os.Open(path) // #nosec G304 -- 同上，路径来自面板自己的临时目录
+internal/panel/update.go	looksLikeGzip	Open	f, err := os.Open(path) // #nosec G304 -- 同上
+internal/panel/update.go	mustReadFile	ReadFile	b, _ := os.ReadFile(path) // #nosec G304 -- 固定落在升级临时目录里
+internal/panel/update.go	readUpdateResult	ReadFile	b, err := os.ReadFile(p) // #nosec G304 -- p 是 updateResultPath()，固定落在数据目录里
+internal/panel/update.go	readUpdateResult	Stat	st, err := os.Stat(p)
+internal/panel/update.go	unitExecStart	ReadFile	b, err := os.ReadFile(filepath.Join(updateUnitDir, name+".service")) // #nosec G304,G703 -- unit 名先过 unitNameOK（只允许 systemd 允许的字符），目录是固定的 unit 目录
+internal/panel/update.go	unitLoaded	Stat	if _, err := os.Stat("/run/systemd/system"); err != nil {
+internal/panel/update.go	writeUpdateResult	MkdirAll	if err := os.MkdirAll(filepath.Dir(updateResultPath()), 0o700); err != nil {
+internal/panel/update.go	writeUpdateResult	WriteFile	return os.WriteFile(updateResultPath(), []byte(phase+"|"+version+"|"+msg), 0o600)
 internal/panel/webuser.go	chownWeb	Lchown	_ = os.Lchown(p, a.UID, a.GID)
 internal/panel/webuser.go	chownWebTree	Lchown	if e := os.Lchown(p, a.UID, a.GID); e != nil && firstErr == nil {
 internal/panel/webuser.go	detectWebServerReal	ReadFile	if b, err := os.ReadFile("/etc/nginx/nginx.conf"); err == nil {
@@ -762,6 +761,12 @@ internal/panel/wordpress.go	ensureWpCli	ReadFile	if head, rerr := os.ReadFile(tm
 internal/panel/wordpress.go	ensureWpCli	Remove	_ = os.Remove(tmp)
 internal/panel/wordpress.go	ensureWpCli	Rename	if err := os.Rename(tmp, wpCliPath); err != nil {
 internal/panel/wordpress.go	ensureWpCli	Stat	if _, err := os.Stat(wpCliPath); err == nil {
+internal/panel/wp_2.go	doWPDeploy	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
+internal/panel/wp_2.go	doWPDeploy	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
+internal/panel/wp_2.go	readWPSiteConf	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 路径由台账里的站点根目录拼出，文件名固定
+internal/panel/wp_2.go	siteHasWPConfig	Stat	fi, err := os.Stat(filepath.Join(root, "wp-config.php"))
+internal/panel/wp_2.go	siteOwnHomepage	Open	if f, e := os.Open(p); e == nil { // #nosec G304,G703 -- 站点根目录下的固定文件名 index.html/htm/php
+internal/panel/wp_2.go	siteOwnHomepage	Stat	fi, err := os.Stat(p) // #nosec G703 -- 文件名写死（index.html/htm/php），root 是站点目录
 internal/panel/wp_check.go	apiSiteHealthFix	MkdirAll	if err := os.MkdirAll(dir, 0o755); err != nil {
 internal/panel/wp_check.go	apiSiteHealthFix	Stat	if _, err := os.Stat(root); err != nil {
 internal/panel/wp_check.go	healthFiles	ReadDir	entries, _ := os.ReadDir(root)
@@ -773,9 +778,3 @@ internal/panel/wp_check.go	healthUploads	Stat	if _, err := os.Stat(dir); err != 
 internal/panel/wp_check.go	healthUploads	WriteFile	} else if err := os.WriteFile(probe, []byte("1"), 0o644); err != nil {
 internal/panel/wp_check.go	wpConfigDBHost	ReadFile	raw, err := os.ReadFile(filepath.Join(root, "wp-config.php")) // #nosec G304,G703 -- root 是站点根目录，文件名固定 wp-config.php
 internal/panel/wp_check.go	wpInstalled	Stat	_, err := os.Stat(filepath.Join(root, "wp-config.php"))
-internal/panel/wp_deploy.go	doWPDeploy	MkdirAll	_ = os.MkdirAll(nginxConfDir(), 0o755)
-internal/panel/wp_deploy.go	doWPDeploy	WriteFile	_ = os.WriteFile(localConf, []byte(conf), 0o644)
-internal/panel/wp_deploy.go	siteHasWPConfig	Stat	fi, err := os.Stat(filepath.Join(root, "wp-config.php"))
-internal/panel/wp_deploy.go	siteOwnHomepage	Open	if f, e := os.Open(p); e == nil { // #nosec G304,G703 -- 站点根目录下的固定文件名 index.html/htm/php
-internal/panel/wp_deploy.go	siteOwnHomepage	Stat	fi, err := os.Stat(p) // #nosec G703 -- 文件名写死（index.html/htm/php），root 是站点目录
-internal/panel/wp_site_addr_sync.go	readWPSiteConf	ReadFile	raw, err := os.ReadFile(p) // #nosec G304 -- 路径由台账里的站点根目录拼出，文件名固定
