@@ -2386,23 +2386,29 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 		snap = s
 	}
 
-	// 第二步才在 MariaDB 里真正删掉库和用户，删不掉就不抹台账，
-	// 避免"看着没了其实还在"。
+	// 第二步才在 MariaDB 里真正删掉。分两段：先删库本身（不可逆的分界），再清账号。
+	// 库删失败 → 台账不动，避免"看着没了其实还在"。
+	// 库删成了、账号没清干净 → 台账照样摘掉，只说"账号没清干净"：
+	// 这时候还报"数据库没删掉"就是假话，页面上会留一条其实不存在的库。
+	var accountLeft bool
 	if exists {
-		stmts := []string{
-			fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name),
-			fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account),
-			"FLUSH PRIVILEGES;",
-		}
-		for _, sql := range stmts {
-			if _, code, err := runRootStdinText("mariadb", nil, sql, acmeOtherTimeout); err != nil || code != 0 {
-				// 库还在，这份备份就是废的：清掉，别在回收站里留一个"活库的备份"
-				if snap != nil {
-					_ = os.Remove(snap.File)
-				}
-				failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
-				return
+		if _, code, err := runRootStdinText("mariadb", nil,
+			fmt.Sprintf("DROP DATABASE IF EXISTS `%s`;", rec.Name), acmeOtherTimeout); err != nil || code != 0 {
+			// 库还在，这份备份就是废的：清掉，别在回收站里留一个"活库的备份"
+			if snap != nil {
+				_ = os.Remove(snap.File)
 			}
+			failJSON(w, "数据库没删掉，确认 MariaDB 正常运行", 1)
+			return
+		}
+		if strings.TrimSpace(rec.Account) != "" {
+			if _, code, err := runRootStdinText("mariadb", nil,
+				fmt.Sprintf("DROP USER IF EXISTS '%s'@'localhost';", rec.Account), acmeOtherTimeout); err != nil || code != 0 {
+				accountLeft = true
+			}
+		}
+		if _, code, err := runRootStdinText("mariadb", nil, "FLUSH PRIVILEGES;", acmeOtherTimeout); err != nil || code != 0 {
+			accountLeft = true
 		}
 	}
 
@@ -2441,8 +2447,11 @@ func apiDatabasesDelete(w http.ResponseWriter, r *http.Request) {
 			"面板把这条记录删掉了，没有做备份——也没东西可备")
 		return
 	}
-	okJSON(w, map[string]any{"trash_id": snap.ID, "size": snap.Size},
-		"库删了。备份在「删掉的库」里留着，"+itoa(dbTrashKeepDays)+" 天内能捞回来，占 "+humanSize(snap.Size))
+	msg := "库删了。备份在「删掉的库」里留着，" + itoa(dbTrashKeepDays) + " 天内能捞回来，占 " + humanSize(snap.Size)
+	if accountLeft {
+		msg += "。不过那个数据库账号（" + rec.Account + "）没清干净，它在系统里还能连——不影响用，介意的话去命令行删一下"
+	}
+	okJSON(w, map[string]any{"trash_id": snap.ID, "size": snap.Size}, msg)
 }
 
 // ---------- 工具 ----------

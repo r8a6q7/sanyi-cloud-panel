@@ -1093,10 +1093,12 @@ func certFilesOnDisk(c SSLCert) bool {
 	if c.CertPath == "" || c.KeyPath == "" {
 		return false
 	}
-	if _, err := os.Lstat(c.CertPath); err != nil {
+	// 用 Stat 不用 Lstat：证书目录里常见的是指向 acme.sh 那边的软链，
+	// 链接本身在、目标被清掉，nginx 一样读不到。Stat 跟到底才问得准。
+	if _, err := os.Stat(c.CertPath); err != nil {
 		return false
 	}
-	if _, err := os.Lstat(c.KeyPath); err != nil {
+	if _, err := os.Stat(c.KeyPath); err != nil {
 		return false
 	}
 	return true
