@@ -240,6 +240,14 @@ func runDBBackup(planID int) {
 		return
 	}
 
+	// 库名是台账字段，整站备份恢复会把它整份换掉，包里可以写 "../.."。
+	// 拼进路径之前按库名规范验一遍：账面库名本来就只允许 [a-z][a-z0-9_]，不合法的一定不是面板自己建的。
+	if !validDbIdent(plan.DBName) {
+		finishDBBackupPlan(planID, startedAt, "", 0, "库名里有不该有的字符（多半是整站备份恢复带进来的），为防把文件写到别的目录，这条计划已自动停用", false, true)
+		log.Printf("数据库备份计划 #%d 自动停用：库名不合法", planID)
+		return
+	}
+
 	dir := dbBackupDir(plan.DBName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		finishDBBackupPlan(planID, startedAt, "", 0, "备份目录建不起来："+err.Error()+"（磁盘满了或者权限不对）", false, false)

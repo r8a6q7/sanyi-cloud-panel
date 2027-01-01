@@ -634,3 +634,73 @@ func intList(m map[string]any, key string) []int {
 	}
 	return out
 }
+
+// backupArchivePath 把台账里的备份文件名拼成落盘路径，顺带把名字复核一遍。
+//
+// 为什么要复核：台账里的 Filename 不是面板现写的——整站备份恢复会把整份台账
+// 换成包里的那一份，包是外部给的，里面的 Filename 完全可以是
+// "../../etc/cron.d/x"。这种名字一路拼进 backupsDir，就是一次路径穿越：
+// 能读、能删、能拿 mariaDB dump 往系统目录写文件。
+//
+// 规矩：名字必须本来就是纯文件名（洗一遍还等于原样），拼出来必须落在备份目录里。
+// 不满足就当"这个文件不存在"——宁可让人看不到一条记录，也不能让路径跑出去。
+func backupArchivePath(name string) (string, bool) {
+	dir := filepath.Clean(backupsDir())
+	raw := strings.TrimSpace(name)
+	if raw == "" {
+		return "", false
+	}
+	base := safeFileBase(raw)
+	if base != raw {
+		return "", false
+	}
+	p := filepath.Join(dir, base)
+	if !withinDir(p, dir) {
+		return "", false
+	}
+	return p, true
+}
+
+// sanitizeRestoredLedger 整站恢复把台账整份换成了包里那一份，而包是外部给的：
+// 备份记录的文件名、被纳管库的名字都可能写着 "../.."。这两个字段后面都会被
+// 拼进路径（备份目录、库备份目录），所以换回台账的当场就过一遍筛子：
+//   - 备份记录的文件名不合法 → 丢掉这条记录（那个文件本来也不在备份目录里）；
+//   - 库名不合法 → 不纳管（面板所有库操作本就只认 [a-z][a-z0-9_]）；
+//   - 计划指向的库名不合法或者库没纳管 → 停用，别让它每分钟去拼一次路径。
+func sanitizeRestoredLedger() (dropBak, dropDB, stopPlan int) {
+	keepBak := make([]BackupItem, 0, len(db.Backups))
+	for _, b := range db.Backups {
+		if _, ok := backupArchivePath(b.Filename); ok {
+			keepBak = append(keepBak, b)
+			continue
+		}
+		dropBak++
+	}
+	db.Backups = keepBak
+
+	keepDB := make([]Database, 0, len(db.Dbs))
+	for _, x := range db.Dbs {
+		if x.External || validDbIdent(x.Name) {
+			keepDB = append(keepDB, x)
+			continue
+		}
+		dropDB++
+	}
+	db.Dbs = keepDB
+
+	for i := range db.DBBackupPlans {
+		p := &db.DBBackupPlans[i]
+		if !validDbIdent(p.DBName) {
+			p.Enabled = 0
+			p.LastErr = "库名不合法（整站备份带进来的），计划已停用"
+			stopPlan++
+			continue
+		}
+		if findDatabaseByName(p.DBName) == nil {
+			p.Enabled = 0
+			p.LastErr = "台账里没有这个库了，计划已停用"
+			stopPlan++
+		}
+	}
+	return
+}

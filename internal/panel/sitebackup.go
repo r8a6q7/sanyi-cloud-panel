@@ -230,7 +230,11 @@ func pruneSiteAutoBackupsLocked(siteName string, keep int) int {
 			break
 		}
 		fn := db.Backups[c.idx].Filename
-		if err := os.Remove(filepath.Join(backupsDir(), fn)); err != nil {
+		p, okName := backupArchivePath(fn)
+		if !okName {
+			continue // 名字不对的这条不动它，交给"清理多余包"和台账清理
+		}
+		if err := os.Remove(p); err != nil {
 			continue // 删不掉就留着，别在台账里记成删了
 		}
 		drop[c.idx] = true

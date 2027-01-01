@@ -36,7 +36,11 @@ func pickBackupFiles(ids []int) (files []backupFileRef, missing []string, badID 
 				continue
 			}
 			found = true
-			p := filepath.Join(backupsDir(), b.Filename)
+			p, okName := backupArchivePath(b.Filename)
+			if !okName {
+				missing = append(missing, b.Filename)
+				break
+			}
 			if _, err := os.Lstat(p); err != nil {
 				missing = append(missing, b.Filename)
 				break

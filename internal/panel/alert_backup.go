@@ -2,7 +2,6 @@ package panel
 
 import (
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -28,7 +27,11 @@ func alertBackupUnreadable() []Alert {
 		}
 		// 文件本身已经不在的，备份列表里已经是"文件已不在"，
 		// 那是另一件事（记录要清），这里不重复报。
-		if _, err := os.Lstat(filepath.Join(backupsDir(), b.Filename)); err != nil {
+		p, okName := backupArchivePath(b.Filename)
+		if !okName {
+			continue
+		}
+		if _, err := os.Lstat(p); err != nil {
 			continue
 		}
 		bad = append(bad, b)

@@ -76,7 +76,7 @@ internal/panel/aideploy_scan.go	aiReceiveFromMultipart	OpenFile	out, err := os.O
 internal/panel/aideploy_scan.go	aiScanPackage	MkdirAll	if err := os.MkdirAll(unpackDir, 0o700); err != nil {
 internal/panel/aideploy_scan.go	aiTreeHash	Readlink	tgt, _ := os.Readlink(p)
 internal/panel/aideploy_scan.go	aiTreeHash	Stat	if st, err := os.Stat(root); err != nil || !st.IsDir() {
-internal/panel/alert_backup.go	alertBackupUnreadable	Lstat	if _, err := os.Lstat(filepath.Join(backupsDir(), b.Filename)); err != nil {
+internal/panel/alert_backup.go	alertBackupUnreadable	Lstat	if _, err := os.Lstat(p); err != nil {
 internal/panel/alert_checks.go	alertNginxConfDrift	ReadFile	got, gerr := os.ReadFile(systemNginxConf(s.Name))
 internal/panel/alert_checks.go	alertNginxConfDrift	ReadFile	want, err := os.ReadFile(filepath.Join(nginxConfDir(), s.Name+".conf"))
 internal/panel/alert_checks.go	alertPanelWrite	Remove	_ = os.Remove(probe)
@@ -129,12 +129,12 @@ internal/panel/archive.go	extractTarGz	MkdirAll	if err := os.MkdirAll(target, os
 internal/panel/archive.go	extractTarGz	OpenFile	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
 internal/panel/archive.go	extractTarGz	Remove	_ = os.Remove(target)
 internal/panel/archive.go	extractTarGz	Symlink	if err := os.Symlink(link, target); err != nil {
-internal/panel/backup.go	apiBackupCleanup	Remove	if err := os.Remove(filepath.Join(backupsDir(), name)); err != nil {
+internal/panel/backup.go	apiBackupCleanup	Remove	if err := os.Remove(p); err != nil {
 internal/panel/backup.go	apiBackupCreate	Lstat	if _, err := os.Lstat(p); err != nil {
 internal/panel/backup.go	apiBackupCreate	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
 internal/panel/backup.go	apiBackupDelete	Remove	if err := os.Remove(fp); err != nil && !os.IsNotExist(err) {
 internal/panel/backup.go	apiBackupDownload	Lstat	if _, err := os.Lstat(p); err != nil {
-internal/panel/backup.go	apiBackupList	Lstat	if _, err := os.Lstat(filepath.Join(backupsDir(), b.Filename)); err != nil {
+internal/panel/backup.go	apiBackupList	Lstat	} else if _, err := os.Lstat(p); err != nil {
 internal/panel/backup.go	apiBackupRestore	Lstat	if _, err := os.Lstat(archive); err != nil {
 internal/panel/backup.go	apiBackupRestore	Lstat	if _, err := os.Lstat(filepath.Join(staging, "store", "store.json")); err != nil {
 internal/panel/backup.go	apiBackupRestore	Lstat	if _, err := os.Lstat(srcFiles); err == nil {
@@ -243,7 +243,7 @@ internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fp
 internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Remove	_ = os.Remove(fpath)
 internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	if st, err := os.Stat(filepath.Join(DataDir, "nginx")); err == nil && st.IsDir() {
 internal/panel/backup_snapshot.go	makePreRestoreSnapshot	Stat	st, err := os.Stat(fpath)
-internal/panel/backup_snapshot.go	prunePreRestoreSnapshots	Remove	_ = os.Remove(filepath.Join(backupsDir(), db.Backups[k].Filename))
+internal/panel/backup_snapshot.go	prunePreRestoreSnapshots	Remove	_ = os.Remove(p)
 internal/panel/backup_verify.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil {
 internal/panel/backup_verify.go	verifySQLDump	Open	f, err := os.Open(path)
 internal/panel/backup_verify.go	verifySQLDump	Stat	fi, err := os.Stat(path)
@@ -614,7 +614,7 @@ internal/panel/site_orphan_isolation.go	sisoPendingSave	Remove	_ = os.Remove(sis
 internal/panel/site_orphan_isolation.go	sisoPendingSave	WriteFile	_ = os.WriteFile(sisoPendingPath(), []byte(strings.Join(vs, " ")+"\n"), 0o600)
 internal/panel/site_orphan_isolation.go	sisoPoolInUse	ReadDir	ents, err := os.ReadDir(dir)
 internal/panel/site_orphan_isolation.go	sisoPoolInUse	ReadFile	b, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- 文件名取自 os.ReadDir 的真实目录项
-internal/panel/sitebackup.go	pruneSiteAutoBackupsLocked	Remove	if err := os.Remove(filepath.Join(backupsDir(), fn)); err != nil {
+internal/panel/sitebackup.go	pruneSiteAutoBackupsLocked	Remove	if err := os.Remove(p); err != nil {
 internal/panel/sitebackup.go	runSiteAutoBackup	Chmod	_ = os.Chmod(fpath, 0o600) // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
 internal/panel/sitebackup.go	runSiteAutoBackup	MkdirAll	if err := os.MkdirAll(backupsDir(), 0o700); err != nil {
 internal/panel/sitebackup.go	runSiteAutoBackup	Remove	_ = os.Remove(fpath) // #nosec G703 -- fpath 是备份目录 + 面板生成的文件名
@@ -668,8 +668,8 @@ internal/panel/ssl_job.go	loadSSLJob	ReadFile	data, err := os.ReadFile(sslJobPat
 internal/panel/storage.go	pruneDBBackupsTo	ReadDir	dirs, err := os.ReadDir(root)
 internal/panel/storage.go	pruneDBBackupsTo	ReadDir	ents, err := os.ReadDir(sub)
 internal/panel/storage.go	pruneDBBackupsTo	Remove	if err := os.Remove(x.path); err != nil {
-internal/panel/storage.go	pruneSiteBackupsTo	Remove	if err := os.Remove(filepath.Join(backupsDir(), fn)); err != nil {
-internal/panel/storage.go	pruneSiteBackupsTo	Stat	fi, err := os.Stat(filepath.Join(backupsDir(), db.Backups[i].Filename))
+internal/panel/storage.go	pruneSiteBackupsTo	Remove	if err := os.Remove(p); err != nil {
+internal/panel/storage.go	pruneSiteBackupsTo	Stat	fi, err := os.Stat(p)
 internal/panel/store.go		Chmod	_ = os.Chmod(DBPath, 0o600)
 internal/panel/store.go		Remove	_ = os.Remove(tmp)
 internal/panel/store.go		Rename	if err := os.Rename(tmp, DBPath); err != nil {

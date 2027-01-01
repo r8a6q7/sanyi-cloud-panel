@@ -116,7 +116,9 @@ func prunePreRestoreSnapshots(keep int) {
 	drop := map[int]bool{}
 	for _, k := range idx[:len(idx)-keep] {
 		drop[db.Backups[k].ID] = true
-		_ = os.Remove(filepath.Join(backupsDir(), db.Backups[k].Filename))
+		if p, ok := backupArchivePath(db.Backups[k].Filename); ok {
+			_ = os.Remove(p)
+		}
 	}
 	if len(drop) == 0 {
 		return

@@ -383,7 +383,11 @@ func pruneSiteBackupsTo(maxBytes int64) (removed int, freed int64) {
 	var all []cand
 	var total int64
 	for i := range db.Backups {
-		fi, err := os.Stat(filepath.Join(backupsDir(), db.Backups[i].Filename))
+		p, okName := backupArchivePath(db.Backups[i].Filename)
+		if !okName {
+			continue
+		}
+		fi, err := os.Stat(p)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue // 文件已经没了，交给"清理多余包"那套去收拾
 		}
@@ -403,7 +407,11 @@ func pruneSiteBackupsTo(maxBytes int64) (removed int, freed int64) {
 			break
 		}
 		fn := db.Backups[c.idx].Filename
-		if err := os.Remove(filepath.Join(backupsDir(), fn)); err != nil {
+		p, okName := backupArchivePath(fn)
+		if !okName {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
 			continue // 删不掉就留一份，别在台账里记成删了
 		}
 		drop[c.idx] = true

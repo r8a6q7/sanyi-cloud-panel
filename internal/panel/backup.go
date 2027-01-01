@@ -110,7 +110,9 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 	items := []map[string]any{}
 	for _, b := range db.Backups {
 		exists := true
-		if _, err := os.Lstat(filepath.Join(backupsDir(), b.Filename)); err != nil {
+		if p, ok := backupArchivePath(b.Filename); !ok {
+			exists = false
+		} else if _, err := os.Lstat(p); err != nil {
 			exists = false
 		}
 		items = append(items, map[string]any{
@@ -186,7 +188,12 @@ func apiBackupCleanup(w http.ResponseWriter, r *http.Request) {
 	for _, o := range orph {
 		name, _ := o["filename"].(string)
 		size, _ := o["size"].(int64)
-		if err := os.Remove(filepath.Join(backupsDir(), name)); err != nil {
+		p, ok := backupArchivePath(name)
+		if !ok {
+			failed = append(failed, name)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
 			failed = append(failed, name)
 			continue
 		}
@@ -222,7 +229,11 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "没有这条备份", 1)
 		return
 	}
-	archive := filepath.Join(backupsDir(), found.Filename)
+	archive, okName := backupArchivePath(found.Filename)
+	if !okName {
+		failJSON(w, "这条备份的记录里文件名不对劲（可能是旧包恢复带进来的），为防动到备份目录以外的东西，这次不恢复。清理掉这条记录再试", 1)
+		return
+	}
 	if _, err := os.Lstat(archive); err != nil {
 		failJSON(w, "备份文件已经不在了", 1)
 		return
@@ -358,6 +369,12 @@ func apiBackupRestore(w http.ResponseWriter, r *http.Request) {
 		// 不校正，恢复完新建东西就会拿到用过的编号：
 		// 回收站里撞到同名目录直接失败，撞到同名文件就把里面的东西悄悄顶掉。
 		db.resyncSeq()
+		// 台账是包里带进来的：备份文件名、库名都可能带 "../"。
+		// 这些字段之后会被拼进路径，换回台账的当场筛一遍，别等出事。
+		if b1, b2, b3 := sanitizeRestoredLedger(); b1+b2+b3 > 0 {
+			db.logOp(sessionOf(r).Username, "恢复后清理台账",
+				fmt.Sprintf("丢掉 %d 条名字不对的备份记录，%d 个库名不对的库不纳管，%d 条备份计划停用", b1, b2, b3))
+		}
 		// 把当前操作人原样写回去：密码、令牌、管理员身份都不变。
 		// 这样恢复完这个窗口还能接着用，不会刚恢复完就把自己关在外面。
 		if keep != nil {
@@ -430,7 +447,11 @@ func apiBackupDelete(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for i := range db.Backups {
 		if db.Backups[i].ID == id {
-			fp := filepath.Join(backupsDir(), db.Backups[i].Filename)
+			fp, okName := backupArchivePath(db.Backups[i].Filename)
+			if !okName {
+				failJSON(w, "这条备份的记录里文件名不对劲（可能是旧包恢复带进来的），为防动到备份目录以外的东西，先不删。清理掉这条记录即可", 1)
+				return
+			}
 			// 文件删不掉就别把记录抹了，不然列表上没了、盘上还占着，
 			// 用户永远不知道那几 G 跑哪儿去了。
 			if err := os.Remove(fp); err != nil && !os.IsNotExist(err) {
@@ -451,7 +472,11 @@ func apiBackupDownload(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r, "id")
 	for _, b := range db.Backups {
 		if b.ID == id {
-			p := filepath.Join(backupsDir(), b.Filename)
+			p, okName := backupArchivePath(b.Filename)
+			if !okName {
+				failJSON(w, "这条备份的记录里文件名不对劲（可能是旧包恢复带进来的），先不下载", 1)
+				return
+			}
 			if _, err := os.Lstat(p); err != nil {
 				failJSON(w, "备份文件已经不在了", 1)
 				return

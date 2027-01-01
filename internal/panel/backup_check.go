@@ -310,7 +310,11 @@ func apiBackupCheck(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "这是数据库导出的 .sql，不是整站包：恢复请用 phpMyAdmin 导入，或者命令行 source，面板的「试恢复」看不了它", 1)
 		return
 	}
-	archive := filepath.Join(backupsDir(), item.Filename)
+	archive, okName := backupArchivePath(item.Filename)
+	if !okName {
+		failJSON(w, "这条备份的记录里文件名不对劲（可能是旧包恢复带进来的），为防读到备份目录以外的东西，这次不体检。清理掉这条记录即可", 1)
+		return
+	}
 	if _, err := os.Lstat(archive); err != nil {
 		failJSON(w, "备份文件已经不在了（可能被清过），列表上这条点删除就行", 1)
 		return

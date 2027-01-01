@@ -200,7 +200,11 @@ func apiBackupMirrorPush(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, "还没有备份可以推，先做一次备份", 1)
 		return
 	}
-	p := filepath.Join(backupsDir(), name)
+	p, okName := backupArchivePath(name)
+	if !okName {
+		failJSON(w, "最近那条备份记录里的文件名不对劲（可能是旧包恢复带进来的），先不推。清理掉这条记录再试", 1)
+		return
+	}
 	if _, err := os.Stat(p); err != nil {
 		failJSON(w, "最近那份备份文件已经不在本机了（可能被清理过），重新做一次备份再推", 1)
 		return
