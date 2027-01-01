@@ -284,10 +284,8 @@ let ORPHAN_ISO = [];
   const dirs = byKind.tmpdir.length + byKind.logdir.length;
   if (dirs) bits.push("私有临时/日志目录 " + dirs + " 个");
   document.getElementById("iso-body").innerHTML =
-    "机器上还有 <b>" + ORPHAN_ISO.length + "</b> 样东西，台账里已经没有对应的网站了：" +
-    bits.join("；") + "。<br>多半是删站时没清干净、或者从别的机器搬过来的。" +
-    "池留着，PHP 会照它起进程，站都没了还在吃内存；账号留着是个多余的身份。" +
-    "<b>网站文件一个都不动</b>，清完网站照常打开。";
+    "网站已经不在了，机器上还留着 <b>" + ORPHAN_ISO.length + "</b> 样：" + bits.join("；") +
+    "。池留着，PHP 会照它起进程占内存。<b>网站文件不动</b>，清完网站照常打开。";
   box.hidden = false;
 })();
 

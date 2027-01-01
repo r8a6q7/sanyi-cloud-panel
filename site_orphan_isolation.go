@@ -174,11 +174,75 @@ func findOrphanIsolation(known map[string]bool) []orphanIso {
 	return out
 }
 
+// 上次清理时"池文件删了、php-fpm 没重新加载"的那些版本，记一行字下来。
+//
+// 不记的话就有个死结：文件已经删了，页面下次扫也扫不到它，用户再点清理时
+// 没有池可删 → 不会触发 reload → 那份池一直在 php-fpm 内存里跑到下次重启。
+// 用户看到的是"内存一直下不来"，页面上却写着"已清理"。
+var sisoPendingPath = func() string { return filepath.Join(DataDir, "siso-reload-pending") }
+
+// sisoPendingEmpty 空版本（RHEL 系统包那种不分版本的 php-fpm）在文件里写成 "-"，
+// 用空格分隔读回来时空白会被吃掉，得有个占位符。
+const sisoPendingEmpty = "-"
+
+func sisoPendingLoad() map[string]bool {
+	m := map[string]bool{}
+	b, err := os.ReadFile(sisoPendingPath())
+	if err != nil {
+		return m
+	}
+	for _, v := range strings.Fields(string(b)) {
+		if v == sisoPendingEmpty {
+			v = ""
+		}
+		m[v] = true
+	}
+	return m
+}
+
+func sisoPendingSave(m map[string]bool) {
+	if len(m) == 0 {
+		_ = os.Remove(sisoPendingPath())
+		return
+	}
+	var vs []string
+	for v := range m {
+		if v == "" {
+			vs = append(vs, sisoPendingEmpty)
+			continue
+		}
+		vs = append(vs, v)
+	}
+	sort.Strings(vs)
+	_ = os.WriteFile(sisoPendingPath(), []byte(strings.Join(vs, " ")+"\n"), 0o600)
+}
+
+// sisoReloadPending 把上次没 reload 成的补一次。启动时、打开网站页时各给一次机会，
+// 这样用户什么都不用做，下次进来就是对的。
+func sisoReloadPending() int {
+	pending := sisoPendingLoad()
+	if len(pending) == 0 {
+		return 0
+	}
+	failed := map[string]bool{}
+	ok := 0
+	for ver := range pending {
+		if err := sisoReload(ver); err != nil {
+			failed[ver] = true
+			continue
+		}
+		ok++
+	}
+	sisoPendingSave(failed)
+	return ok
+}
+
 // purgeOrphanIsolation 清掉扫出来的这些。顺序是刻意的：
 // 先删池并让 php-fpm 重新加载（池没了那份 worker 才会真的退），再删目录，最后删账号。
 // 反过来先删账号，池还在跑、进程属主还挂着那个 uid，userdel 会说"正在使用"。
 func purgeOrphanIsolation(items []orphanIso) (removed int, kept []string) {
-	vers := map[string]bool{}
+	// 上次没 reload 成的版本先记进来：这次一起补，成功了就从记号里划掉。
+	vers := sisoPendingLoad()
 	users := []string{}
 	for _, it := range items {
 		switch it.Kind {
@@ -199,12 +263,16 @@ func purgeOrphanIsolation(items []orphanIso) (removed int, kept []string) {
 			users = append(users, it.Name)
 		}
 	}
-	// 池删完之后每个受影响版本 reload 一次（不是每删一个 reload 一次）
+	// 池删完之后每个受影响版本 reload 一次（不是每删一个 reload 一次）。
+	// 没 reload 成的记下来，下次（或启动时）补——否则池文件都没了，再点清理也不会触发 reload。
+	failed := map[string]bool{}
 	for ver := range vers {
 		if err := sisoReload(ver); err != nil {
 			kept = append(kept, "php-fpm 没重新加载："+err.Error())
+			failed[ver] = true
 		}
 	}
+	sisoPendingSave(failed)
 	for _, key := range users {
 		if out, code, err := appSvcRun("userdel", sisoUserName(key)); err != nil || code != 0 {
 			kept = append(kept, "账号 "+sisoUserName(key)+"（"+firstLine(out)+"）")
@@ -219,6 +287,9 @@ func purgeOrphanIsolation(items []orphanIso) (removed int, kept []string) {
 func apiSiteOrphanIsolation(w http.ResponseWriter, r *http.Request) {
 	// 不在全局锁里（见 pathSelfLocked）：要扫几个池目录、读一遍 /etc/passwd，
 	// 占着锁就是"打开网站页、全站写请求跟着排队"。
+	// 上次有池删了却没 reload 成的，趁打开页面这一下补一次：
+	// 平时这里是零成本（没记号就直接返回），有事的时候用户什么都不用做就好了。
+	sisoReloadPending()
 	storeMu.RLock()
 	known := sisoKnownKeys()
 	storeMu.RUnlock()

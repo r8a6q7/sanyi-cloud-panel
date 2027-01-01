@@ -136,6 +136,11 @@ func main() {
 	repairSiteConfsOnBoot()
 	// 老版本写的定时任务文件里没有"跑完记个时间"这一句，页面上的上次执行会一直空着。
 	// 启动时统一重写一遍，用户不用挨个点开编辑才恢复。
+	// 上次清理隔离残留时池删了、php-fpm 却没 reload 成的，启动时补一次：
+	// 不补的话那份池会在 php-fpm 内存里一直跑到下次重启。
+	if n := sisoReloadPending(); n > 0 {
+		log.Printf("补上了 %d 个 PHP 版本的重新加载", n)
+	}
 	if n := resyncCronFiles(); n > 0 {
 		log.Printf("已刷新 %d 个系统定时任务文件（补上执行时间记录）", n)
 	}

@@ -39,12 +39,15 @@ func withTempIsoDirs(t *testing.T) (poolBase, tmpRoot, logRoot string) {
 	etcPasswdPath = filepath.Join(root, "passwd")
 	// 系统 nginx 目录也得换掉：默认值是真机 /etc/nginx/conf.d，别让真机上的配置
 	// 影响这里的判断（也免得测试反过来读真机文件）。
+	oldPending := sisoPendingPath
+	sisoPendingPath = func() string { return filepath.Join(root, "siso-reload-pending") }
 	oldSysNginx := systemNginxConfDir
 	systemNginxConfDir = filepath.Join(root, "nginx-sys")
 	_ = os.MkdirAll(systemNginxConfDir, 0o755)
 	t.Cleanup(func() {
 		sisoPoolBasesFn, sisoTmpRoot, sisoLogRoot, etcPasswdPath = oldBases, oldTmp, oldLog, oldPasswd
 		systemNginxConfDir = oldSysNginx
+		sisoPendingPath = oldPending
 	})
 	return poolBase, tmpRoot, logRoot
 }
@@ -259,5 +262,41 @@ func TestAlertSiteOrphans(t *testing.T) {
 	db.Sites = []Site{{ID: 1, Name: "gone"}}
 	if got := alertSiteOrphans(); len(got) != 0 {
 		t.Fatalf("台账里的站不该报，实际：%+v", got)
+	}
+}
+
+// 池删了、reload 没成：必须记下版本，否则再点清理时没有池可删、也就不会再 reload，
+// 那份池会一直在 php-fpm 内存里跑到下次重启（页面上却写着"已清理"）。
+func TestPurgeOrphanIsolationRemembersFailedReload(t *testing.T) {
+	poolBase, _, _ := withTempIsoDirs(t)
+	pool := filepath.Join(poolBase, "sanyi-gone.conf")
+	isoWrite(t, pool, "[pool]\n")
+	// 第一次：reload 失败
+	withFakeSvc(t, true, func(args ...string) (string, int, error) {
+		return "Job for php-fpm.service failed", 1, nil
+	}, nil)
+	items := []orphanIso{{Kind: "pool", Name: "gone", Path: pool, Ver: "8.3"}}
+	removed, kept := purgeOrphanIsolation(items)
+	if removed != 1 || len(kept) == 0 {
+		t.Fatalf("该说清掉了但没 reload 成，实际 removed=%d kept=%v", removed, kept)
+	}
+	if !sisoPendingLoad()["8.3"] {
+		t.Fatalf("没把失败的版本记下来，下次就补不上了")
+	}
+	// 再点清理：池文件已经不在，没有池可删，但记号里的版本还要再补一次
+	withFakeSvc(t, true, nil, nil)
+	sisoReloadPending()
+	if len(sisoPendingLoad()) != 0 {
+		t.Fatalf("补成功之后该把记号清掉，实际 %v", sisoPendingLoad())
+	}
+}
+
+// 空版本（RHEL 系统包那种不分版本的 php-fpm）在记号文件里不能被空格吃掉。
+func TestPendingReloadEmptyVersionRoundTrip(t *testing.T) {
+	withTempIsoDirs(t)
+	sisoPendingSave(map[string]bool{"": true, "8.3": true})
+	got := sisoPendingLoad()
+	if !got[""] || !got["8.3"] {
+		t.Fatalf("空版本和 8.3 都该留得住，实际 %v", got)
 	}
 }
