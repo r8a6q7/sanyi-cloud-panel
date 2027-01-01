@@ -90,3 +90,37 @@ func TestPurgeExpiredRemovesWhenOk(t *testing.T) {
 		t.Fatal("台账清了，磁盘上还留着")
 	}
 }
+
+// 磁盘上有一份、台账里没有的回收站条目：页面上永远看不到，也不会被
+// 30 天到期清理碰到（清理只认台账）。必须能被列出来、也能一键清掉。
+func TestOrphanTrashDetectAndPurge(t *testing.T) {
+	trashEnv(t, "known")
+	// 多造两个"台账里没有"的条目，编号跟已有的错开
+	for _, id := range []int{901, 902} {
+		p := trashItemPath(id)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "x.bin"), []byte("12345"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, bytes := orphanTrashStats()
+	if len(ids) != 2 || ids[0] != 901 || ids[1] != 902 {
+		t.Fatalf("孤儿没认出来：%v", ids)
+	}
+	if bytes != 10 {
+		t.Fatalf("孤儿占用算错了：%d", bytes)
+	}
+	removed, freed := purgeOrphanTrash()
+	if removed != 2 || freed != 10 {
+		t.Fatalf("清理结果不对：removed=%d freed=%d", removed, freed)
+	}
+	// 台账里那条不许被碰到
+	if _, err := os.Stat(trashItemPath(1)); err != nil {
+		t.Fatal("有台账的条目被误删了")
+	}
+	if len(orphanTrashItems()) != 0 {
+		t.Fatal("清完还剩孤儿")
+	}
+}

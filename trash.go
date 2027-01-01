@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -184,19 +185,37 @@ func purgeTrash(id int) error {
 // 磁盘上占着空间、页面里再也看不到、也没法再删的隐形垃圾。
 // 返回清掉的条数，以及没清掉的条目名。
 func emptyTrash() (int, []string) {
+	// 这条请求不在全局锁里跑（见 pathSelfLocked 的注释：回收站几个 G，
+	// 占着写锁删就是全站陪着等）。所以锁自己拿，而且要分两段：
+	// 删文件在锁外，改内存台账在写锁里。
+	storeMu.RLock()
+	snapshot := make([]TrashItem, len(db.Trash))
+	copy(snapshot, db.Trash)
+	storeMu.RUnlock()
+
 	removed := 0
 	var keptNames []string
-	keep := make([]TrashItem, 0, len(db.Trash))
-	for _, item := range db.Trash {
+	gone := make(map[int]bool, len(snapshot))
+	for _, item := range snapshot {
 		if err := trashRemoveAll(trashItemPath(item.ID)); err != nil {
 			keptNames = append(keptNames, item.Name)
-			keep = append(keep, item)
 			continue
 		}
+		gone[item.ID] = true
 		removed++
+	}
+
+	storeMu.Lock()
+	// 只摘掉真删干净的那些：删的这一两秒里可能有新东西进回收站，不能一起抹掉。
+	keep := make([]TrashItem, 0, len(db.Trash))
+	for _, it := range db.Trash {
+		if !gone[it.ID] {
+			keep = append(keep, it)
+		}
 	}
 	db.Trash = keep
 	db.save()
+	storeMu.Unlock()
 	return removed, keptNames
 }
 
@@ -245,6 +264,63 @@ func purgeExpiredTrash() {
 		db.Trash = keep
 		db.save()
 	}
+}
+
+// orphanTrashItems 扫回收站目录，找出"磁盘上有、台账里没有"的条目。
+//
+// 这类东西是怎么来的：跨盘搬运拷完、写台账之前被打断；或者从旧备份恢复了
+// store.json，台账退回上一版。它们的共同点是——页面上完全看不到，
+// 也不会被「30 天到期自动清」碰到（清理只认台账），只会一直占着磁盘。
+// 不自动删：那可能是用户还想还原的东西，所以只列出来，让用户自己点。
+// 调用方必须持有 storeMu（读锁即可）：这里要读 db.Trash。
+func orphanTrashItems() []int {
+	ents, err := os.ReadDir(trashRoot())
+	if err != nil {
+		return nil
+	}
+	known := make(map[int]bool, len(db.Trash))
+	for _, t := range db.Trash {
+		known[t.ID] = true
+	}
+	var out []int
+	for _, e := range ents {
+		name := e.Name()
+		if name == "" || strings.Trim(name, "0123456789") != "" {
+			continue // 不是本程序建的条目（回收站根下只该有纯数字编号）
+		}
+		id, err := strconv.Atoi(name)
+		if err != nil || known[id] {
+			continue
+		}
+		out = append(out, id)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// orphantrashStats 孤儿条目一共多大、有哪些（名字只做展示，最多给 20 个）。
+func orphanTrashStats() (ids []int, bytes int64) {
+	ids = orphanTrashItems()
+	for _, id := range ids {
+		bytes += dirSize(trashItemPath(id))
+	}
+	return ids, bytes
+}
+
+// purgeOrphanTrash 清掉孤儿条目，返回清掉的条数与释放的字节。
+// 删不掉的留在磁盘上（不计入释放量），下次再点还会看到。
+func purgeOrphanTrash() (removed int, freed int64) {
+	for _, id := range orphanTrashItems() {
+		p := trashItemPath(id)
+		size := dirSize(p)
+		if err := trashRemoveAll(p); err != nil {
+			log.Printf("回收站：孤儿条目 %d 没清掉：%v", id, err)
+			continue
+		}
+		removed++
+		freed += size
+	}
+	return removed, freed
 }
 
 // ---------- 跨盘搬运工具 ----------
@@ -339,7 +415,21 @@ func apiTrashList(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, row)
 	}
-	okJSON(w, map[string]any{"items": items, "keep_days": trashKeepDays}, "")
+	ids, obytes := orphanTrashStats()
+	orphanNames := make([]string, 0, len(ids))
+	for i, id := range ids {
+		if i >= 20 {
+			break
+		}
+		orphanNames = append(orphanNames, itoa(id))
+	}
+	okJSON(w, map[string]any{
+		"items":     items,
+		"keep_days": trashKeepDays,
+		"orphans": map[string]any{
+			"count": len(ids), "bytes": obytes, "size_str": humanSize(obytes), "names": orphanNames,
+		},
+	}, "")
 }
 
 func apiTrashRestore(w http.ResponseWriter, r *http.Request) {
@@ -397,7 +487,11 @@ func apiTrashPurge(w http.ResponseWriter, r *http.Request) {
 
 func apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 	removed, kept := emptyTrash()
+	// 这条路径不在外层锁里跑，记账自己拿写锁
+	storeMu.Lock()
 	db.logOp(sessionOf(r).Username, "清空回收站", itoa(removed)+" 条")
+	db.save()
+	storeMu.Unlock()
 	if len(kept) > 0 {
 		okJSON(w, map[string]any{"removed": removed, "kept": len(kept)},
 			fmt.Sprintf("清掉了 %d 条，还有 %d 条删不掉（%s）。它们还在占磁盘，通常是文件正被别的程序占用或权限不对，过一会儿再点一次",
@@ -405,6 +499,22 @@ func apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	okJSON(w, nil, "回收站已清空")
+}
+
+// apiTrashPurgeOrphans 清掉"磁盘上有、台账里没有"的回收站条目。
+// 页面上完全看不到它们，只有这里能收走，否则它们会一直占着磁盘。
+func apiTrashPurgeOrphans(w http.ResponseWriter, r *http.Request) {
+	removed, freed := purgeOrphanTrash()
+	storeMu.Lock()
+	db.logOp(sessionOf(r).Username, "清理回收站里的无记录文件", itoa(removed)+" 项 "+humanSize(freed))
+	db.save()
+	storeMu.Unlock()
+	if removed == 0 {
+		okJSON(w, nil, "没有需要清理的了（刚才看到的那几项可能已经删掉了）")
+		return
+	}
+	okJSON(w, map[string]any{"removed": removed, "freed": freed, "freed_str": humanSize(freed)},
+		"清掉了 "+itoa(removed)+" 项，腾出 "+humanSize(freed))
 }
 
 // simpleAccessURL 不带请求上下文时拼一个访问地址（还原站点后用来说"打开哪看"）。

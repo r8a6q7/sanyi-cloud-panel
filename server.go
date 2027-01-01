@@ -623,6 +623,11 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/alerts/scan" {
 		return true
 	}
+	// 清空回收站 / 清回收站里没记录的那堆：可能删几个 G，占着写锁就是全站陪着等。
+	// handler 删文件在锁外，改台账自己拿一小段写锁。
+	if method == http.MethodPost && (path == "/api/trash/empty" || path == "/api/trash/orphans/purge") {
+		return true
+	}
 	// 停用野站配置：改名 + nginx -t + reload 三段都在锁外，读锁只扫一眼台账、
 	// 写锁只记一条日志。以前整段占着写锁，孤儿多的时候全站陪着排队。
 	if method == http.MethodPost && path == "/api/sites/orphans/disable" {
@@ -1265,6 +1270,7 @@ func newServer() *http.ServeMux {
 	// API - 回收站
 	mux.HandleFunc("GET /api/trash", apiAuth(adminOnly(apiTrashList)))
 	mux.HandleFunc("POST /api/trash/empty", apiAuth(adminOnly(apiTrashEmpty)))
+	mux.HandleFunc("POST /api/trash/orphans/purge", apiAuth(adminOnly(apiTrashPurgeOrphans)))
 	mux.HandleFunc("POST /api/trash/{id}/restore", apiAuth(adminOnly(apiTrashRestore)))
 	mux.HandleFunc("POST /api/trash/{id}/purge", apiAuth(adminOnly(apiTrashPurge)))
 

@@ -13,6 +13,18 @@
   超过 30 天会自动清掉，想马上腾地方就点「彻底删除」。
   </div>
 </details>
+<div class="card" id="orphan-card" hidden>
+  <div class="card-body">
+    <div class="ops justify-end">
+      <div>
+        <b>服务器上还有 <span id="orphan-count">0</span> 样东西没有记录</b>（共 <span id="orphan-size">0 B</span>）：
+        它们占着磁盘，但这里看不到也没法还原——多半是从旧备份恢复过一次，或者删到一半被中断了。
+        <span class="text-muted">编号：<span id="orphan-names" class="mono"></span></span>
+      </div>
+      <button class="btn btn-sm btn-danger" onclick="purgeOrphans()">清掉这些</button>
+    </div>
+  </div>
+</div>
 <div class="card">
   <div class="card-body">
     <div class="table-wrap">
@@ -38,6 +50,16 @@ async function loadTrash() {
   try {
     const d = await Sanyi.api("/api/trash");
     const tbody = document.getElementById("trash-body");
+    const oc = document.getElementById("orphan-card");
+    const or = d.orphans || {};
+    if (or.count > 0) {
+      oc.hidden = false;
+      document.getElementById("orphan-count").textContent = or.count;
+      document.getElementById("orphan-size").textContent = or.size_str || "0 B";
+      document.getElementById("orphan-names").textContent = (or.names || []).join("、") + (or.count > (or.names || []).length ? " …" : "");
+    } else {
+      oc.hidden = true;
+    }
     tbody.innerHTML = "";
     if (!d.items.length) {
       tbody.innerHTML = `<tr><td colspan="5"><div class="empty"><p>回收站是空的</p></div></td></tr>`;
@@ -84,6 +106,18 @@ document.getElementById("trash-body").addEventListener("click", async (ev) => {
     } catch (e) { Sanyi.toast(e.message, "error"); }
   }
 });
+
+async function purgeOrphans() {
+  const ok = await Sanyi.confirmDialog({
+    title: "清掉没记录的那些",
+    message: "这些是服务器上还留着、但回收站里已经没有记录的东西，删了还原不回来。确定清掉吗？",
+  });
+  if (!ok) return;
+  try {
+    const d = await Sanyi.api("/api/trash/orphans/purge", "POST");
+    Sanyi.toast(d.msg || "清掉了"); loadTrash();
+  } catch (e) { Sanyi.toast(e.message, "error"); }
+}
 
 async function emptyTrash() {
   const ok = await Sanyi.confirmDialog({
