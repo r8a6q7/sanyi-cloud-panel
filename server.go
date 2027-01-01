@@ -654,6 +654,12 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/sites/orphans/dirs/purge" {
 		return true
 	}
+	// 站点隔离的残留（池文件、专用账号、私有目录）：要扫几个池目录、读一遍 /etc/passwd，
+	// 清的时候还要 userdel + reload php-fpm，都是外部动作。台账只抄一眼，活全在锁外。
+	if (method == http.MethodGet && path == "/api/sites/orphans/isolation") ||
+		(method == http.MethodPost && path == "/api/sites/orphans/isolation/purge") {
+		return true
+	}
 	// 应用托管里的孤儿服务：每个单元都要问 systemd、查账号，清的时候还要 stop/disable/userdel，
 	// 单元多就是好几秒。台账只抄一眼，活全在锁外。
 	if (method == http.MethodGet && path == "/api/apps/orphans") ||
@@ -1390,6 +1396,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/sites/orphans/disable", apiAuth(adminOnly(apiSiteOrphansDisable)))
 	mux.HandleFunc("GET /api/sites/orphans/dirs", apiAuth(adminOnly(apiSiteOrphanDirs)))
 	mux.HandleFunc("POST /api/sites/orphans/dirs/purge", apiAuth(adminOnly(apiSiteOrphanDirsPurge)))
+	mux.HandleFunc("GET /api/sites/orphans/isolation", apiAuth(adminOnly(apiSiteOrphanIsolation)))
+	mux.HandleFunc("POST /api/sites/orphans/isolation/purge", apiAuth(adminOnly(apiSiteOrphanIsolationPurge)))
 	mux.HandleFunc("POST /api/ssl/{id}/renew", apiAuth(anyRole(apiSSLRenew)))
 	mux.HandleFunc("POST /api/ssl/{id}/sync-names", apiAuth(adminOnly(apiSSLSyncNames)))
 

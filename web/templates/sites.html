@@ -46,6 +46,17 @@
     <button class="btn btn-sm" onclick="document.getElementById('odir-tip').hidden = true">先不管</button>
   </div>
 </div>
+<!-- 站点隔离（独立运行身份）在系统里留的三样：池文件、专用账号、私有临时/日志目录。
+     删站时会一起收，但会收不干净：池被占着删不掉、整目录搬过机器、建站半途失败。
+     池留着最要紧——php-fpm 照它起 worker，站都没了还在吃内存。 -->
+<div id="iso-tip" class="hint-box hint-warn" hidden>
+  <b>有独立运行的东西没跟着站一起清掉</b>
+  <div id="iso-body" class="help-text"></div>
+  <div class="mt-3">
+    <button class="btn btn-sm btn-danger" onclick="purgeOrphanIso(this)">清掉这些</button>
+    <button class="btn btn-sm" onclick="document.getElementById('iso-tip').hidden = true">先不管</button>
+  </div>
+</div>
 {{end}}
 <details class="fold">
   <summary><b class="nowrap">这一页怎么用</b>建站两步；手上有一整页网页代码可以直接粘贴建站</summary>
@@ -252,6 +263,51 @@ let ORPHAN_DIRS = [];
     "万一是自己放的旧文件，先点「先不管」进去看一眼。";
   box.hidden = false;
 })();
+
+// 站点隔离留下的没主东西：池文件、专用账号、私有目录。
+// 站已经不在台账里了，这几样还在机器上——池是会真起进程的，不只是占块地方。
+let ORPHAN_ISO = [];
+(async function () {
+  const box = document.getElementById("iso-tip");
+  if (!box) return;
+  let d;
+  try { d = await Sanyi.api("/api/sites/orphans/isolation"); } catch (e) { return; }
+  ORPHAN_ISO = (d && d.items) || [];
+  if (!ORPHAN_ISO.length) return;
+  const byKind = { pool: [], user: [], tmpdir: [], logdir: [] };
+  ORPHAN_ISO.forEach((x) => { (byKind[x.kind] || []).push(x.name); });
+  const bits = [];
+  if (byKind.pool.length) bits.push("独立运行的池文件 " + byKind.pool.length + " 个（" +
+    byKind.pool.slice(0, 4).map((x) => Sanyi.esc(x)).join("、") + "）");
+  if (byKind.user.length) bits.push("专用账号 " + byKind.user.length + " 个（" +
+    byKind.user.slice(0, 4).map((x) => "sw_" + Sanyi.esc(x)).join("、") + "）");
+  const dirs = byKind.tmpdir.length + byKind.logdir.length;
+  if (dirs) bits.push("私有临时/日志目录 " + dirs + " 个");
+  document.getElementById("iso-body").innerHTML =
+    "机器上还有 <b>" + ORPHAN_ISO.length + "</b> 样东西，台账里已经没有对应的网站了：" +
+    bits.join("；") + "。<br>多半是删站时没清干净、或者从别的机器搬过来的。" +
+    "池留着，PHP 会照它起进程，站都没了还在吃内存；账号留着是个多余的身份。" +
+    "<b>网站文件一个都不动</b>，清完网站照常打开。";
+  box.hidden = false;
+})();
+
+async function purgeOrphanIso(btn) {
+  if (!(await Sanyi.confirmDialog({
+    title: "清掉这些",
+    message: "要把上面这些池文件、专用账号、私有目录一起清掉，然后让 PHP 重新加载一次。" +
+      "<b>网站文件不动</b>，站上的内容都在。",
+    okText: "清掉", danger: true,
+  }))) return;
+  btn.disabled = true;
+  try {
+    const r = await Sanyi.api("/api/sites/orphans/isolation/purge", "POST", {}, { "X-Sanyi-Confirm": "1" });
+    Sanyi.toast((r && r.msg) || "清完了", "success");
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    Sanyi.toast(e.message, "error");
+    btn.disabled = false;
+  }
+}
 
 async function purgeOrphanDirs(btn) {
   const names = ORPHAN_DIRS.slice(0, 5).map((x) => Sanyi.esc(x.name)).join("、") +

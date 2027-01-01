@@ -271,6 +271,8 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/sites/orphans/dirs` | 列出网站目录里台账没有对应站点/应用的东西（重装、搬站、手删目录之后留下的）：`items` 每项给 `name`/`path`/`is_dir`/`size`/`size_str`/`entries`，按占用从大到小排；面板自己的 `.sanyi-*` 目录不算 |
 | `POST /api/sites/orphans/dirs/purge` | 把上面列出的这些删掉（**真删，删了找不回来**，备份里也没有）。删之前会再确认一次台账，刚被登记成站点的会跳过；回 `removed`/`freed`，删不掉的会点名 |
 | `POST /api/sites/orphans/disable` | 把这些配置改名成 `.off-时间戳`（**不删文件**，随时能改回来），再校验、重载 nginx；返回 `moved` 和 `files` |
+| `GET /api/sites/orphans/isolation` | 列出站点隔离留下、台账已经不认的三样东西：独立运行池文件、专用账号 `sw_*`、私有临时/日志目录。`items` 每项 `kind`（`pool`/`user`/`tmpdir`/`logdir`）/`name`（站名变成系统名后的键）/`path`/`ver`。共享身份账号 `sw_shared` 和台账里还有的站一律不算 |
+| `POST /api/sites/orphans/isolation/purge` | 先删池文件并让对应版本的 php-fpm 重新加载，再删私有目录，最后删账号（顺序反了 `userdel` 会说正在使用）；回 `removed`，清不掉的会点名。**网站文件不动** |
 
 `disable` 要改系统 nginx 里的文件，所以走系统操作保护那三档：「只看不动」直接回错误码 1；
 「改前确认」第一次回 `code=2`，带上 `X-Sanyi-Confirm: 1` 再来才动手，并在操作日志里留一条「确认系统改动」。
