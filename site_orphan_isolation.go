@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // orphanIso 一样没主的东西。Name 是"站名变成系统名之后"的那个键
@@ -181,6 +182,11 @@ func findOrphanIsolation(known map[string]bool) []orphanIso {
 // 用户看到的是"内存一直下不来"，页面上却写着"已清理"。
 var sisoPendingPath = func() string { return filepath.Join(DataDir, "siso-reload-pending") }
 
+// 记号文件是"读—重载—写回"，不是原子操作：两个标签页同时打开、或者启动补做撞上
+// 用户点清理，两边各读一次、各写一次，后写的会把先写的覆盖掉——该留的记号被抹掉，
+// 那份池就又跑到下次重启。一把互斥锁，这两个入口本来就很闲，等着不亏。
+var sisoPendingMu sync.Mutex
+
 // sisoPendingEmpty 空版本（RHEL 系统包那种不分版本的 php-fpm）在文件里写成 "-"，
 // 用空格分隔读回来时空白会被吃掉，得有个占位符。
 const sisoPendingEmpty = "-"
@@ -220,6 +226,8 @@ func sisoPendingSave(m map[string]bool) {
 // sisoReloadPending 把上次没 reload 成的补一次。启动时、打开网站页时各给一次机会，
 // 这样用户什么都不用做，下次进来就是对的。
 func sisoReloadPending() int {
+	sisoPendingMu.Lock()
+	defer sisoPendingMu.Unlock()
 	pending := sisoPendingLoad()
 	if len(pending) == 0 {
 		return 0
@@ -241,6 +249,9 @@ func sisoReloadPending() int {
 // 先删池并让 php-fpm 重新加载（池没了那份 worker 才会真的退），再删目录，最后删账号。
 // 反过来先删账号，池还在跑、进程属主还挂着那个 uid，userdel 会说"正在使用"。
 func purgeOrphanIsolation(items []orphanIso) (removed int, kept []string) {
+	// 整段跟「补做 reload」互斥：两边都会读记号、写记号，交叉起来会互相覆盖。
+	sisoPendingMu.Lock()
+	defer sisoPendingMu.Unlock()
 	// 上次没 reload 成的版本先记进来：这次一起补，成功了就从记号里划掉。
 	vers := sisoPendingLoad()
 	users := []string{}

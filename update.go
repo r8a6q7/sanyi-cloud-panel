@@ -55,6 +55,8 @@ var (
 	updateServiceUnit = detectServiceUnit
 	updateStartUnit   = startUpgradeUnit
 	updateGeteuid     = os.Geteuid
+	updateSelfBinary  = selfBinaryPath
+	updateUnitDir     = "/etc/systemd/system"
 )
 
 // updateRelease 两个平台字段名不一样，都收下，取值时按可用性挑。
@@ -393,6 +395,82 @@ func detectServiceUnit() string {
 	return ""
 }
 
+// selfBinaryPath 面板程序自己的真实路径（跟随软链）。
+func selfBinaryPath() string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return ""
+	}
+	if p, err2 := filepath.EvalSymlinks(exe); err2 == nil {
+		return p
+	}
+	return exe
+}
+
+// unitExecStart 从 unit 文件里读出它要拉起来的那个程序。
+//
+// 只认第一行 ExecStart：面板是长驻主进程，不会写成多命令的 oneshot。
+// 读不出来（文件不在、没这一行、写法认不得）一律返回空——调用方把空当成"判不出来"，
+// 保持原来的行为，不因为解析不出就拦住用户升级。
+func unitExecStart(name string) string {
+	b, err := os.ReadFile(filepath.Join(updateUnitDir, name+".service"))
+	if err != nil {
+		return ""
+	}
+	for _, ln := range strings.Split(string(b), "\n") {
+		ln = strings.TrimSpace(ln)
+		if !strings.HasPrefix(ln, "ExecStart=") {
+			continue
+		}
+		v := strings.TrimSpace(strings.TrimPrefix(ln, "ExecStart="))
+		v = strings.TrimPrefix(v, "-") // ExecStart=-/path：失败也不管
+		if v == "" {
+			return ""
+		}
+		if strings.HasPrefix(v, "\"") {
+			if i := strings.Index(v[1:], "\""); i >= 0 {
+				return v[1 : 1+i]
+			}
+			return ""
+		}
+		if f := strings.Fields(v); len(f) > 0 {
+			return f[0]
+		}
+		return ""
+	}
+	return ""
+}
+
+// sameBinary 两个路径是不是同一个文件（软链、相对写法都拉平了再比）。
+func sameBinary(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, ea := filepath.EvalSymlinks(a)
+	rb, eb := filepath.EvalSymlinks(b)
+	return ea == nil && eb == nil && ra == rb
+}
+
+// updateBinaryMismatch 现在跑的这个程序，跟系统服务要拉起来的那个是不是同一个文件。
+//
+// 为什么必须拦：自动升级换的是"当前进程那个文件"（os.Executable），换完靠
+// `systemctl restart <服务>` 把它拉起来。两边不是同一个文件时，新程序换到了 A、
+// 服务却从 B 启动——用户点完看到"升级成功"，版本号一点没变，还以为升级坏了。
+// 返回空串 = 一致，或者判不出来（读不到 unit、拿不到自身路径）。
+func updateBinaryMismatch(svc string) string {
+	self := updateSelfBinary()
+	if self == "" {
+		return ""
+	}
+	want := unitExecStart(svc)
+	if want == "" || sameBinary(want, self) {
+		return ""
+	}
+	return "面板现在跑的是「" + self + "」，但系统服务「" + svc + ".service」里写的是「" + want +
+		"」。自动升级会把新程序换到前者，重启后拉起来的却是后者——你会看到「升级成功、版本没变」。" +
+		"先按《使用说明书》把服务里的程序路径改一致，再升级；或者走「手动升级」那一节"
+}
+
 func unitLoaded(name string) bool {
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		return false
@@ -562,6 +640,13 @@ func apiUpdateApply(w http.ResponseWriter, r *http.Request) {
 	svc := updateServiceUnit()
 	if svc == "" {
 		failJSON(w, "这台面板不是 systemd 管的（或者服务名认不出来）。换完程序没人把它拉起来，会直接失联，所以不敢自动换。请照《使用说明书》里「手动升级」那一节做", 1)
+		return
+	}
+
+	// 两边不是同一个文件就先停手：下载、换文件、重启都做了，结果跑的还是旧程序，
+	// 用户只会看到"升级成功、版本没变"。放在查版本、下载之前，省得白下几十兆。
+	if why := updateBinaryMismatch(svc); why != "" {
+		failJSON(w, why, 1)
 		return
 	}
 

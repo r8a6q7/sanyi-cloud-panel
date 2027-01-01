@@ -273,7 +273,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `POST /api/sites/orphans/disable` | 把这些配置改名成 `.off-时间戳`（**不删文件**，随时能改回来），再校验、重载 nginx；返回 `moved` 和 `files` |
 | `GET /api/cron/orphans` | 列出系统里还在、台账已经没有对应任务的定时片段（`/etc/cron.d/sanyi-cron-<id>`）：`items` 每项 `id`/`path`/`timing`/`command`，另有 `dir`。只认面板自己写的那些（文件名前缀 + 文件头那句话都对得上），别人放的不碰 |
 | `POST /api/cron/orphans/purge` | 删掉这些片段和它们的「上次执行」小文件；删不掉会点名（cron 还在照它跑）。回 `removed` |
-| `GET /api/sites/orphans/isolation` | 列出站点隔离留下、台账已经不认的三样东西：独立运行池文件、专用账号 `sw_*`、私有临时/日志目录。`items` 每项 `kind`（`pool`/`user`/`tmpdir`/`logdir`）/`name`（站名变成系统名后的键）/`path`/`ver`。共享身份账号 `sw_shared` 和台账里还有的站一律不算 |
+| `GET /api/sites/orphans/isolation` | 列出站点隔离留下、台账已经不认的三样东西：独立运行池文件、专用账号 `sw_*`、私有临时/日志目录。`items` 每项 `kind`（`pool`/`user`/`tmpdir`/`logdir`）/`name`（站名变成系统名后的键）/`path`/`ver`。共享身份账号 `sw_shared` 和台账里还有的站一律不算。另外：上一次清理时池删了、php-fpm 却没重新加载成的，调这个接口会顺手补一次（没有待补的时候什么都不做） |
 | `POST /api/sites/orphans/isolation/purge` | 先删池文件并让对应版本的 php-fpm 重新加载，再删私有目录，最后删账号（顺序反了 `userdel` 会说正在使用）；回 `removed`，清不掉的会点名。**网站文件不动** |
 
 `disable` 要改系统 nginx 里的文件，所以走系统操作保护那三档：「只看不动」直接回错误码 1；
