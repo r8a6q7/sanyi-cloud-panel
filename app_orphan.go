@@ -37,7 +37,11 @@ type orphanAppSvc struct {
 	Enabled bool   `json:"enabled"`
 	// InLedger 这个应用在台账里还在，只是设置成了"自己跑"。这种也不算正常：
 	// 单元还在开机就会被拉起来，跟"面板不管它"是两回事。
-	InLedger   bool   `json:"in_ledger"`
+	InLedger bool `json:"in_ledger"`
+	// Dangling 单元文件已经不在了、只剩开机自启的那条软链。
+	// 这种 systemd 在开机时会按软链去加载，找不到文件就报一条失败；页面上从来没人管。
+	Dangling   bool   `json:"dangling"`
+	Link       string `json:"link,omitempty"`
 	User       string `json:"user"`
 	UserExists bool   `json:"user_exists"`
 }
@@ -77,6 +81,12 @@ func appSvcUserExists(name string) bool {
 
 // findOrphanAppSvcs 扫单元目录，挑出不该有的那些。纯扫盘 + 问 systemd，不读台账，
 // 所以可以在锁外慢慢来。
+//
+// 两支都要扫：
+//   - 目录里的单元文件本体（删应用没卸干净、搬机器搬过来的）
+//   - *.wants / *.requires 里的开机自启软链（`systemctl enable` 建的就是它）。
+//     单元文件被手工删掉、disable 又没跑成的时候，软链会留在那儿——开机时 systemd
+//     按它去加载、找不到文件就报一条失败，页面上什么也看不见。
 func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
 	dir := appSvcUnitDir()
 	ents, err := os.ReadDir(dir)
@@ -84,6 +94,7 @@ func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
 		return nil
 	}
 	out := []orphanAppSvc{}
+	seen := map[string]bool{}
 	for _, e := range ents {
 		n := e.Name()
 		if e.IsDir() || !strings.HasPrefix(n, appSvcPrefix) || !strings.HasSuffix(n, appSvcSuffix) {
@@ -106,9 +117,56 @@ func findOrphanAppSvcs(scope appOrphanScope) []orphanAppSvc {
 		it.Running = st.Sub == "running"
 		it.Enabled = st.Enabled
 		it.UserExists = appSvcUserExists(name)
+		seen[name] = true
 		out = append(out, it)
 	}
+	out = append(out, findAppSvcsLooseLinks(dir, scope, seen)...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// findAppSvcsLooseLinks 找"单元文件已经不在、开机自启的软链还在"的那些。
+// seen 是上一支已经列过的名字：本体在的走上面那条路（disable 会顺手删软链），这里不重复。
+func findAppSvcsLooseLinks(dir string, scope appOrphanScope, seen map[string]bool) []orphanAppSvc {
+	var out []orphanAppSvc
+	dirs, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, d := range dirs {
+		if !d.IsDir() {
+			continue
+		}
+		dn := d.Name()
+		if !strings.HasSuffix(dn, ".wants") && !strings.HasSuffix(dn, ".requires") {
+			continue
+		}
+		wd := filepath.Join(dir, dn)
+		links, lerr := os.ReadDir(wd)
+		if lerr != nil {
+			continue
+		}
+		for _, le := range links {
+			n := le.Name()
+			if !strings.HasPrefix(n, appSvcPrefix) || !strings.HasSuffix(n, appSvcSuffix) {
+				continue
+			}
+			name := strings.TrimSuffix(strings.TrimPrefix(n, appSvcPrefix), appSvcSuffix)
+			if name == "" || scope.svc[name] || seen[name] {
+				continue
+			}
+			// 本体在的话上面已经列出来了，这里别再报一遍
+			if _, serr := os.Stat(appSvcUnitPathFn(name)); serr == nil {
+				continue
+			}
+			seen[name] = true
+			out = append(out, orphanAppSvc{
+				Name: name, Unit: n, Link: filepath.Join(wd, n), Dangling: true,
+				Active: "unknown", InLedger: scope.all[name],
+				User: appSvcUserName(name), UserExists: appSvcUserExists(name),
+			})
+		}
+	}
 	return out
 }
 
@@ -123,6 +181,23 @@ func appSvcPurgeOrphan(name string) error {
 	}
 	if err := os.Remove(appSvcUnitPathFn(name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("单元文件没删掉")
+	}
+	appSvcRemoveUser(name)
+	return nil
+}
+
+// appSvcDropDangling 单元文件已经不在了，只剩开机自启的那条软链。
+// stop / disable 对不存在的单元没意义（disable 反而会报错说单元不存在），
+// 所以只删软链、让 systemd 重新读一遍、把专用账号收走。
+func appSvcDropDangling(name, link string) error {
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("开机自启的链接没删掉")
+	}
+	if appSvcSystemdReady() {
+		_, _, _ = appSvcSystemctl("daemon-reload")
+		// 单元没加载过，reset-failed 多半什么也不做；留着是因为它万一在失败列表里挂着，
+		// 不清就会一直在 `systemctl --failed` 上闪。
+		_, _, _ = appSvcSystemctl("reset-failed", appSvcUnitName(name))
 	}
 	appSvcRemoveUser(name)
 	return nil
@@ -159,7 +234,14 @@ func apiAppOrphansPurge(w http.ResponseWriter, r *http.Request) {
 		if nowWanted {
 			continue
 		}
-		if err := appSvcPurgeOrphan(it.Name); err != nil {
+		var err error
+		if it.Dangling {
+			// 单元文件已经不在，只剩开机自启的软链：停也没得停，只删链接
+			err = appSvcDropDangling(it.Name, it.Link)
+		} else {
+			err = appSvcPurgeOrphan(it.Name)
+		}
+		if err != nil {
 			kept = append(kept, it.Name+"（"+err.Error()+"）")
 			continue
 		}

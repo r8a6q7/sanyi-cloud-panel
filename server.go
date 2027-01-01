@@ -656,7 +656,8 @@ func pathSelfLocked(method, path string) bool {
 	}
 	// 应用托管里的孤儿服务：每个单元都要问 systemd、查账号，清的时候还要 stop/disable/userdel，
 	// 单元多就是好几秒。台账只抄一眼，活全在锁外。
-	if path == "/api/apps/orphans" || path == "/api/apps/orphans/purge" {
+	if (method == http.MethodGet && path == "/api/apps/orphans") ||
+		(method == http.MethodPost && path == "/api/apps/orphans/purge") {
 		return true
 	}
 	// 停用野站配置：改名 + nginx -t + reload 三段都在锁外，读锁只扫一眼台账、

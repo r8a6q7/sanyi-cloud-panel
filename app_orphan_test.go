@@ -174,6 +174,69 @@ func TestPurgeOrphanWithoutSystemdStillRemovesFile(t *testing.T) {
 	}
 }
 
+// 单元文件被手工删了、disable 又没跑成：只剩一条开机自启的软链。
+// 这种开机时 systemd 按它去加载、找不到文件就报一条失败，页面上从来没处看。
+func TestFindOrphanDanglingLink(t *testing.T) {
+	withTestStore(t)
+	dir := withTempUnitDir(t)
+	withFakeSvc(t, false, nil, func(args ...string) (string, int, error) { return "", 1, nil })
+
+	wd := filepath.Join(dir, "multi-user.target.wants")
+	if err := os.MkdirAll(wd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(wd, appSvcUnitName("ghost"))
+	if err := os.Symlink(filepath.Join(dir, appSvcUnitName("ghost")), link); err != nil {
+		t.Fatal(err)
+	}
+	// 台账里"让面板管着"的应用，它的软链是应该的，不许列
+	db.Apps = []App{{ID: 1, Name: "keep", Run: appSvcRunService}}
+	if err := os.Symlink(filepath.Join(dir, appSvcUnitName("keep")), filepath.Join(wd, appSvcUnitName("keep"))); err != nil {
+		t.Fatal(err)
+	}
+
+	items := findOrphanAppSvcs(orphanAppScope())
+	if len(items) != 1 {
+		t.Fatalf("该只列出 ghost 那一条软链，实际 %d 条：%+v", len(items), items)
+	}
+	it := items[0]
+	if it.Name != "ghost" || !it.Dangling || it.Link != link {
+		t.Fatalf("要标成「只剩软链」并给出链接路径：%+v", it)
+	}
+	if it.Active != "unknown" {
+		t.Fatalf("单元文件不在，状态就该写 unknown：%+v", it)
+	}
+}
+
+// 清这种：删软链、reload、收账号，不该去 stop 一个不存在的单元（disable 也会报单元不存在）。
+func TestDropDanglingLink(t *testing.T) {
+	withTestStore(t)
+	dir := withTempUnitDir(t)
+	calls := withFakeSvc(t, true, nil, nil)
+	wd := filepath.Join(dir, "multi-user.target.wants")
+	if err := os.MkdirAll(wd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(wd, appSvcUnitName("ghost"))
+	if err := os.Symlink(filepath.Join(dir, appSvcUnitName("ghost")), link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := appSvcDropDangling("ghost", link); err != nil {
+		t.Fatalf("该清干净，实际报错：%v", err)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("开机自启的软链还在")
+	}
+	joined := strings.Join(*calls, "\n")
+	if strings.Contains(joined, "systemctl stop") || strings.Contains(joined, "systemctl disable") {
+		t.Fatalf("单元文件都不在，不该去 stop/disable：\n%s", joined)
+	}
+	if !strings.Contains(joined, "systemctl daemon-reload") || !strings.Contains(joined, "userdel sanyi-app-ghost") {
+		t.Fatalf("该 reload 并收走专用账号：\n%s", joined)
+	}
+}
+
 // 页面上点「清掉这些」走的就是这个接口：条目都清掉，回话里要说清程序文件没动。
 func TestApiAppOrphansPurgeHandler(t *testing.T) {
 	withTestStore(t)
@@ -184,6 +247,15 @@ func TestApiAppOrphansPurgeHandler(t *testing.T) {
 	withFakeSvc(t, false, nil, nil)
 	writeUnit(t, dir, "g1")
 	writeUnit(t, dir, "g2")
+	// 再加一条"只剩软链"的：同一趟清理里两种都要清掉
+	wd := filepath.Join(dir, "multi-user.target.wants")
+	if err := os.MkdirAll(wd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(wd, appSvcUnitName("g3"))
+	if err := os.Symlink(filepath.Join(dir, appSvcUnitName("g3")), link); err != nil {
+		t.Fatal(err)
+	}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/apps/orphans/purge", nil)
 	r := withSession(req, &Session{UID: 1, Username: "admin", Role: RoleAdmin})
@@ -194,7 +266,7 @@ func TestApiAppOrphansPurgeHandler(t *testing.T) {
 	if !strings.Contains(body, `"code":0`) {
 		t.Fatalf("该成功，实际：%s", body)
 	}
-	if !strings.Contains(body, "清掉 2 个") {
+	if !strings.Contains(body, "清掉 3 个") {
 		t.Fatalf("该说清掉几个，实际：%s", body)
 	}
 	if !strings.Contains(body, "程序文件没动") {
@@ -204,5 +276,8 @@ func TestApiAppOrphansPurgeHandler(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, appSvcUnitName(n))); !os.IsNotExist(err) {
 			t.Fatalf("%s 的单元文件还在", n)
 		}
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("只剩软链的那条没清掉")
 	}
 }

@@ -50,7 +50,8 @@
     if (!orphanSvcs.length) return;
     var parts = orphanSvcs.slice(0, 8).map(function (x) {
       var s = esc(x.name) + (x.in_ledger ? "（应用还在台账里，只是改成了自己跑）" : "（台账里已经没有这条应用）");
-      if (x.running) s += "，正在跑";
+      if (x.dangling) s += "，服务文件已经不在了，只剩一条开机自启的链接";
+      else if (x.running) s += "，正在跑";
       else if (x.enabled) s += "，开机自启";
       if (x.user_exists) s += "，专用账号还在";
       return s;
