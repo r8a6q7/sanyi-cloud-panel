@@ -17,6 +17,17 @@
   </div>
 </details>
 
+<!-- 台账里没有、机器上还留着的服务：删应用没卸干净、改回"自己跑"时卸载失败、
+     从旧机器把 systemd 目录搬过来。这种单元开机自启过，留着就一直占端口。 -->
+<div id="asvc-tip" class="mb-4 hint-box hint-warn" hidden>
+  <b id="asvc-title">还有面板已经不认的服务留在机器上</b>
+  <div id="asvc-body" class="help-text"></div>
+  <div class="mt-3">
+    <button class="btn btn-sm btn-danger" id="asvc-purge">清掉这些</button>
+    <button class="btn btn-sm" id="asvc-later">先不管</button>
+  </div>
+</div>
+
 <div id="hosting-root">
   <div class="card"><div class="text-muted card-body">正在读台账…</div></div>
 </div>
@@ -26,6 +37,55 @@
 <script>
 (function () {
   var root = document.getElementById("hosting-root");
+
+  // 台账里没有、机器上还留着的应用服务（app_orphan.go 那边查的）。
+  // 这种单元开机自启过：留着就一直占着端口，以后建同名应用会绑不上，还查不出谁占的。
+  var orphanSvcs = [];
+  (async function () {
+    var box = document.getElementById("asvc-tip");
+    if (!box) return;
+    var d;
+    try { d = await Sanyi.api("/api/apps/orphans"); } catch (e) { return; }
+    orphanSvcs = (d && d.items) || [];
+    if (!orphanSvcs.length) return;
+    var parts = orphanSvcs.slice(0, 8).map(function (x) {
+      var s = esc(x.name) + (x.in_ledger ? "（应用还在台账里，只是改成了自己跑）" : "（台账里已经没有这条应用）");
+      if (x.running) s += "，正在跑";
+      else if (x.enabled) s += "，开机自启";
+      if (x.user_exists) s += "，专用账号还在";
+      return s;
+    });
+    document.getElementById("asvc-body").innerHTML =
+      "机器上找到 <b>" + orphanSvcs.length + "</b> 个面板已经不认的服务：" + parts.join("；") +
+      (orphanSvcs.length > 8 ? " 等 " + orphanSvcs.length + " 个" : "") +
+      "。<br>是以前建的、后来删掉或者改成自己跑时没卸干净留下的。" +
+      "留着每次开机 systemd 还会把它们拉起来占端口，以后建同名应用会绑不上。" +
+      "清掉只是停服务、取消开机自启、删服务文件和专用账号，<b>程序文件一个字不动</b>。";
+    box.hidden = false;
+    document.getElementById("asvc-later").onclick = function () { box.hidden = true; };
+    document.getElementById("asvc-purge").onclick = purgeOrphanSvcs;
+  })();
+
+  async function purgeOrphanSvcs() {
+    var btn = document.getElementById("asvc-purge");
+    var names = orphanSvcs.slice(0, 5).map(function (x) { return esc(x.name); }).join("、") +
+      (orphanSvcs.length > 5 ? " 等 " + orphanSvcs.length + " 个" : "");
+    if (!(await Sanyi.confirmDialog({
+      title: "清掉这些服务",
+      message: "要停掉 " + names + "（在跑的当场停）、取消开机自启、删掉服务文件和专用账号。" +
+        "<br>程序文件不动，还在各自目录里，想接着用就重新挂一条应用。",
+      okText: "清掉", danger: true,
+    }))) return;
+    btn.disabled = true;
+    try {
+      var r = await Sanyi.api("/api/apps/orphans/purge", "POST", {}, { "X-Sanyi-Confirm": "1" });
+      Sanyi.toast((r && r.msg) || "清完了", "success");
+      setTimeout(function () { location.reload(); }, 1200);
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      btn.disabled = false;
+    }
+  }
 
   // 正在改的那条应用；null 表示表单是"新建"状态
   var editing = null;

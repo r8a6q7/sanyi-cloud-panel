@@ -654,6 +654,11 @@ func pathSelfLocked(method, path string) bool {
 	if method == http.MethodPost && path == "/api/sites/orphans/dirs/purge" {
 		return true
 	}
+	// 应用托管里的孤儿服务：每个单元都要问 systemd、查账号，清的时候还要 stop/disable/userdel，
+	// 单元多就是好几秒。台账只抄一眼，活全在锁外。
+	if path == "/api/apps/orphans" || path == "/api/apps/orphans/purge" {
+		return true
+	}
 	// 停用野站配置：改名 + nginx -t + reload 三段都在锁外，读锁只扫一眼台账、
 	// 写锁只记一条日志。以前整段占着写锁，孤儿多的时候全站陪着排队。
 	if method == http.MethodPost && path == "/api/sites/orphans/disable" {
@@ -1165,6 +1170,9 @@ func newServer() *http.ServeMux {
 
 	// API - 网站
 	mux.HandleFunc("GET /api/apps", apiAuth(adminOnly(apiAppList)))
+	// 台账里没有、机器上还留着的应用服务：列出来、能清。见 app_orphan.go
+	mux.HandleFunc("GET /api/apps/orphans", apiAuth(adminOnly(apiAppOrphans)))
+	mux.HandleFunc("POST /api/apps/orphans/purge", apiAuth(adminOnly(apiAppOrphansPurge)))
 	mux.HandleFunc("POST /api/apps", apiAuth(adminOnly(apiAppCreate)))
 	mux.HandleFunc("POST /api/apps/{id}/update", apiAuth(adminOnly(apiAppUpdate)))
 	mux.HandleFunc("POST /api/apps/{id}/delete", apiAuth(adminOnly(apiAppDelete)))

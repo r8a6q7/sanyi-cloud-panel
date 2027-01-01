@@ -56,7 +56,7 @@ const (
 
 // appSvcUnitName 单元名。名字本身在建应用时已经限死字符集（小写字母数字短横线），
 // 这里不再二次校验，但所有出口都走这个函数，避免有一处忘了加前缀。
-func appSvcUnitName(name string) string { return appSvcPrefix + name + ".service" }
+func appSvcUnitName(name string) string { return appSvcPrefix + name + appSvcSuffix }
 
 // appSvcUserName 专用系统用户名。systemd 里 User= 用这个名字。
 func appSvcUserName(name string) string { return appSvcPrefix + name }
