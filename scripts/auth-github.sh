@@ -3,7 +3,7 @@
 #
 # 做三件事：申请一个 8 位设备码 → 你去手机浏览器输一下 → 把拿到的凭据存本机。
 #
-# 用法：sh auth-github.sh
+# 用法：sh scripts/auth-github.sh
 #
 # 什么时候要重跑：凭据被撤销了、换账号了、发版时提示 401。
 # 正常情况下一次就够，之后一直有效。
@@ -46,11 +46,11 @@ while [ $i -lt 170 ]; do
         printf 'github.com:\n    user: %s\n    oauth_token: %s\n    git_protocol: ssh\n' "$LOGIN" "$TOKEN" > "$HOME/.config/gh/hosts.yml" )
       chmod 600 "$HOME/.config/gh/hosts.yml"
       echo "授权完成，账号 $LOGIN，凭据已存到 ~/.config/gh/hosts.yml（只有你自己能读）"
-      echo "以后发版：sh release.sh && sh release-gh.sh"
+      echo "以后发版：sh scripts/release.sh && sh scripts/release-gh.sh"
       exit 0;;
     *authorization_pending*) : ;;
     *slow_down*) sleep 3 ;;
-    *expired_token*) echo "码过期了，重新跑一次 sh auth-github.sh"; exit 1;;
+    *expired_token*) echo "码过期了，重新跑一次 sh scripts/auth-github.sh"; exit 1;;
     *access_denied*) echo "你在页面上点了取消，没授权。"; exit 1;;
   esac
   sleep "$INTERVAL"

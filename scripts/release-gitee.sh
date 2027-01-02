@@ -4,14 +4,14 @@
 # Gitee 没有 GitHub 那种设备码授权，只能用一个私人令牌。
 # 令牌从 ~/.git-credentials 里取（推代码时用的那份），取不到就让用户给一个。
 #
-# 前置：sh release.sh 已经打好包，标签也已经推到 Gitee。
-# 用法：sh release-gitee.sh        传 internal/panel/config.go 里的版本
-#       sh release-gitee.sh 1.11.13
+# 前置：sh scripts/release.sh 已经打好包，标签也已经推到 Gitee。
+# 用法：sh scripts/release-gitee.sh        传 internal/panel/config.go 里的版本
+#       sh scripts/release-gitee.sh 1.11.13
 #
 # 重复跑不会出错：已有的 Release 跳过创建，缺哪个文件补哪个。
 set -e
 
-ROOT=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 OWNER="sanyijituan"
@@ -30,7 +30,7 @@ fi
 [ -z "$TOKEN" ] && { echo "没有 Gitee 令牌（GITEE_TOKEN 或 ~/.git-credentials）"; exit 1; }
 
 for f in sanyi-panel-linux-amd64 sanyi-panel-linux-arm64 sanyi-panel-web.tar.gz sanyi-cloud-panel-source.zip checksums.txt; do
-  [ -f "$OUT/$f" ] || { echo "缺文件：$OUT/$f，先跑 sh release.sh"; exit 1; }
+  [ -f "$OUT/$f" ] || { echo "缺文件：$OUT/$f，先跑 sh scripts/release.sh"; exit 1; }
 done
 
 NOTES=$(awk -v tag="## $TAG" '

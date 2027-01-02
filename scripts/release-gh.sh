@@ -2,21 +2,21 @@
 # 把已经打好的发布包传到 GitHub Release。
 #
 # 为什么要有这个脚本：建 Release、传 5 个文件以前只能开浏览器点，手机上根本没法干。
-# 现在走 GitHub 的接口，一条命令完事；凭据由 `sh auth-github.sh` 一次性授权后存在本机。
+# 现在走 GitHub 的接口，一条命令完事；凭据由 `sh scripts/auth-github.sh` 一次性授权后存在本机。
 #
 # 前置：
-#   1. sh release.sh        已经打好 ../sanyi-release-v<版本>/
+#   1. sh scripts/release.sh        已经打好 ../sanyi-release-v<版本>/
 #   2. git push origin v<版本>   标签已经推上去（没推的话这里会拦住）
 #   3. 本机有可用凭据（~/.config/gh/hosts.yml 或环境变量 GH_TOKEN）
 #
 # 用法：
-#   sh release-gh.sh            传当前 internal/panel/config.go 里的版本
-#   sh release-gh.sh 1.11.12    传指定版本
+#   sh scripts/release-gh.sh            传当前 internal/panel/config.go 里的版本
+#   sh scripts/release-gh.sh 1.11.12    传指定版本
 #
 # 重复跑不会出错：已有的 Release 会跳过，缺哪个文件补哪个。
 set -e
 
-ROOT=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 REPO="r8a6q7/sanyi-cloud-panel"
@@ -35,14 +35,14 @@ if [ -z "$TOKEN" ] && [ -f "$HOME/.config/gh/hosts.yml" ]; then
   TOKEN=$(sed -n 's/^ *oauth_token: *//p' "$HOME/.config/gh/hosts.yml" | head -n1)
 fi
 if [ -z "$TOKEN" ]; then
-  echo "没有 GitHub 凭据。先跑 sh auth-github.sh 授权一次（手机上也能完成）。"; exit 1
+  echo "没有 GitHub 凭据。先跑 sh scripts/auth-github.sh 授权一次（手机上也能完成）。"; exit 1
 fi
 
 AUTH="Authorization: token $TOKEN"
 
 for f in sanyi-panel-linux-amd64 sanyi-panel-linux-arm64 sanyi-panel-web.tar.gz sanyi-cloud-panel-source.zip checksums.txt; do
   if [ ! -f "$OUT/$f" ]; then
-    echo "缺文件：$OUT/$f"; echo "先跑 sh release.sh 把包打出来。"; exit 1
+    echo "缺文件：$OUT/$f"; echo "先跑 sh scripts/release.sh 把包打出来。"; exit 1
   fi
 done
 

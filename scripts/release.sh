@@ -13,11 +13,11 @@
 #   checksums.txt                上面三个安装资产的 sha256，自更新校验用
 #
 # 用法：
-#   sh release.sh          格式检查 + 静态检查 + 测试 + 打包
-#   sh release.sh --fast   只打包（已经确认过没问题时用）
+#   sh scripts/release.sh          格式检查 + 静态检查 + 测试 + 打包
+#   sh scripts/release.sh --fast   只打包（已经确认过没问题时用）
 set -e
 
-ROOT=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 GO="${GO:-/opt/go/bin/go}"
