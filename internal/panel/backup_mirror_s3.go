@@ -801,6 +801,11 @@ func runImportSteps(r *http.Request, xdir string, man *backupManifest) []importS
 	// 应用放最后：它不依赖站点和库，但反代配置发布时会跑一次 nginx -t，
 	// 等前面都落定了再验，一次就能验全。
 	for _, a := range man.Apps {
+		if appManifestContainer(a) {
+			st, msg := importOneAppContainer(a, sessionOf(r).Username)
+			steps = append(steps, importStep{"app", a.Name, st != nil, msg})
+			continue
+		}
 		st, msg := importOneApp(a, xdir)
 		steps = append(steps, importStep{"app", a.Name, st != nil, msg})
 	}

@@ -526,6 +526,18 @@ func runRestoreSteps(r *http.Request, xdir string, man *backupManifest, clearExt
 	}
 
 	for _, m := range man.Apps {
+		// 容器型走自己那条：没有程序目录、没有守护单元，套原生程序那套只会
+		// 得到一条反代还在、后面没人听的应用。
+		if appManifestContainer(m) {
+			if cur := findAppByName(m.Name); cur != nil {
+				ok, msg := restoreAppContainerInPlace(*cur, m)
+				steps = append(steps, importStep{"app", m.Name, ok, msg})
+				continue
+			}
+			st, msg := importOneAppContainer(m, sessionOf(r).Username)
+			steps = append(steps, importStep{"app", m.Name, st != nil, msg})
+			continue
+		}
 		if cur := findAppByName(m.Name); cur != nil {
 			ok, msg := restoreAppInPlace(*cur, m, xdir)
 			steps = append(steps, importStep{"app", m.Name, ok, msg})

@@ -23,9 +23,14 @@ func TestAppCtrRunArgsFull(t *testing.T) {
 	args := appCtrRunArgs(ctrApp(), 10020)
 	got := strings.Join(args, " ")
 	want := "run -d --name sanyi-app-api --restart unless-stopped --label sanyi.app=api " +
-		"-p 127.0.0.1:10020:80 --memory 256m -v /www/api/data:/data -e TZ=Asia/Shanghai nginx:alpine"
+		"-p 127.0.0.1:10020:80 --log-opt max-size=10m --log-opt max-file=3 " +
+		"--memory 256m -v /www/api/data:/data -e TZ=Asia/Shanghai nginx:alpine"
 	if got != want {
 		t.Fatalf("run 参数不对：\n got %s\nwant %s", got, want)
+	}
+	// 日志必须封顶：daemon 没配 max-size 时 docker 默认不封顶，话多的程序几天写满盘
+	if !strings.Contains(got, "--log-opt max-size=10m") || !strings.Contains(got, "--log-opt max-file=3") {
+		t.Fatalf("容器日志没封顶，盘迟早被写满：%s", got)
 	}
 	// 镜像必须是最后一个参数：后面再跟东西，docker 会当成容器里执行的命令
 	if args[len(args)-1] != "nginx:alpine" {

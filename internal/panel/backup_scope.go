@@ -68,6 +68,15 @@ type manifestApp struct {
 	// Db 这条应用连的库（库名）。库里的数据在 sql/ 那份 dump 里，不在应用目录里；
 	// 记着这一条，新机器上才能说清「先把这个库恢复出来，应用才连得上」。
 	Db string `json:"db,omitempty"`
+
+	// 下面几条只在 Kind == "container" 时有意义。容器型应用没有程序目录，
+	// 一条应用就是「哪个镜像 + 容器里听哪个端口 + 挂了什么卷 + 什么环境变量」。
+	// 不记下来，包搬到新机器只能得到一条反代还在、后面没人听的空应用。
+	Image   string   `json:"image,omitempty"`
+	CtrPort int      `json:"ctr_port,omitempty"`
+	Volumes []string `json:"volumes,omitempty"`
+	Env     []string `json:"env,omitempty"`
+	MemMB   int      `json:"mem_mb,omitempty"`
 }
 
 type manifestSite struct {
@@ -391,10 +400,31 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 	// systemd 单元也不带：单元里的内存上限是按这台机器的内存和已有应用重新分摊算的，
 	// 照抄到新机器上是错的，恢复时按新机器重算重装。
 	appNoFiles := []string{}
+	appCtrData := []string{}
 	for _, a := range p.Apps {
 		m := manifestApp{
 			Name: a.Name, Kind: a.Kind, Domain: a.Domain, Path: a.Path,
 			Target: a.Target, Run: a.Run, Command: a.Command, WorkDir: a.WorkDir, Db: a.Db,
+		}
+		// 容器型：没有程序目录可打包，要记的是"怎么把容器重新跑起来"。
+		// 卷里的数据（常常就是这应用的数据库文件）不打包——可能几个 G，
+		// 而且那是用户程序自己的数据目录；记下卷的路径，新机器上把目录建好、
+		// 数据自己带过去，比塞进备份包里强。
+		if a.Kind == appCtrKind {
+			m.Image = a.Image
+			m.CtrPort = a.CtrPort
+			m.MemMB = a.MemMB
+			m.Volumes = append([]string(nil), a.Volumes...)
+			m.Env = append([]string(nil), a.Env...)
+			if len(a.Volumes) > 0 {
+				hosts := make([]string, 0, len(a.Volumes))
+				for _, v := range a.Volumes {
+					hosts = append(hosts, strings.SplitN(v, ":", 2)[0])
+				}
+				appCtrData = append(appCtrData, a.Name+"（"+strings.Join(hosts, "、")+"）")
+			}
+			man.Apps = append(man.Apps, m)
+			continue
 		}
 		if dir, sub, webSub := appFilesSub(a); sub != "" {
 			add(dir, sub)
@@ -409,6 +439,10 @@ func (p *backupPlan) entries() ([]archiveEntry, *backupManifest, error) {
 	if len(appNoFiles) > 0 {
 		man.Notes = append(man.Notes, "这些应用的程序文件没进包，新机器上要自己拷过去："+
 			strings.Join(appNoFiles, "、")+"。台账（域名、端口、启动命令）在清单里，恢复时照样重建")
+	}
+	if len(appCtrData) > 0 {
+		man.Notes = append(man.Notes, "这些容器应用的数据目录没进包，新机器上目录会建好，数据要自己拷过去："+
+			strings.Join(appCtrData, "、")+"。镜像、端口、卷、环境变量都在清单里，恢复时容器自动重建")
 	}
 
 	// 3) 数据库导出

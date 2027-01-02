@@ -32,6 +32,11 @@ const (
 	appCtrMaxEnv        = 32
 	appCtrMemMinMB      = 32
 	appCtrLogTail       = 200
+	// 日志上限。docker 默认是不封顶的：daemon 没配 max-size 时，一个话多的程序
+	// （每秒一行访问日志那种）几天就能把磁盘写满，然后整台机器跟着出事。
+	// 面板自己起的容器一律带上限，不指望用户先去改 daemon.json。
+	appCtrLogMaxSize = "10m"
+	appCtrLogMaxFile = "3"
 )
 
 var (
@@ -205,6 +210,9 @@ func appCtrRunArgs(a App, hostPort int) []string {
 		// 只绑本机回环：外面的人必须走 nginx 才能进来，直接暴露端口
 		// 等于绕过了 80/443 那套（证书、日志、限流全失效）。
 		"-p", "127.0.0.1:" + strconv.Itoa(hostPort) + ":" + strconv.Itoa(a.CtrPort),
+		// 日志封顶：一个容器最多 10m×3=30m，转着用，不会把盘吃光。
+		"--log-opt", "max-size=" + appCtrLogMaxSize,
+		"--log-opt", "max-file=" + appCtrLogMaxFile,
 	}
 	if a.MemMB > 0 {
 		args = append(args, "--memory", strconv.Itoa(a.MemMB)+"m")

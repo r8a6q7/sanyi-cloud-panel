@@ -171,6 +171,7 @@ internal/panel/backup_app.go	swapInTree	Lstat	if _, lerr := os.Lstat(to); lerr =
 internal/panel/backup_app.go	swapInTree	ReadDir	children, rerr := os.ReadDir(srcRoot)
 internal/panel/backup_app.go	swapInTree	ReadDir	if dsts, derr := os.ReadDir(dstRoot); derr == nil {
 internal/panel/backup_app.go	swapInTree	Rename	if rerr := os.Rename(from, to); rerr != nil {
+internal/panel/backup_app_container.go	importOneAppContainer	MkdirAll	if err := os.MkdirAll(host, 0o755); err != nil {
 internal/panel/backup_mirror.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil { // #nosec G703 -- 路径是备份目录 + 面板生成或校验过的包名
 internal/panel/backup_mirror.go	apiBackupCheck	Lstat	if _, err := os.Lstat(archive); err != nil {
 internal/panel/backup_mirror.go	ensureMirrorKey	MkdirAll	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
