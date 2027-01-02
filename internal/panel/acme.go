@@ -440,7 +440,7 @@ func issueCertificateFilesMulti(names []string, email string) (*SSLCert, error) 
 		if !acmeSaysSkip(out) && !strings.Contains(out, "Cert exists") {
 			// 原始输出只进日志：里面混着 acme.sh 的记账信息、甚至 /root/.acme.sh 这种
 			// 服务器内部路径，直接甩给用户既看不懂，也不该让他看见。
-			log.Printf("证书申请失败（%s）：%s", strings.Join(clean, ","), tailLog(out))
+			log.Printf("证书申请失败（%s）：%s", strings.Join(clean, ","), tailLogRaw(out))
 			return nil, fmt.Errorf("%s", acmeHumanHint(out))
 		}
 	}
@@ -544,7 +544,7 @@ func renewCertificateFiles(domain string, force bool) (skipped bool, err error) 
 		if acmeSaysSkip(out) {
 			return true, nil
 		}
-		log.Printf("证书续期失败（%s）：%s", domain, tailLog(out))
+		log.Printf("证书续期失败（%s）：%s", domain, tailLogRaw(out))
 		return false, fmt.Errorf("%s", acmeHumanHint(out))
 	}
 	// 续期后重新安装到固定路径，保证文件是最新的
@@ -826,6 +826,39 @@ func tailLog(out string) string {
 		res = res[:200] + "…"
 	}
 	return res
+}
+
+// tailLogRaw 给面板日志用：把 acme.sh 的输出挑出能说明问题的几行，**不过滤含 URL 的行**。
+//
+// 为什么要有两个 tailLog：tailLog 是给用户看的，URL、参数、进度一律丢掉，
+// 免得把服务器内部路径甩到界面上；但写进面板日志时那些被丢掉的恰恰是最有用的——
+// "Verify error:Invalid response from http://x/.well-known/acme-challenge/AbC"
+// 是唯一能说清"80 端口到底返回了什么"的一句，滤掉之后日志里只剩
+// "Signing failed:"，等于什么都没记，出问题只能靠猜。
+// 面板日志只有管理员能看，不存在把内部信息暴露给普通用户的问题。
+func tailLogRaw(out string) string {
+	s := strings.TrimSpace(stripCertNoise(out))
+	var picks []string
+	for _, ln := range strings.Split(s, "\n") {
+		l := strings.ToLower(ln)
+		if strings.Contains(l, "error") || strings.Contains(l, "fail") || strings.Contains(l, "invalid") ||
+			strings.Contains(l, "verify") || strings.Contains(l, "timeout") || strings.Contains(l, "refused") ||
+			strings.Contains(l, "denied") || strings.Contains(l, "problem") || strings.Contains(l, "unauthorized") {
+			picks = append(picks, ln)
+		}
+	}
+	if len(picks) == 0 {
+		lines := strings.Split(s, "\n")
+		if len(lines) > 6 {
+			lines = lines[len(lines)-6:]
+		}
+		picks = lines
+	}
+	res := strings.Join(picks, " / ")
+	if len(res) > 800 {
+		res = res[:800] + "…"
+	}
+	return strings.TrimSpace(res)
 }
 
 // tailLog 只保留输出末尾一小段，方便排查又不刷屏。

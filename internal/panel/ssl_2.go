@@ -111,11 +111,11 @@ func acmeIssueDNS(names []string) ([]dnsTxtRecord, string, error) {
 		return recs, out, nil
 	}
 	if runErr != nil && code != 0 {
-		log.Printf("手动 TXT 模式要记录失败（%s，码 %d）：%s", strings.Join(names, ","), code, tailLog(out))
+		log.Printf("手动 TXT 模式要记录失败（%s，码 %d）：%s", strings.Join(names, ","), code, tailLogRaw(out))
 		return nil, out, fmt.Errorf("%s", acmeHumanHint(out))
 	}
 	// 没有记录也没签成：把原始输出留日志，页面给一句能动的提示。
-	log.Printf("手动 TXT 模式没解析出记录（%s）：%s", strings.Join(names, ","), tailLog(out))
+	log.Printf("手动 TXT 模式没解析出记录（%s）：%s", strings.Join(names, ","), tailLogRaw(out))
 	return nil, out, fmt.Errorf("没拿到要加的 TXT 记录。再点一次试试；一直这样就把面板日志发给我们")
 }
 
@@ -133,7 +133,7 @@ func acmeRenewDNS(domain string) (string, error) {
 		if acmeSaysIssued(out) {
 			return out, nil
 		}
-		log.Printf("手动 TXT 模式续签失败（%s，码 %d）：%s", domain, code, tailLog(out))
+		log.Printf("手动 TXT 模式续签失败（%s，码 %d）：%s", domain, code, tailLogRaw(out))
 		return out, fmt.Errorf("%s", acmeHumanHint(out))
 	}
 	return out, nil

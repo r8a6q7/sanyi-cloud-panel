@@ -415,3 +415,34 @@ func TestValidDomainRejectsTraversal(t *testing.T) {
 		}
 	}
 }
+
+// 面板日志和用户文案要分开看：日志里必须留住 "Verify error:Invalid response from http://…"，
+// 否则失败只剩一句 "Signing failed:"，出问题只能靠猜；而给用户看的 tailLog 依旧不许甩 URL。
+// 这一条同时钉住两件事，改任何一边都会红。
+func TestTailLogRawKeepsVerifyError(t *testing.T) {
+	in := "Verify error:Invalid response from http://xn--0zwm56d.xn--41t256b.xn--fiqs8s/.well-known/acme-challenge/AbC123: 404\n" +
+		"Signing failed:\n" +
+		"Multi domain='DNS:x.com,DNS:www.x.com'"
+	raw := tailLogRaw(in)
+	if !strings.Contains(raw, "Verify error") {
+		t.Fatalf("日志里没留住验证失败的原因：%s", raw)
+	}
+	if !strings.Contains(raw, "well-known") {
+		t.Fatalf("日志里没留住具体路径，排查时看不出是哪一步 404：%s", raw)
+	}
+	if strings.Contains(raw, "Multi domain") {
+		t.Fatalf("记账行不该进日志：%s", raw)
+	}
+	// 给用户看的那份仍然要脱敏
+	if got := tailLog(in); strings.Contains(got, "http") {
+		t.Fatalf("用户文案里不该出现内部 URL：%s", got)
+	}
+}
+
+// 挑不出关键词时不能返回空串——日志里空着等于没记。
+func TestTailLogRawFallsBackToTail(t *testing.T) {
+	in := "line one\nline two\nline three"
+	if got := tailLogRaw(in); strings.TrimSpace(got) == "" {
+		t.Fatalf("没有关键词时返回了空串")
+	}
+}
