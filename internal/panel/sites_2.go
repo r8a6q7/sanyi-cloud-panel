@@ -53,8 +53,9 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 		return
 	}
 	// 慢活（建目录、写配置、发布 nginx、等它真起来）全在全局锁外面做。
-	if err := buildSite(d); err != nil {
-		failJSON(w, err.Error(), 1)
+	fb, berr := buildSite(&d)
+	if berr != nil {
+		failJSON(w, berr.Error(), 1)
 		return
 	}
 	// 粘的网页写首页：写不进去不能让整个站作废，台账照记，跟他说清去哪儿补。
@@ -90,6 +91,7 @@ func createSite(w http.ResponseWriter, r *http.Request, m map[string]any, pasteH
 	if pasteHTML != "" {
 		msg = "网站建好了，网页已经上线"
 	}
+	msg = withIsolateNote(msg, fb)
 	okJSON(w, map[string]any{
 		"id":         id,
 		"port":       d.port,
@@ -219,9 +221,13 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 	} else {
 		phpVer = ""
 	}
-	// 独立运行环境：表单勾了才算。老路径（一键 WordPress、新机向导）不传这个 key，
-	// 一律走 0，行为跟以前完全一样——不能因为加了新功能把老流程悄悄变了样。
-	isolated := intFromAny(m["isolated"], 0)
+	// 独立运行环境：新站默认要（2027-01 起）。
+	//
+	// 为什么改默认：表单里那个「给这个网站单独一套运行身份」本来就默认勾着，
+	// 但只勾在前端、后端默认还是 0——脚本、AI 发布这些不传 key 的路会悄悄建成共用身份，
+	// 同一个 PHP 池里跑着几个客户的文件，出事时互相能看见。现在后端也默认要，
+	// 只有显式传 isolated=0 才关。静态站没有 PHP 代码可跑，照旧强制 0。
+	isolated := defaultIsolated(m, php)
 	if isolated > 0 && php == 1 {
 		isolated = 1
 	} else {
@@ -274,7 +280,20 @@ func siteDraftFrom(w http.ResponseWriter, r *http.Request, m map[string]any) (si
 
 // buildSite 落盘建站：建目录、写配置、发布到系统 nginx。**不碰台账**，
 // 所以调用方可以把它放在全局锁外面——这就是建站不再冻住全站的关键。
-func buildSite(d siteDraft) (err error) {
+//
+// d 用指针：新站默认要独立运行身份，万一这台机器开不出来（PHP 装法认不出、
+// 池预算满了、systemd 不在跑），这里**降级成共用身份继续建站**，原因放进 fallback，
+// 同时把 d.isolated 就地改回 0——调用方拿去记账的就是实际建成的样子，不会出现
+// "台账写着独立、机器上其实共用"这种查不出来的状态。
+// 让整个建站失败是不对的：用户要的是一个能打开的网站，不是一句"独立环境没建起来"。
+// sisoInstallFn 单测里会换成"注定失败"，用来验证降级那条路。
+// 真实安装要建系统账号、往 php-fpm 里写池文件，单测机器上不能真跑。
+var sisoInstallFn = sisoInstall
+
+// sisoOwnTreeFn 同样抽成变量：单测要造"池建好、改属主失败"这条最难碰到的路。
+var sisoOwnTreeFn = sisoOwnTree
+
+func buildSite(d *siteDraft) (fallback string, err error) {
 	name, domain, root := d.name, d.domain, d.root
 	port, php, phpVer := d.port, d.php, d.phpVer
 	// 独立运行环境一旦装上，后面任何一步失败都得把它撤掉：
@@ -287,22 +306,26 @@ func buildSite(d siteDraft) (err error) {
 		}
 	}()
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return fmt.Errorf("建不了网站目录：%v", err)
+		return "", fmt.Errorf("建不了网站目录：%v", err)
 	}
 	// 目录交给 nginx/php 的运行用户：不然 PHP 站点连自己的上传目录、缓存目录都写不进去
 	chownWeb(root)
 	// 独立运行环境要在渲染配置之前建好：配置里写的 socket 得是它自己的那个。
 	// 顺序要是反了，nginx 先挂上一个不存在的 socket，站点建完就是 502。
 	if d.isolated == 1 {
-		if err := sisoInstall(name, root, phpVer); err != nil {
-			return fmt.Errorf("独立运行环境没建起来：%v", err)
+		if ierr := sisoInstallFn(name, root, phpVer); ierr != nil {
+			// 开不出独立身份：降级成共用身份，把站建出来，原因带回去给用户看。
+			log.Printf("独立运行环境没建起来，改按共用身份建站（%s）：%v", name, ierr)
+			fallback = ierr.Error()
+			d.isolated = 0
+		} else if oerr := sisoOwnTreeFn(root, name); oerr != nil {
+			// 池建好了、目录属主没改成功：这一步失败必须把池撤掉，不能留个
+			// "池在、目录还归 nginx"的错位状态——那种状态的 502 从界面完全看不出原因。
+			_ = sisoUninstall(name, phpVer)
+			return "", oerr
+		} else {
+			isolatedDone = true
 		}
-		// 目录属主改成这个站的专用用户。失败就把池撤掉：不能留个"池在、
-		// 目录却还归 nginx"的状态，那种状态下 open_basedir 和属主全是错位的。
-		if err := sisoOwnTree(root, name); err != nil {
-			return err
-		}
-		isolatedDone = true
 	}
 	opts := nginxOpts{}
 	if d.isolated == 1 {
@@ -310,7 +333,9 @@ func buildSite(d siteDraft) (err error) {
 	}
 	conf, cerr := renderNginxConf(name, domain, root, port, php, phpVer, false, opts)
 	if cerr != nil {
-		return cerr
+		// 降级原因也一起带回去：不然用户只看到一条"配置没生成出来"，
+		// 不知道本来想开的独立身份也没成了。
+		return fallback, cerr
 	}
 	// 这个站要占 80 的默认位（没域名、端口 80）：兜底页必须先让位。
 	// 新站还没进台账，ensureDefaultServer 判断不出来，所以这里显式处理，
@@ -318,7 +343,7 @@ func buildSite(d siteDraft) (err error) {
 	willDefault := strings.TrimSpace(domain) == "" && port == 80
 	if willDefault {
 		if err := yieldDefaultServer(); err != nil {
-			return fmt.Errorf("准备站点默认位失败：%v", err)
+			return "", fmt.Errorf("准备站点默认位失败：%v", err)
 		}
 	}
 	_ = os.MkdirAll(nginxConfDir(), 0o755)
@@ -329,7 +354,7 @@ func buildSite(d siteDraft) (err error) {
 		_ = os.WriteFile(idx, []byte(defaultIndex(name, domain)), 0o644)
 		chownSiteFile(d.name, idx)
 	}
-	if err := publishNginx(name, localConf); err != nil {
+	if err := publishNginxFn(name, localConf); err != nil {
 		// 发布失败：兜底恢复原样，别让机器停在"没人占默认位"的半吊子状态。
 		// 这里要读台账（unboundSite80Name），所以拿读锁——但只在失败这条路上，
 		// 正常建站不经过这里。
@@ -338,9 +363,9 @@ func buildSite(d siteDraft) (err error) {
 			_, _ = ensureDefaultServer()
 			storeMu.RUnlock()
 		}
-		return err
+		return fallback, err
 	}
-	return nil
+	return fallback, nil
 }
 
 // recordSite 把建好的站记进台账。**调用方必须已持全局写锁**（db.next 和 append 都在改内存）。
@@ -364,9 +389,10 @@ func recordSite(d siteDraft) int {
 //
 // 发布成功但记账被拦下时，这里会把刚发出去的那份配置撤回：nginx 里不能留一份
 // 台账不认识的站，那种站删不掉、也管不着。目录留着不删（里面可能已经有用户的东西）。
-func publishSiteDraft(d siteDraft, logUser, logAction string, recheck func() string) (int, string) {
-	if err := buildSite(d); err != nil {
-		return 0, err.Error()
+func publishSiteDraft(d siteDraft, logUser, logAction string, recheck func() string) (int, string, string) {
+	fb, berr := buildSite(&d)
+	if berr != nil {
+		return 0, berr.Error(), ""
 	}
 	storeMu.Lock()
 	why := ""
@@ -380,7 +406,7 @@ func publishSiteDraft(d siteDraft, logUser, logAction string, recheck func() str
 			db.logOp(logUser, logAction, d.name)
 		}
 		storeMu.Unlock()
-		return id, ""
+		return id, "", fb
 	}
 	storeMu.Unlock()
 	// 撞名/域名被抢：台账没记，配置得撤。撤回要 reload，放在锁外做。
@@ -393,7 +419,7 @@ func publishSiteDraft(d siteDraft, logUser, logAction string, recheck func() str
 		_, _ = ensureDefaultServer()
 		storeMu.RUnlock()
 	}
-	return 0, why + "（刚才发布的那份配置已经撤回）"
+	return 0, why + "（刚才发布的那份配置已经撤回）", ""
 }
 
 // domainTaken 检查这个域名是不是已经绑在别的站上。selfID 传 0 表示新建。
@@ -725,4 +751,35 @@ func startExpiryLoop() {
 			oneRound()
 		}
 	})
+}
+
+// defaultIsolated 这个站该不该开独立运行身份。
+//
+// 默认开：新站一律先有自己一套身份，用户要省资源再显式关。以前默认 0，
+// 结果脚本、AI 发布、新机向导这些不传这个字段的路，全都悄悄建成共用身份，
+// 一个站被挂马整机受影响。静态站没有 PHP，谈不上身份，强制 0；
+// 显式传 0 表示用户自己选共用，照办。
+func defaultIsolated(m map[string]any, php int) int {
+	if php != 1 {
+		return 0
+	}
+	if v, ok := m["isolated"]; ok && intFromAny(v, 1) == 0 {
+		return 0
+	}
+	return 1
+}
+
+// withIsolateNote 建站成功、但独立运行身份没建成而降级成共用时，给成功消息补一句实话。
+//
+// 为什么一定要说：用户勾了「给这个网站单独一套运行身份」，实际没成，不告诉他就等于
+// 让他以为几个站互相读不到对方的文件——等到某天一个站被挂马、另一个站的文件跟着被改，
+// 才会发现当初那道墙根本不存在。
+func withIsolateNote(msg, note string) string {
+	if note == "" {
+		return msg
+	}
+	// 说清怎么补救：份额满了就去删掉不用的独立站，腾出来再到设置里补一次。
+	// 原来只写"去设置里再试一次"，池预算满的时候点一百次也还是满，等于空话。
+	return msg + "。不过这台机器上没能给它单独建运行身份（" + note + "），先按共用身份建好了，网站能正常访问；" +
+		"等份额腾出空来（删掉不用的独立站），去这个站自己的设置里点一次「独立运行身份」就能补上"
 }

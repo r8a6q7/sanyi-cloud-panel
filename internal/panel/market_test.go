@@ -162,7 +162,7 @@ func TestOnboardBuildSiteDoesNotHoldGlobalLock(t *testing.T) {
 		name: "ob1", domain: "ob1.example.com",
 		root: filepath.Join(web, "ob1"), port: 80,
 	}
-	id, why := onboardBuildSite(d, "admin")
+	id, why, _ := onboardBuildSite(d, "admin")
 	if why != "" {
 		t.Fatalf("一条龙建站没成功：%s", why)
 	}
@@ -179,7 +179,7 @@ func TestOnboardBuildSiteDoesNotHoldGlobalLock(t *testing.T) {
 		t.Fatalf("网站目录没建出来：%v", err)
 	}
 	// 同名再来一次：拦住，不能再建一个
-	if _, why := onboardBuildSite(d, "admin"); why == "" {
+	if _, why, _ := onboardBuildSite(d, "admin"); why == "" {
 		t.Fatal("同名站居然又建了一次")
 	}
 	if len(db.Sites) != 1 {

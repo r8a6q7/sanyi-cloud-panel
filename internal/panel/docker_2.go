@@ -231,7 +231,7 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 	}
 	// 第二段：锁外建目录、写配置、发布 nginx、等它真起来，和别的建站排同一队。
 	siteCreateMu.Lock()
-	id, why := publishSiteDraft(d, sessionOf(r).Username, "新增站点", func() string {
+	id, why, note := publishSiteDraft(d, sessionOf(r).Username, "新增站点", func() string {
 		for _, site := range db.Sites {
 			if strings.EqualFold(site.Name, d.name) {
 				return "这个网站名刚被别人用掉了，换一个再来"
@@ -254,7 +254,7 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 	wpDeployStart(id, name, domain, sessionOf(r).Username)
 	okJSON(w, map[string]any{"id": id, "site_id": id, "running": true,
 		"access_url": accessURLFor(r, domain, port), "port": port},
-		"网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码")
+		withIsolateNote("网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码", note))
 }
 
 // ===== 原 docker_job.go =====

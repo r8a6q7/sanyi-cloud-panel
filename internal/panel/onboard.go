@@ -50,7 +50,7 @@ func runOnboard(req onboardRequest, user string) {
 		ownerID := ownerIDOf(user)
 		storeMu.RUnlock()
 		d := siteDraft{name: siteName, domain: req.Domain, root: root, port: 80, owner: ownerID}
-		id, why := onboardBuildSite(d, user)
+		id, why, note := onboardBuildSite(d, user)
 		if why != "" {
 			onboardJob.mark("build", stepFail, why)
 			onboardJob.finish(-1, "网站没建起来："+why)
@@ -58,7 +58,11 @@ func runOnboard(req onboardRequest, user string) {
 		}
 		siteID = id
 		onboardJob.setSite(id, siteName)
-		onboardJob.mark("build", stepOK, "目录、配置、日志都就位了")
+		buildNote := "目录、配置、日志都就位了"
+		if note != "" {
+			buildNote = "目录、配置、日志都就位了（这台机器上没能给它单独建运行身份，先按共用身份跑）"
+		}
+		onboardJob.mark("build", stepOK, buildNote)
 	}
 	shown := domainDisplay(req.Domain)
 	if shown == "" {
@@ -224,7 +228,7 @@ func onboardSignCert(apex, mainHost, otherHost, email string) (*SSLCert, bool, s
 // onboardBuildSite 是"一条龙"里的建站这一步。锁外建目录、发配置、等验真，
 // 写锁里记台账——跟手点建站、一键 WordPress 是同一套（都走 publishSiteDraft）。
 // 返回站点 id 和非空的失败原因。
-func onboardBuildSite(d siteDraft, user string) (int, string) {
+func onboardBuildSite(d siteDraft, user string) (int, string, string) {
 	siteCreateMu.Lock()
 	defer siteCreateMu.Unlock()
 	return publishSiteDraft(d, user, "新增站点", func() string {
