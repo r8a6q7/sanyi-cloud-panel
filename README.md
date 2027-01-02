@@ -20,6 +20,10 @@
   <sub>由 <a href="https://www.sishuix.com">泗水县亿晨信息科技工作室</a> 出品 · 山东泗水 · 免费</sub>
 </p>
 
+<p align="center">
+  <sub>Self-hosted panel for your own Linux server — install with one command, then manage sites, databases, backups and apps from the browser. Documentation is in Chinese.</sub>
+</p>
+
 ---
 
 <p align="center">
@@ -210,6 +214,16 @@ sleep 90; curl -s http://127.0.0.1:8888/healthz
     </td>
   </tr>
   <tr>
+    <td valign="top">
+      <b>应用托管</b><br>
+      自己写的程序（Go、Node、Python 都行）挂到域名上：启停、崩了 3 秒拉起来、机器重启自己回来，日志点开就看。后端端口留空它自己挑个空的。
+    </td>
+    <td valign="top">
+      <b>能不能交付</b><br>
+      点一下挨个查：重启回来吗、半夜崩了有人拉吗、出事有日志吗、是独立账号吗、内存有顶吗、只听本机吗、域名进得来吗。差哪项、怎么补，直接说。
+    </td>
+  </tr>
+  <tr>
     <td valign="top" colspan="2">
       <b>自己更新</b><br>
       检查新版本、下载、核对校验值、装好；装不上自动退回你原来那版。
@@ -276,6 +290,18 @@ systemctl start sanyi-panel
 
 </details>
 
+<details>
+<summary><b>程序挂上去了，打开是 502</b></summary>
+
+按这个顺序看：程序自己起没起（应用那一行点「看日志」最快）、它听的地址是不是 `127.0.0.1:端口`、端口跟面板里填的是不是同一个。程序只挂了某个路径（比如 `/api`）的话，打开根路径本来就没内容，换成那个路径再试。
+</details>
+
+<details>
+<summary><b>面板管着的程序，重启机器后没回来</b></summary>
+
+点应用那行的「能不能交付」，它会把差哪项直接说出来。最常见两种：服务文件里没写开机自启（「改」一下保存就重装好了），或者程序自己一启动就崩（「看日志」里有原因）。
+</details>
+
 ---
 
 ## 给懂行的看
@@ -292,16 +318,16 @@ systemctl start sanyi-panel
 
 ```
 sanyi-cloud-panel-go/
-├── main.go              # 入口
-├── config.go            # 版本号、路径、安全参数
-├── server.go            # 路由、会话中间件、模板渲染
-├── auth.go              # 登录（PBKDF2 哈希 + 签名 Cookie）
-├── store.go             # JSON 文件存储
-├── system.go            # 系统采集（/proc）
-├── handlers_*.go        # 各页面与接口
-├── install.sh           # 一键安装
-├── web/templates/       # 页面模板
-├── web/static/          # 样式、脚本、Logo
+├── main.go                  # 入口，只负责把服务起起来
+├── internal/panel/          # 功能代码全在这：路由、站点、数据库、备份、应用托管、证书…
+│                            #   按话题分文件，一个话题一个文件，不是一类东西一个文件
+├── cmd/sanyi-license/       # 许可证签发小工具
+├── web/templates/           # 页面模板，运行时从磁盘读——改了不用重新编译，重启即可
+├── web/static/              # 样式、脚本、Logo
+├── internal/panel/assets/   # 使用说明书、截图
+├── docs/                    # 给 AI / 程序看的接口约定
+├── scripts/                 # 文档与路径闸门、发版脚本
+├── install.sh               # 一键安装
 └── LICENSE
 ```
 
@@ -313,9 +339,8 @@ sanyi-cloud-panel-go/
 | `SANYI_HOST` | 监听地址 | 0.0.0.0 |
 | `SANYI_DATA_DIR` | 数据目录（台账、日志、备份） | 程序目录下的 `data` |
 | `SANYI_SECRET_KEY` | 会话签名密钥 | 自动生成并落盘 |
-| `SANYI_NGINX_WEB_ROOT` | 站点根目录 | /www/wwwroot |
-| `SANYI_SITE_LOG_DIR` | 站点日志目录 | /www/wwwlogs |
-| `SANYI_DEMO` | 强制演示模式 | 自动判定 |
+| `SANYI_NGINX_WEB_ROOT` | 站点根目录；站点日志放在它旁边的 `wwwlogs` | /www/wwwroot |
+| `SANYI_DEMO` | 强制演示模式（正常是自动判定：站点根写不进去就当演示） | 自动判定 |
 
 ### 安全上做了哪些
 
@@ -341,6 +366,17 @@ go build -o sanyi-panel .     # 依赖已 vendor，不用联网
 - 想要能跑 CI 的完整开发布局，按上面「自己编」加一份自己的 `.cnb.yml` 或 GitHub Actions 即可，本仓有意不带流水线配置，免得把测试环境的地址混进来。
 
 </details>
+
+---
+
+## 文档都在这儿
+
+- **装**：[手动安装教程.md](手动安装教程.md) —— 不用一键脚本，从装 Go 到 Nginx 反代、HTTPS，每条命令都能直接复制
+- **调接口**：[对外API说明.md](对外API说明.md) —— 每个接口吃啥、吐啥、错误码什么意思
+- **让 AI 接进来**：[docs/AI部署接口约定-v1.md](docs/AI部署接口约定-v1.md) —— 给 Claude、Cursor 这类工具看的约定，照着配就能让 AI 干活
+- **改了什么**：[CHANGELOG.md](CHANGELOG.md) —— 一版一版记
+- **安全上做了什么**：[SECURITY.md](SECURITY.md) —— 做了哪些、没做哪些、漏洞往哪报
+- **装完怎么用**：登录后点右上角「帮助」，说明书跟着面板走，跟你装的这版对得上
 
 ---
 
