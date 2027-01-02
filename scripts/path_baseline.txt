@@ -124,7 +124,7 @@ internal/panel/archive.go	createTarGzOpt	Remove	return os.Remove(tmp) // #nosec 
 internal/panel/archive.go	createTarGzOpt	Rename	return os.Rename(tmp, dst) // #nosec G703 -- dst/tmp 是备份目录 + 面板自己生成的文件名，名字来自站点台账
 internal/panel/archive.go	extractTarGz	MkdirAll	_ = os.MkdirAll(filepath.Dir(target), 0o755)
 internal/panel/archive.go	extractTarGz	MkdirAll	if err := os.MkdirAll(parent, 0o755); err != nil {
-internal/panel/archive.go	extractTarGz	MkdirAll	if err := os.MkdirAll(target, os.FileMode(hdr.Mode)); err != nil {
+internal/panel/archive.go	extractTarGz	MkdirAll	if err := os.MkdirAll(target, safeTarMode(hdr.Mode)); err != nil {
 internal/panel/archive.go	extractTarGz	OpenFile	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
 internal/panel/archive.go	extractTarGz	Remove	_ = os.Remove(target)
 internal/panel/archive.go	extractTarGz	Symlink	if err := os.Symlink(link, target); err != nil {

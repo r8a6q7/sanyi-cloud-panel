@@ -324,7 +324,7 @@ func extractTarGz(archive, destRoot string, skipLinks bool) (skipped int, err er
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, os.FileMode(hdr.Mode)); err != nil {
+			if err := os.MkdirAll(target, safeTarMode(hdr.Mode)); err != nil {
 				return skipped, err
 			}
 		case tar.TypeSymlink:
@@ -363,7 +363,7 @@ func extractTarGz(archive, destRoot string, skipLinks bool) (skipped int, err er
 				return skipped, fmt.Errorf("备份包里有越界路径，已停止")
 			}
 			out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, // #nosec G304 -- target 已通过 isWithin 判定在解压根内
-				os.FileMode(hdr.Mode))
+				safeTarMode(hdr.Mode))
 			if err != nil {
 				return skipped, err
 			}
@@ -383,4 +383,12 @@ func isWithin(base, target string) bool {
 		return false
 	}
 	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}
+
+// safeTarMode tar 头里的 mode 是包作者写的，不是我们定的：可以从八进制里塞进
+// setuid/setgid/sticky 那几位（4000/2000/1000）。解包是 root 在跑，照着建出来的
+// 就是一个 setuid root 的可执行文件——等于往服务器上留了个提权后门。
+// 所以只取 9 位权限，其它位一律抹掉。
+func safeTarMode(m int64) os.FileMode {
+	return os.FileMode(m) & os.ModePerm
 }

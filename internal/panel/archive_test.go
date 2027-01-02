@@ -302,3 +302,61 @@ func TestExtractThroughPreexistingSymlink(t *testing.T) {
 		t.Fatal("文件真的被写到目标目录外面了")
 	}
 }
+
+// safeTarMode 只留 9 位权限，别的位一律抹掉——这条测试必须有区分力：
+// 把实现改回 os.FileMode(m) 就该红。
+func TestSafeTarModeKeepsOnlyPerm(t *testing.T) {
+	if got := safeTarMode(0o40000000 | 0o755); got != 0o755 {
+		t.Fatalf("setuid 位没抹掉：%v", got)
+	}
+	if got := safeTarMode(0o755); got != 0o755 {
+		t.Fatalf("正常权限被动了：%v", got)
+	}
+	if got := safeTarMode(0o40000 | 0o700); got != 0o700 {
+		t.Fatalf("目录位（040000）没抹掉：%v", got)
+	}
+}
+
+// 行为约定：解包出来的文件不带 setuid。
+// 这条**不是防线**——Linux 在写完内容时会自己清 setuid 位，所以把 safeTarMode 改回原样它也照样绿。
+// 真正的防线是上面那条纯函数测试；留着这条是为了钉住"解出来的东西长什么样"。
+func TestExtractTarGzMasksSetuid(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "evil.tar.gz")
+	f, err := os.Create(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	body := []byte("#!/bin/sh\necho hi\n")
+	// 要写 Go 认的那一位（FileMode 的 ModeSetuid = 1<<23），不是 POSIX 习惯的 04755。
+	hdr := &tar.Header{Name: "evil.sh", Mode: 0o40000000 | 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}
+	if err := tw.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	gz.Close()
+	f.Close()
+
+	out := filepath.Join(dir, "out")
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := extractTarGz(pkg, out, false); err != nil {
+		t.Fatalf("解包失败：%v", err)
+	}
+	fi, err := os.Stat(filepath.Join(out, "evil.sh"))
+	if err != nil {
+		t.Fatalf("文件没解出来：%v", err)
+	}
+	if fi.Mode()&os.ModeSetuid != 0 {
+		t.Fatalf("解出了 setuid 位：%v", fi.Mode())
+	}
+	if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("权限该是 0755，实际 %v", fi.Mode().Perm())
+	}
+}
