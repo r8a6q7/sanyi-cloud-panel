@@ -168,6 +168,7 @@
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
           '<button class="btn btn-sm" data-health="' + a.id + '" data-appname="' + esc(a.name) + '">体检</button>' +
+          '<button class="btn btn-sm" data-deliver="' + a.id + '" data-appname="' + esc(a.name) + '">能不能交付</button>' +
           '<button class="btn btn-sm" data-edit="' + a.id + '">改</button>' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
           '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
@@ -217,6 +218,9 @@
     });
     root.querySelectorAll("[data-health]").forEach(function (b) {
       b.onclick = function () { showHealth(b.getAttribute("data-health"), b.getAttribute("data-appname")); };
+    });
+    root.querySelectorAll("[data-deliver]").forEach(function (b) {
+      b.onclick = function () { showDeliver(b.getAttribute("data-deliver"), b.getAttribute("data-appname")); };
     });
     root.querySelectorAll("[data-db]").forEach(function (b) {
       b.onclick = function () { showDb(b.getAttribute("data-db"), b.getAttribute("data-appname")); };
@@ -363,6 +367,40 @@
       okText: "知道了",
       message: '<div class="text-dim text-xs mb-3">查的是这台机器上能查到的：配置在不在、后端回不回话、进程谁管、库通不通。外网能不能访问还要看域名解析和安全组。</div>' +
         rows + '<div class="sub">' + esc(d.summary || "") + "</div>",
+    });
+  }
+
+  // 能不能交付：七项门槛，跟"体检"分开。体检看的是现在通不通，这份看的是交给别人以后撑不撑得住。
+  async function showDeliver(id, name) {
+    var d;
+    try {
+      d = await Sanyi.api("/api/apps/" + id + "/deliver");
+    } catch (e) {
+      Sanyi.toast(e.message, "error");
+      return;
+    }
+    var verdictWord = d.verdict === "ok" ? "能交付" : (d.verdict === "near" ? "基本能用" : "还不能交");
+    var verdictCls = d.verdict === "ok" ? "tag-green" : (d.verdict === "near" ? "tag-yellow" : "tag-red");
+    var rows = (d.items || []).map(function (it) {
+      var cls = it.status === "bad" ? "tag-red" : (it.status === "warn" ? "tag-yellow" : "tag-green");
+      var word = it.status === "bad" ? "没做到" : (it.status === "warn" ? "提醒" : "做到了");
+      var fix = it.fix ? '<div class="text-dim text-xs mt-2">怎么办：' + esc(it.fix) + "</div>" : "";
+      return '<div class="mb-3"><span class="tag ' + cls + '">' + word + "</span> <b>" + esc(it.label) + "</b>" +
+        '<div class="text-xs mt-2">' + esc(it.detail) + "</div>" + fix + "</div>";
+    }).join("");
+    var h = d.health || {};
+    var healthLine = h.summary
+      ? '<div class="text-dim text-xs mt-3">现在这一刻：' + esc(h.summary) + "（点「体检」看细项）</div>"
+      : "";
+    await Sanyi.confirmDialog({
+      title: "「" + name + "」" + verdictWord,
+      hideCancel: true,
+      okText: "知道了",
+      message:
+        '<div class="mb-3"><span class="tag ' + verdictCls + '">' + verdictWord + "</span> " + esc(d.summary || "") + "</div>" +
+        '<div class="text-dim text-xs mb-3">这几项都是在问同一件事：你把它交给客户以后，机器重启、半夜崩了、有人乱翻，它还立得住吗。' +
+        "全是只读检查，随时可以点。</div>" +
+        rows + healthLine,
     });
   }
 

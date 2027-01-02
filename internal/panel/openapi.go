@@ -111,6 +111,10 @@ func openAPISpec() map[string]any {
 			"get": oaOp("站点体检", "真的从本机发一次请求，返回状态码、耗时、页面是不是空的、各项检查结论。",
 				[]string{"站点"}, []any{oaPathID}, nil, "体检结果", []int{codeSiteNotFound}),
 		},
+		"/apps/{id}/deliver": map[string]any{
+			"get": oaOp("应用交付清单", "能不能交给别人用。七项只读检查：机器重启自己回来、崩了自动拉起、出事能看日志、独立账号、内存上限、只绑 127.0.0.1、域名进得来（反代片段 + nginx 检查）。另附这一刻的体检摘要。",
+				[]string{"应用"}, []any{oaPathID}, nil, "交付清单 {verdict,summary,items,health}", nil),
+		},
 		"/databases": map[string]any{
 			"get": oaOp("数据库列表", "", []string{"数据库"}, oaPaging, nil, "数据库数组或分页信封", nil),
 		},

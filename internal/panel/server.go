@@ -105,6 +105,8 @@ func newServer() *http.ServeMux {
 	mux.HandleFunc("POST /api/apps/{id}/service/{action}", apiAuth(adminOnly(apiAppServiceAction)))
 	mux.HandleFunc("GET /api/apps/{id}/service/logs", apiAuth(adminOnly(apiAppServiceLogs)))
 	mux.HandleFunc("GET /api/apps/{id}/health", apiAuth(adminOnly(apiAppHealth)))
+	// 交付清单：能不能交给别人用（七项只读检查）。见 app_deliver.go
+	mux.HandleFunc("GET /api/apps/{id}/deliver", apiAuth(adminOnly(apiAppDeliver)))
 	mux.HandleFunc("GET /api/apps/{id}/db", apiAuth(adminOnly(apiAppDbEnv)))
 	mux.HandleFunc("POST /api/apps/{id}/db/rewrite", apiAuth(adminOnly(apiAppDbRewrite)))
 	mux.HandleFunc("GET /api/php/versions", apiAuth(adminOnly(apiPHPVersions)))

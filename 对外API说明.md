@@ -316,6 +316,7 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） |
 | `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账。可选 `"db":"库名"`：必须是 `/api/databases` 里有的库，建完把连接参数写进程序目录的 `sanyi-db.env`。端口已被别的程序占着照建，`msg` 里会说清 |
 | `GET /api/apps/{id}/health` | 应用体检，四项：配置在不在、后端回不回话、进程谁管、库通不通。后端那项按应用的路径真发一次本机请求，连不上判 bad（访客见 502）、5xx 判 bad（程序在跑但一直报错）、4xx 判 warn、200 判 ok；进程那项看 `restarts`，三次以上降一档。结论 `items[]` 每项有 `status`（`ok`/`warn`/`bad`）、`label`、`detail`、`fix` |
+| `GET /api/apps/{id}/deliver` | 应用交付清单，回答"能不能交给别人用"。七项只读检查：机器重启自己回来（`[Install]` 段有没有 `WantedBy=multi-user.target`，systemd 里是不是 enabled）、崩了自动拉起（`Restart=`）、出事能看日志（输出进没进 journal）、独立账号且不是 root（`User=`、账号在不在）、内存有上限（`MemoryMax=`）、只绑 `127.0.0.1`、域名进得来（反代片段在不在 + `nginx -t` 过没过）。`verdict` 取 `ok`/`near`/`no`，`summary` 一句人话，`items[]` 形状同体检，另带 `health`（那一刻的体检摘要）。进程没交给面板管的应用只给三条：一条说清五件事都做不到，加绑定和配置 |
 | `GET /api/apps/{id}/db` | 这条应用挂的库和参数文件在哪：`db`/`file`/`file_exists`/`host`/`port`/`name`/`user`/`external`。**不回密码**，密码只写在 `sanyi-db.env` 里 |
 | `POST /api/apps/{id}/db/rewrite` | 按现在的台账把 `sanyi-db.env` 重写一遍（换了库、文件被删了、密码改过之后用） |
 | `POST /api/apps/{id}/update` | 改一条：`domain`、`path`、`target`、`run`/`command`/`workdir` 都能改，**名字不给改**（单元名、专用账号、nginx 配置文件名都绑在名字上）。只改域名/路径/端口时不碰 systemd；从「自己跑」改成「面板管着」会装服务，反过来会撤服务；纳管状态下改命令会按新命令重写单元并重起。 |

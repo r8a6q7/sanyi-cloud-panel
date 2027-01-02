@@ -548,29 +548,8 @@ func appSvcUnitMemLimit(name string) int64 {
 	if err != nil {
 		return 0
 	}
-	for _, ln := range strings.Split(string(b), "\n") {
-		ln = strings.TrimSpace(ln)
-		v, ok := strings.CutPrefix(ln, "MemoryMax=")
-		if !ok {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		mult := int64(1)
-		switch {
-		case strings.HasSuffix(v, "G"):
-			mult, v = 1024, strings.TrimSuffix(v, "G")
-		case strings.HasSuffix(v, "M"):
-			v = strings.TrimSuffix(v, "M")
-		case strings.HasSuffix(v, "K"):
-			mult, v = 0, strings.TrimSuffix(v, "K") // K 级只可能是极小的值，按 0 报
-		}
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			return 0
-		}
-		return n * mult
-	}
-	return 0
+	// 解析只看一种写法，跟交付清单共用 parseMemoryMax，别各写一套
+	return parseMemoryMax(unitValue(string(b), "MemoryMax"))
 }
 
 // appSvcRSSMB 读进程实际吃了多少内存（MB）。
