@@ -164,6 +164,19 @@ type App struct {
 	// 每部署一次抄一次，抄错一位程序就起不来，报错还只有"连不上"。
 	// 面板知道这个库的账号密码，就顺手把参数写成一个文件放在程序目录里。
 	Db string `json:"db,omitempty"`
+
+	// 下面几个只在 Kind == "container" 时有意义：一个应用就是一个容器。
+	// 反代那半截和原生程序完全一样（都是本机端口），所以 Target 照样记
+	// 127.0.0.1:暴露端口，只是这个端口后面是 docker publish 出来的。
+	//
+	// 为什么不做 compose：多容器编排的变量（网络、依赖顺序、健康检查、
+	// 滚动更新）多到不是"填几个框"能说清的，硬做出来只会生成一堆人要排错
+	// 又看不懂的配置。一个应用一个容器，先把这个说清楚。
+	Image   string   `json:"image,omitempty"`    // 镜像，nginx:alpine 这种
+	CtrPort int      `json:"ctr_port,omitempty"` // 容器里程序听的端口
+	Volumes []string `json:"volumes,omitempty"`  // 宿主机目录:容器目录
+	Env     []string `json:"env,omitempty"`      // KEY=VALUE
+	MemMB   int      `json:"mem_mb,omitempty"`   // 容器内存上限，0 表示不限
 }
 
 type Database struct {

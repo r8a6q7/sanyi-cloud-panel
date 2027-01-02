@@ -93,6 +93,22 @@
 
   function esc(s) { return Sanyi.esc(String(s == null ? "" : s)); }
 
+  // 「跑在哪」选了容器之后，进程/命令/连库那几栏就没意义了，
+  // 换成镜像、容器端口、卷、环境变量这一套。只改显隐，不动数据。
+  function syncKindUI() {
+    var selKind = document.getElementById("ap-kind");
+    var selRun = document.getElementById("ap-run");
+    var ctrBox = document.getElementById("ap-ctr");
+    var svcBox = document.getElementById("ap-svc");
+    var isCtr = selKind && selKind.value === "container";
+    if (ctrBox) ctrBox.hidden = !isCtr;
+    if (svcBox) svcBox.hidden = isCtr || (selRun && selRun.value !== "service");
+    var rf = document.getElementById("ap-run-field");
+    if (rf) rf.hidden = isCtr;
+    var df = document.getElementById("ap-db-field");
+    if (df) df.hidden = isCtr;
+  }
+
   function render(d) {
     var apps = d.apps || [];
     // 正在改的那条被别人删了（或者自己刚删掉），表单得退回新建，不然一点保存就是 404
@@ -118,17 +134,41 @@
       '<input id="ap-target" placeholder="留空自动分配" autocomplete="off" spellcheck="false">' +
       '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1。<br>' +
       '拿不准就留空——面板挑一个空闲端口给你，建完会告诉你用的是哪个，照着这个端口起程序就行</div></div>' +
-      '<div class="field"><label>这个程序谁来起</label>' +
+      '<div class="field"><label>跑在哪</label>' +
+      '<select id="ap-kind">' +
+      '<option value="proxy">自己的程序（直接跑在这台机器上）</option>' +
+      '<option value="container">容器镜像（用 docker 跑）</option>' +
+      "</select>" +
+      '<div class="hint">自己的程序：面板生成反代，进程你自己起、或者让面板管着。<br>' +
+      "容器镜像：填个镜像名（比如 nginx:alpine），面板拉镜像、起容器、配反代，还管着它崩了自动重起</div></div>" +
+      '<div class="field" id="ap-run-field"><label>这个程序谁来起</label>' +
       '<select id="ap-run">' +
       '<option value="manual">我自己跑</option>' +
       '<option value="service">让面板管着</option>' +
       "</select>" +
       '<div class="hint">选「我自己跑」，面板只做转发，机器重启了程序要你自己起。<br>选「让面板管着」，面板建一个系统服务，开机自启、崩了 3 秒自己拉回来，用专用账号跑——不是 root，出事碰不到系统和别人的站</div></div>' +
-      '<div class="field"><label>连着哪个库（可选）</label>' +
+      '<div class="field" id="ap-db-field"><label>连着哪个库（可选）</label>' +
       '<select id="ap-db"><option value="">不挂库</option></select>' +
       '<div class="hint">程序要存数据就挂一个。挑了之后，面板会把连接参数写成 <code>sanyi-db.env</code> 放在程序目录里，' +
       '程序里 <code>set -a; . ./sanyi-db.env; set +a</code> 就能读到，不用手抄账号密码。' +
       '<br>库里还没有的话，先去「数据库」建一个，回来刷新这页就能挑到</div></div>' +
+      "</div>" +
+      '<div id="ap-ctr" hidden>' +
+      '<div class="field"><label>镜像</label>' +
+      '<input id="ap-image" placeholder="nginx:alpine" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">写成「仓库/名字:标签」。私有镜像要先用 docker login 在这台机器上登过。第一次拉镜像慢，正常</div></div>' +
+      '<div class="field"><label>容器里的端口</label>' +
+      '<input id="ap-ctrport" placeholder="80" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">容器里那个程序自己听的端口：nginx 是 80、node 常见 3000。外面用哪个端口访问不用管，面板会映射好再配反代</div></div>' +
+      '<div class="field"><label>内存上限（MB，可留空）</label>' +
+      '<input id="ap-mem" placeholder="256" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">不填就是不限。填一个，容器跑飞了只会杀它自己，不会把整台机器（连同面板）拖死</div></div>' +
+      '<div class="field"><label>数据目录（一行一个，可留空）</label>' +
+      '<textarea id="ap-volumes" rows="2" placeholder="/www/myapp/data:/data" spellcheck="false"></textarea>' +
+      '<div class="hint">写成「宿主机目录:容器里的目录」。容器删了数据还留在这个目录里。宿主机这边只能放 /www、/opt、/srv、/home 下面</div></div>' +
+      '<div class="field"><label>环境变量（一行一个，可留空）</label>' +
+      '<textarea id="ap-env" rows="3" placeholder="TZ=Asia/Shanghai" spellcheck="false"></textarea>' +
+      '<div class="hint">KEY=VALUE 一行一个。要连库就把地址、账号、密码写这里（在「数据库」页能查到），容器里读不到面板写的参数文件。<br>改的时候这一栏留空＝保持原来的不动（密码不回显）</div></div>' +
       "</div>" +
       '<div id="ap-svc" hidden>' +
       '<div class="field"><label>启动命令</label>' +
@@ -159,11 +199,16 @@
           '<div style="min-width:240px">' +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
           '<b style="font-size:14.5px">' + esc(a.name) + "</b>" +
-          '<span class="tag tag-gray">转发</span>' +
+          (a.kind === "container"
+            ? '<span class="tag tag-blue">容器</span>'
+            : '<span class="tag tag-gray">转发</span>') +
           '<span class="tag" style="background:' + dot + '22;color:' + dot + '" title="' + esc(upHint) + '">' + upText + "</span>" +
           "</div>" +
           '<div style="font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.8">' +
           esc(a.domain) + esc(a.path === "/" ? "" : a.path) + " → " + esc(a.target) +
+          (a.kind === "container"
+            ? '<br><span class="text-dim">镜像 ' + esc(a.image) + "，容器里听 " + esc(a.ctr_port) + " 端口</span>"
+            : "") +
           '<br><span class="text-dim">访客地址：' + esc(url) + "</span>" +
           "</div></div>" +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
@@ -171,17 +216,21 @@
           '<button class="btn btn-sm" data-deliver="' + a.id + '" data-appname="' + esc(a.name) + '">能不能交付</button>' +
           '<button class="btn btn-sm" data-edit="' + a.id + '">改</button>' +
           '<button class="btn btn-sm" data-republish="' + a.id + '">重发配置</button>' +
-          '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '">删除</button>' +
+          '<button class="btn btn-sm" data-del="' + a.id + '" data-name="' + esc(a.name) + '" data-kind="' + (a.kind === "container" ? "container" : "proxy") + '">删除</button>' +
           "</div></div>" +
           '<div style="font-size:12px;color:var(--text-3);margin-top:8px">' + esc(upHint) + "</div>" +
-          (a.db
-            ? '<div class="text-dim text-xs mt-2">连的库：<b>' + esc(a.db) + '</b>　' +
-              '<button class="btn btn-sm" data-db="' + a.id + '" data-appname="' + esc(a.name) + '">看连接参数</button>' +
-              "　程序目录：<code>" + esc(a.dir || "") + "</code></div>"
-            : '<div class="text-dim text-xs mt-2">没挂库　程序目录：<code>' + esc(a.dir || "") + "</code></div>") +
-          (a.run === "service"
+          (a.kind === "container"
+            ? '<div class="text-dim text-xs mt-2">数据目录：<code>' +
+              esc(a.dir || "（没挂卷，容器删了里面的东西就没了）") + "</code>" +
+              (a.env_count ? "　环境变量 " + esc(a.env_count) + " 条" : "") + "</div>"
+            : (a.db
+              ? '<div class="text-dim text-xs mt-2">连的库：<b>' + esc(a.db) + '</b>　' +
+                '<button class="btn btn-sm" data-db="' + a.id + '" data-appname="' + esc(a.name) + '">看连接参数</button>' +
+                "　程序目录：<code>" + esc(a.dir || "") + "</code></div>"
+              : '<div class="text-dim text-xs mt-2">没挂库　程序目录：<code>' + esc(a.dir || "") + "</code></div>")) +
+          ((a.kind === "container" || a.run === "service")
             ? '<div class="svc-line" data-svc="' + a.id + '">' +
-              '<span class="sub">正在问进程状态…</span></div>'
+              '<span class="sub">正在问容器状态…</span></div>'
             : '<div class="svc-note">进程由你自己起，面板不碰它</div>') +
           "</div></div>";
       }).join("");
@@ -197,15 +246,15 @@
     var btn = document.getElementById("ap-create");
     if (btn) btn.onclick = create;
     var selRun = document.getElementById("ap-run");
-    var svcBox = document.getElementById("ap-svc");
-    if (selRun && svcBox) {
-      selRun.onchange = function () { svcBox.hidden = selRun.value !== "service"; };
-    }
+    var selKind = document.getElementById("ap-kind");
+    if (selRun) selRun.onchange = syncKindUI;
+    if (selKind) selKind.onchange = syncKindUI;
+    syncKindUI();
     root.querySelectorAll("[data-svc]").forEach(function (box) {
       loadSvc(box.getAttribute("data-svc"), box);
     });
     root.querySelectorAll("[data-del]").forEach(function (b) {
-      b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name")); };
+      b.onclick = function () { del(b.getAttribute("data-del"), b.getAttribute("data-name"), b.getAttribute("data-kind")); };
     });
     root.querySelectorAll("[data-edit]").forEach(function (b) {
       b.onclick = function () { startEdit(b.getAttribute("data-edit")); };
@@ -247,10 +296,18 @@
     set("ap-domain", a.domain);
     set("ap-path", a.path);
     set("ap-target", String(a.target || "").replace(/^127\.0\.0\.1:/, ""));
+    var sk = document.getElementById("ap-kind");
+    if (sk) sk.value = a.kind === "container" ? "container" : "proxy";
     var sel = document.getElementById("ap-run");
     if (sel) sel.value = a.run === "service" ? "service" : "manual";
-    var svc = document.getElementById("ap-svc");
-    if (svc) svc.hidden = a.run !== "service";
+    set("ap-image", a.image || "");
+    set("ap-ctrport", a.ctr_port ? String(a.ctr_port) : "");
+    set("ap-mem", a.mem_mb ? String(a.mem_mb) : "");
+    set("ap-volumes", (a.volumes || []).join("\n"));
+    // 环境变量的值不回显（里面常有机密码）。留空 = 保持原来的不动，
+    // 要换就整份重填一遍。
+    set("ap-env", "");
+    syncKindUI();
     set("ap-command", a.command || "");
     set("ap-workdir", a.workdir || "");
     fillDbOptions(a.db || "");
@@ -286,25 +343,40 @@
 
   async function create() {
     var btn = document.getElementById("ap-create");
+    var kind = (document.getElementById("ap-kind") || {}).value || "proxy";
     var body = {
+      kind: kind,
       domain: document.getElementById("ap-domain").value,
       path: document.getElementById("ap-path").value,
-      target: document.getElementById("ap-target").value,
-      run: (document.getElementById("ap-run") || {}).value || "manual",
-      db: (document.getElementById("ap-db") || {}).value || ""
+      target: document.getElementById("ap-target").value
     };
     if (!editing) body.name = document.getElementById("ap-name").value;
-    if (body.run === "service") {
-      body.command = document.getElementById("ap-command").value;
-      body.workdir = document.getElementById("ap-workdir").value;
+    if (kind === "container") {
+      body.image = document.getElementById("ap-image").value;
+      body.ctr_port = document.getElementById("ap-ctrport").value;
+      body.mem_mb = document.getElementById("ap-mem").value;
+      body.volumes = document.getElementById("ap-volumes").value;
+      body.env = document.getElementById("ap-env").value;
+    } else {
+      body.run = (document.getElementById("ap-run") || {}).value || "manual";
+      body.db = (document.getElementById("ap-db") || {}).value || "";
+      if (body.run === "service") {
+        body.command = document.getElementById("ap-command").value;
+        body.workdir = document.getElementById("ap-workdir").value;
+      }
     }
     var url = editing ? "/api/apps/" + editing.id + "/update" : "/api/apps";
     var wasEdit = !!editing;
     btn.disabled = true;
     var old = btn.textContent;
-    btn.textContent = "在发配置…";
+    btn.textContent = kind === "container" ? "在拉镜像…" : "在发配置…";
     try {
       var d = await Sanyi.api(url, "POST", body);
+      // 容器型是后台干的（拉镜像可能几分钟），这里只负责盯着进度
+      if (d && d.job) {
+        waitJob(d.key, btn, wasEdit);
+        return;
+      }
       editing = null;
       Sanyi.toast((wasEdit ? "改好了：" : "挂好了：") + d.domain + (d.path === "/" ? "" : d.path) + " → " + d.target, "success");
       await load();
@@ -313,6 +385,40 @@
       btn.disabled = false;
       btn.textContent = old;
     }
+  }
+
+  // 盯着后台任务。拉镜像第一次可能几分钟，所以隔 2 秒问一次、把阶段原样显示，
+  // 别让用户对着一个不动的按钮猜。
+  var jobTimer = null;
+  function waitJob(key, btn, wasEdit) {
+    var n = 0;
+    if (jobTimer) clearInterval(jobTimer);
+    jobTimer = setInterval(async function () {
+      n++;
+      var d;
+      try {
+        d = await Sanyi.api("/api/docker/job");
+      } catch (e) {
+        return; // 网络抖一下不打断，下一轮接着问
+      }
+      if (d.running) {
+        btn.textContent = (d.stage || "正在干") + "（" + n * 2 + " 秒）";
+        return;
+      }
+      clearInterval(jobTimer);
+      jobTimer = null;
+      if (d.error) {
+        Sanyi.toast(d.error, "error");
+        btn.disabled = false;
+        btn.textContent = wasEdit ? "保存修改" : "挂上去";
+        return;
+      }
+      if (d.ok) {
+        editing = null;
+        Sanyi.toast(d.stage || "好了", "success");
+        await load();
+      }
+    }, 2000);
   }
 
   // 库下拉的选项。只列本机台账里有的库；列表接口分页不分页都兼容。
@@ -461,6 +567,28 @@
       box.innerHTML = '<span class="sub">问不到进程状态：' + esc(e.message) + "</span>";
       return;
     }
+    // 容器型：状态全从 docker inspect 来，字段跟 systemd 那套不一样，分开渲染
+    if (d.container) {
+      var c = d.container;
+      var word2 = !c.exists ? "容器不在" : (c.running ? "容器在跑" : "容器停了");
+      var cls2 = !c.exists ? "tag-red" : (c.running ? "tag-green" : "tag-yellow");
+      var bits2 = ['<span class="tag ' + cls2 + '">' + word2 + "</span>"];
+      if (c.restart) bits2.push('<span class="sub">重启策略 ' + esc(c.restart) + "</span>");
+      if (c.mem_mb) bits2.push('<span class="sub">内存上限 ' + esc(c.mem_mb) + " MB</span>");
+      if (c.ports && c.ports.length) bits2.push('<span class="sub">' + esc(c.ports.join("、")) + "</span>");
+      bits2.push('<button class="btn btn-sm" data-act="start" data-id="' + id + '">启动</button>');
+      bits2.push('<button class="btn btn-sm" data-act="stop" data-id="' + id + '">停止</button>');
+      bits2.push('<button class="btn btn-sm" data-act="restart" data-id="' + id + '">重启</button>');
+      bits2.push('<button class="btn btn-sm" data-log="' + id + '">看日志</button>');
+      if (d.mem_limit_note) bits2.push('<div class="svc-note">' + esc(d.mem_limit_note) + "</div>");
+      box.innerHTML = bits2.join(" ");
+      box.querySelectorAll("[data-act]").forEach(function (b) {
+        b.onclick = function () { svcAct(b.getAttribute("data-id"), b.getAttribute("data-act"), b); };
+      });
+      var lb2 = box.querySelector("[data-log]");
+      if (lb2) lb2.onclick = function () { showLog(id); };
+      return;
+    }
     var st = d.state || {};
     // 配色用现成的 tag-* 类，不在这里拼颜色：页面上的颜色必须只有一套来源
     var word = "已停止", cls = "tag-gray";
@@ -533,8 +661,11 @@
     }
   }
 
-  async function del(id, name) {
-    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向你的程序。\n面板托管的，会先把这个进程停掉再摘配置。")) return;
+  async function del(id, name, kind) {
+    var tail = kind === "container"
+      ? "\n\n容器会被删掉，数据目录里的文件保留。"
+      : "\n\n面板托管进程的，会先把它停掉再摘配置。";
+    if (!window.confirm("删掉应用「" + name + "」？\n\n这会从 nginx 里摘掉它的转发配置，域名将不再指向它。" + tail)) return;
     try {
       await Sanyi.api("/api/apps/" + id + "/delete", "POST", {});
       Sanyi.toast("删了", "success");

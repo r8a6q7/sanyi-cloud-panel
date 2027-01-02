@@ -313,16 +313,16 @@ nginx 校验不过会把这次改过名的全部改回原名（错误码 1），
 | --- | --- |
 | `GET /api/apps/orphans` | 列出机器上还留着、面板已经不认的应用服务（删应用没卸干净、改回「自己跑」时卸载失败、从旧机器搬过 systemd 目录）：`items` 每项给 `name`/`unit`/`active`/`running`/`enabled`/`in_ledger`（台账里还有这条应用、只是改成自己跑了）/`dangling`+`link`（单元文件已经不在、只剩开机自启的那条软链）/`user`/`user_exists`。没跑 systemd 的机器上 `active` 回 `unknown`，不编成「没在跑」 |
 | `POST /api/apps/orphans/purge` | 把上面列出的清掉：停服务、取消开机自启、删单元文件、`daemon-reload`、删专用账号（只剩软链的那种只删链接、reload、删账号）；**程序文件不动**。清之前会再确认一次台账，刚被改回「面板管着」的会跳过；回 `removed`，清不掉的会点名说原因 |
-| `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） |
-| `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账。可选 `"db":"库名"`：必须是 `/api/databases` 里有的库，建完把连接参数写进程序目录的 `sanyi-db.env`。端口已被别的程序占着照建，`msg` 里会说清 |
+| `GET /api/apps` | 列出所有应用：名字、域名、路径、后端地址、`up`（本机端口通不通） 。`kind` 区分 `proxy`（原生程序）和 `container`（容器） |
+| `POST /api/apps` | 建一条反代：`{"name":"api","domain":"api.example.com","path":"/","target":"3000"}`。后端只认 `127.0.0.1:端口`，端口 1024 以上且不能是面板端口/80/443；域名撞了当场拒。配置发不出去就不记台账。可选 `"db":"库名"`：必须是 `/api/databases` 里有的库，建完把连接参数写进程序目录的 `sanyi-db.env`。端口已被别的程序占着照建，`msg` 里会说清 。要建容器型就带 `"kind":"container"`：`image`（镜像，如 `nginx:alpine`）、`ctr_port`（容器里程序听的端口）、可选 `mem_mb`（内存上限 MB）、`volumes`（`["/www/myapp/data:/data"]`，宿主目录只许在 /www /opt /srv /home 下）、`env`（`["TZ=Asia/Shanghai"]`）。这时 `target` 是「本机暴露端口」，留空由面板挑。容器型是后台干的：立刻回 `{"job":true,"key":"app:名字"}`，进度查 `GET /api/docker/job`；拉镜像、起容器、发配置任一失败都会把容器和反代一起撤掉，不留半截。容器一律只绑 `127.0.0.1`、`--restart unless-stopped`、名字 `sanyi-app-<应用名>` |
 | `GET /api/apps/{id}/health` | 应用体检，四项：配置在不在、后端回不回话、进程谁管、库通不通。后端那项按应用的路径真发一次本机请求，连不上判 bad（访客见 502）、5xx 判 bad（程序在跑但一直报错）、4xx 判 warn、200 判 ok；进程那项看 `restarts`，三次以上降一档。结论 `items[]` 每项有 `status`（`ok`/`warn`/`bad`）、`label`、`detail`、`fix` |
 | `GET /api/apps/{id}/deliver` | 应用交付清单，回答"能不能交给别人用"。七项只读检查：机器重启自己回来（`[Install]` 段有没有 `WantedBy=multi-user.target`，systemd 里是不是 enabled）、崩了自动拉起（`Restart=`）、出事能看日志（输出进没进 journal）、独立账号且不是 root（`User=`、账号在不在）、内存有上限（`MemoryMax=`）、只绑 `127.0.0.1`、域名进得来（反代片段在不在 + `nginx -t` 过没过）。`verdict` 取 `ok`/`near`/`no`，`summary` 一句人话，`items[]` 形状同体检，另带 `health`（那一刻的体检摘要）。进程没交给面板管的应用只给三条：一条说清五件事都做不到，加绑定和配置 |
 | `GET /api/apps/{id}/db` | 这条应用挂的库和参数文件在哪：`db`/`file`/`file_exists`/`host`/`port`/`name`/`user`/`external`。**不回密码**，密码只写在 `sanyi-db.env` 里 |
 | `POST /api/apps/{id}/db/rewrite` | 按现在的台账把 `sanyi-db.env` 重写一遍（换了库、文件被删了、密码改过之后用） |
-| `POST /api/apps/{id}/update` | 改一条：`domain`、`path`、`target`、`run`/`command`/`workdir` 都能改，**名字不给改**（单元名、专用账号、nginx 配置文件名都绑在名字上）。只改域名/路径/端口时不碰 systemd；从「自己跑」改成「面板管着」会装服务，反过来会撤服务；纳管状态下改命令会按新命令重写单元并重起。 |
+| `POST /api/apps/{id}/update` | 改一条：`domain`、`path`、`target`、`run`/`command`/`workdir` 都能改，**名字不给改**（单元名、专用账号、nginx 配置文件名都绑在名字上）。只改域名/路径/端口时不碰 systemd；从「自己跑」改成「面板管着」会装服务，反过来会撤服务；纳管状态下改命令会按新命令重写单元并重起。 。容器型的改是重建容器：镜像、端口、卷、环境变量在容器跑起来之后改不了，只能重建；重建失败会按旧参数把容器起回来，`env` 留空等于保持不动（页面不回显值，里面常有密码） |
 | `POST /api/apps/{id}/delete` | 删一条：先从 nginx 摘配置并重载，成功后才删记录 |
 | `POST /api/apps/{id}/republish` | 按台账重发配置（换了证书、改了路径之后用） |
-| `GET /api/apps/{id}/service` | 看这条应用的进程状态。`managed` 表示面板管不管它的进程；管的话 `state` 里有 `active`/`sub`/`pid`/`mem_mb`/`restarts`（自动拉起过几次，>0 说明它崩过） |
+| `GET /api/apps/{id}/service` | 看这条应用的进程状态。`managed` 表示面板管不管它的进程；管的话 `state` 里有 `active`/`sub`/`pid`/`mem_mb`/`restarts`（自动拉起过几次，>0 说明它崩过） 。容器型的多一个 `container`：`exists`/`running`/`status`/`restart`/`mem_mb`/`image`/`ports`/`binds`，起停重启走 docker，日志同样走 `/service/logs` |
 | `POST /api/apps/{id}/service/{action}` | 启停进程，`action` 取 `start`/`stop`/`restart`。只在应用是「面板托管」时可用 |
 | `GET /api/apps/{id}/service/logs` | 最近日志，`?lines=200`（夹在 1~500 之间），走 journald |
 | — | 上面三条要配 `POST /api/apps` 里的 `"run":"service"`：同时要传 `command`（第一个词必须是可执行文件的**绝对路径**，不许带换行、`%`、`$`）和 `workdir`（只能在 `/www`、`/opt`、`/srv`、`/home` 下面）。不传 `run` 等于 `"manual"`，面板只做反代不管进程 |

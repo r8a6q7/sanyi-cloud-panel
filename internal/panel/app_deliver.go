@@ -326,6 +326,10 @@ func appDeliverFactsOf(a App) appDeliverFacts {
 
 // appDeliverReport 一条应用的交付清单 + 一句总结 + 顺带的体检结果。
 func appDeliverReport(a App) AppDeliver {
+	// 容器型是另一套"谁起进程"，判据完全不同（见 app_deliver_container.go）
+	if a.Kind == appCtrKind {
+		return appCtrDeliverReport(a)
+	}
 	f := appDeliverFactsOf(a)
 	items := appDeliverItems(a, f)
 	rep := AppDeliver{AppID: a.ID, App: a.Name, Items: items, Checked: now()}

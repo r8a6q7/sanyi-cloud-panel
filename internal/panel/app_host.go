@@ -379,7 +379,12 @@ func localMatches(path, want string) bool {
 
 // appPayload 一条应用给页面看的形状。
 func appPayload(a App) map[string]any {
-	return map[string]any{
+	dir := appDir(a)
+	if a.Kind == appCtrKind {
+		// 容器没有"安装目录"，能说清位置的只有数据目录
+		dir = appCtrDataDirOf(a)
+	}
+	p := map[string]any{
 		"id":         a.ID,
 		"name":       a.Name,
 		"kind":       a.Kind,
@@ -392,8 +397,16 @@ func appPayload(a App) map[string]any {
 		"command":    a.Command,
 		"workdir":    a.WorkDir,
 		"db":         a.Db,
-		"dir":        appDir(a),
+		"dir":        dir,
 	}
+	if a.Kind == appCtrKind {
+		p["image"] = a.Image
+		p["ctr_port"] = a.CtrPort
+		p["volumes"] = a.Volumes
+		p["env_count"] = len(a.Env)
+		p["mem_mb"] = a.MemMB
+	}
+	return p
 }
 
 func apiAppList(w http.ResponseWriter, r *http.Request) {
@@ -462,6 +475,12 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if why := appDomainConflict(domain, 0); why != "" {
 		failJSON(w, why, 1)
+		return
+	}
+	// 容器型：一个应用一个容器。域名、路径、反代、台账全跟原生程序共用，
+	// 差别只在"端口后面是谁"，所以从这里分出去，走另一条建法。
+	if strings.EqualFold(strings.TrimSpace(strVal(m, "kind")), appCtrKind) {
+		apiAppCreateContainer(w, r, name, domain, m)
 		return
 	}
 	rawTarget := strings.TrimSpace(strVal(m, "target"))
@@ -605,6 +624,12 @@ func apiAppUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	old := db.Apps[idx]
 	m := jsonBody(r)
+
+	// 容器型是另一套"谁起进程"，改法不一样（改参数=重建容器），分出去。
+	if old.Kind == appCtrKind {
+		apiAppUpdateContainer(w, r, idx, old, m)
+		return
+	}
 
 	domain := strings.TrimSpace(strVal(m, "domain"))
 	if domain == "" {
@@ -754,7 +779,12 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	// 先停服务再摘配置：服务还在跑着、反代却没了，访客看到的是 502，
 	// 比"直接打不开"更难判断发生了什么。
 	var cleanErr error
-	if a.Run == appSvcRunService {
+	switch {
+	case a.Kind == appCtrKind:
+		// 容器：先删容器（rm -f 相当于先停），再摘配置。
+		// 镜像不删：同一个镜像可能还有别的应用在用，删了下次又得拉一遍。
+		cleanErr = appCtrRemove(a.Name)
+	case a.Run == appSvcRunService:
 		cleanErr = appSvcUninstall(a.Name)
 	}
 	if err := unpublishNginx(appConfPrefix + a.Name); err != nil {
@@ -765,10 +795,23 @@ func apiAppDelete(w http.ResponseWriter, r *http.Request) {
 	db.Apps = append(db.Apps[:idx], db.Apps[idx+1:]...)
 	db.save()
 	db.logOp(sessionOf(r).Username, "删除应用", "反代应用 "+a.Name)
-	msg := "删了。反代配置已经从 nginx 里摘掉，程序文件没动，还在 " + appDir(a)
+	what := "程序文件"
+	where := appDir(a)
+	if a.Kind == appCtrKind {
+		what = "数据目录"
+		where = appCtrDataDirOf(a)
+	}
+	msg := "删了。反代配置已经从 nginx 里摘掉，" + what + "没动"
+	if where != "" {
+		msg += "，还在 " + where
+	}
 	if cleanErr != nil {
 		// 删库已经做了，退不回去。只能把"其实没清干净"明说出来，别让人以为完事了
-		msg += "。不过服务没清干净：" + cleanErr.Error() + "，建议查一下 systemctl status " + appSvcUnitName(a.Name)
+		if a.Kind == appCtrKind {
+			msg += "。不过容器没删干净：" + cleanErr.Error() + "，用 docker ps -a 看一下 sanyi-app-" + a.Name
+		} else {
+			msg += "。不过服务没清干净：" + cleanErr.Error() + "，建议查一下 systemctl status " + appSvcUnitName(a.Name)
+		}
 	}
 	okJSON(w, map[string]any{"deleted": true, "clean": cleanErr == nil}, msg)
 }

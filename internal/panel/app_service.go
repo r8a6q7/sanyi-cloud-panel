@@ -615,6 +615,27 @@ func apiAppServiceState(w http.ResponseWriter, r *http.Request) {
 		"command": a.Command,
 		"workdir": a.WorkDir,
 	}
+	// 容器型：状态全从 docker inspect 来，不看台账。
+	if a.Kind == appCtrKind {
+		st := appCtrInspect(a.Name)
+		out["managed"] = st.Exists
+		out["kind"] = appCtrKind
+		out["container"] = map[string]any{
+			"exists":  st.Exists,
+			"running": st.Running,
+			"status":  st.Status,
+			"restart": st.Restart,
+			"mem_mb":  st.MemMB,
+			"image":   st.Image,
+			"ports":   st.Ports,
+			"binds":   st.Binds,
+		}
+		if st.Exists && st.MemMB == 0 {
+			out["mem_limit_note"] = "这个容器没设内存上限，能吃多少吃多少。点「改」，在「内存上限」里填一个更稳。"
+		}
+		okJSON(w, out, "")
+		return
+	}
 	if a.Run == appSvcRunService {
 		st := appSvcReadState(a.Name)
 		out["state"] = st
@@ -632,6 +653,24 @@ func apiAppServiceState(w http.ResponseWriter, r *http.Request) {
 func apiAppServiceAction(w http.ResponseWriter, r *http.Request) {
 	a, ok := appSvcOf(w, r)
 	if !ok {
+		return
+	}
+	// 容器型：起停重启走 docker，不碰 systemd。
+	if a.Kind == appCtrKind {
+		act := strings.TrimSpace(r.PathValue("action"))
+		switch act {
+		case "start", "stop", "restart":
+		default:
+			failJSON(w, "不认这个动作："+act, 1)
+			return
+		}
+		if err := appCtrAction(a.Name, act); err != nil {
+			failJSON(w, "操作没成功："+err.Error(), 1)
+			return
+		}
+		db.logOp(sessionOf(r).Username, "应用容器", act+" "+a.Name)
+		word := map[string]string{"start": "起来了", "stop": "停了", "restart": "重启了"}[act]
+		okJSON(w, map[string]any{"action": act}, "「"+a.Name+"」容器"+word)
 		return
 	}
 	if a.Run != appSvcRunService {
@@ -663,6 +702,16 @@ func apiAppServiceAction(w http.ResponseWriter, r *http.Request) {
 func apiAppServiceLogs(w http.ResponseWriter, r *http.Request) {
 	a, ok := appSvcOf(w, r)
 	if !ok {
+		return
+	}
+	// 容器型：日志在 docker 那边（容器 stdout/stderr），面板只负责转出来。
+	if a.Kind == appCtrKind {
+		n, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+		text := appCtrLogsText(a.Name, n)
+		if strings.TrimSpace(text) == "" {
+			text = "（容器里还没有输出。程序刚起来、或者它自己不打印东西，都可能这样）"
+		}
+		okJSON(w, map[string]any{"log": text, "journal": ""}, "")
 		return
 	}
 	if a.Run != appSvcRunService {

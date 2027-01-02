@@ -86,6 +86,7 @@ internal/panel/alert.go	loadAlertState	ReadFile	b, err := os.ReadFile(filepath.J
 internal/panel/alert.go	saveAlertState	Rename	_ = os.Rename(tmp, filepath.Join(DataDir, alertStateFile))
 internal/panel/alert.go	saveAlertState	WriteFile	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 internal/panel/alert_mail.go	alertBackupUnreadable	Lstat	if _, err := os.Lstat(p); err != nil {
+internal/panel/app_container.go	appCtrDeploy	MkdirAll	if err := os.MkdirAll(host, 0o755); err != nil {
 internal/panel/app_deliver.go	(文件顶层)	ReadFile	b, err := os.ReadFile(appSvcUnitPathFn(name))
 internal/panel/app_health.go	appDbPayload	Stat	if st, err := os.Stat(appDbEnvPath(a)); err == nil && st.Mode().IsRegular() {
 internal/panel/app_health.go	healthAppDb	Stat	if _, err := os.Stat(appDbEnvPath(a)); err != nil {
