@@ -115,8 +115,9 @@
       '<input id="ap-path" placeholder="/" value="/" autocomplete="off" spellcheck="false">' +
       '<div class="hint">填 / 表示整个域名都给这个应用；填 /api 就只转 /api 开头的那部分（后端收到的是完整路径，含 /api）</div></div>' +
       '<div class="field"><label>后端端口</label>' +
-      '<input id="ap-target" placeholder="3000" autocomplete="off" spellcheck="false">' +
-      '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1</div></div>' +
+      '<input id="ap-target" placeholder="留空自动分配" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">你的程序在本机听的端口。只填数字也行，会自动当成 127.0.0.1。<br>' +
+      '拿不准就留空——面板挑一个空闲端口给你，建完会告诉你用的是哪个，照着这个端口起程序就行</div></div>' +
       '<div class="field"><label>这个程序谁来起</label>' +
       '<select id="ap-run">' +
       '<option value="manual">我自己跑</option>' +

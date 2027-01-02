@@ -132,6 +132,38 @@ func parseAppTarget(raw string) (string, error) {
 	return host + ":" + strconv.Itoa(p), nil
 }
 
+// pickFreeAppPort 给"没说自己要用哪个端口"的应用挑一个空闲的。
+//
+// 从 10000 起往上找，理由是：1024 以下的系统端口不留、面板端口和 80/443 由
+// parseAppTarget 拦着、站点自动分配用的是 8081~8999 那一段。10000 以上是
+// 临时端口段里最不容易撞的一块，用着也不碍眼。
+// 判断"占用"看三处：系统上真有人 listen、台账里的应用占着、台账里的站点端口占着——
+// 只看系统是不够的：应用建好了但程序还没起，那时端口是空的，下一个就不能再挑它。
+func pickFreeAppPort() int {
+	taken := map[int]bool{Port: true, 80: true, 443: true}
+	for _, a := range db.Apps {
+		if _, p, err := net.SplitHostPort(a.Target); err == nil {
+			if n, e := strconv.Atoi(strings.TrimSpace(p)); e == nil {
+				taken[n] = true
+			}
+		}
+	}
+	for _, s := range db.Sites {
+		p := s.Port
+		if p == 0 {
+			p = 80
+		}
+		taken[p] = true
+	}
+	for p := 10000; p <= 30000; p++ {
+		if taken[p] || portListeningFn(p) {
+			continue
+		}
+		return p
+	}
+	return 0
+}
+
 // appDomainConflict 这个域名（或它的 www 变体）有没有被站点/别的应用占着。
 // skipID 是"更新自己时别跟自己撞"用的，一期没有编辑，先留着给二期。
 func appDomainConflict(domain string, skipID int) string {
@@ -432,7 +464,20 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 		failJSON(w, why, 1)
 		return
 	}
-	target, err := parseAppTarget(strVal(m, "target"))
+	rawTarget := strings.TrimSpace(strVal(m, "target"))
+	autoPort := 0
+	if rawTarget == "" {
+		// 没说用哪个端口就替他挑一个：端口这事用户最容易填错，
+		// 撞上已被占用的，建完才发现打不开，还得回来改。
+		p := pickFreeAppPort()
+		if p == 0 {
+			failJSON(w, "这台机器上暂时挑不出空闲端口，后端端口那一栏手动填一个", 1)
+			return
+		}
+		autoPort = p
+		rawTarget = "127.0.0.1:" + strconv.Itoa(p)
+	}
+	target, err := parseAppTarget(rawTarget)
 	if err != nil {
 		failJSON(w, err.Error(), 1)
 		return
@@ -504,6 +549,10 @@ func apiAppCreate(w http.ResponseWriter, r *http.Request) {
 	db.save()
 	db.logOp(sessionOf(r).Username, "新建应用", "反代应用 "+a.Name+" → "+a.Target)
 	msg := "建好了。记得这个程序要自己跑起来、只听 127.0.0.1，访客才能打开"
+	if autoPort > 0 {
+		msg = "建好了。端口留空，面板给你挑了个 " + strconv.Itoa(autoPort) +
+			"，把程序跑在 127.0.0.1:" + strconv.Itoa(autoPort) + " 上，访客就能打开"
+	}
 	if run == appSvcRunService {
 		msg = "建好了，程序已经按你的命令起来了，开机也会自己起。崩了 3 秒内会自己拉回来"
 		if limitMB > 0 {
