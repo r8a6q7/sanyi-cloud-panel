@@ -35,7 +35,7 @@ const (
 // verifyBackupPackage 校验一份刚落盘的备份包，返回状态和一句人话。
 // 只读，不改包本身。
 func verifyBackupPackage(path string) (int, string) {
-	if _, err := os.Lstat(path); err != nil {
+	if _, err := os.Lstat(path); err != nil { // #nosec G703 -- 路径是备份目录 + 面板生成或校验过的包名
 		// 刚写完就找不到，说明写的时候出事了（磁盘满、被清理抢走）
 		return backupVerifyBad, "备份文件没落到盘上：" + err.Error()
 	}
@@ -136,7 +136,7 @@ func verifySQLDump(path string) (int, string) {
 	if fi.Size() == 0 {
 		return backupVerifyBad, "导出的是空文件"
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- 路径是库备份目录 + 面板生成的导出文件名
 	if err != nil {
 		return backupVerifyBad, "导出的文件打不开：" + err.Error()
 	}

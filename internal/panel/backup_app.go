@@ -1000,7 +1000,7 @@ func (d *backupEncReader) Read(p []byte) (int, error) {
 // backupFileEncrypted 嗅一下这个文件是不是我们加密过的包。
 // 只读 8 个字节，几微秒，列表页逐条判断也不卡。
 func backupFileEncrypted(path string) bool {
-	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+	f, err := os.Open(path) // #nosec G304 G703 -- 路径是备份目录 + 面板生成或校验过的包名
 	if err != nil {
 		return false
 	}
@@ -1018,7 +1018,7 @@ func backupFileEncrypted(path string) bool {
 // 注意：这里读不出来会返回人话错误（没钥匙 / 钥匙不对 / 包坏了），
 // 调用方直接把 err.Error() 给用户看，别再包一层"操作失败"。
 func openBackupPlain(path string) (io.ReadCloser, error) {
-	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+	f, err := os.Open(path) // #nosec G304 G703 -- 路径是备份目录 + 面板生成或校验过的包名
 	if err != nil {
 		return nil, err
 	}

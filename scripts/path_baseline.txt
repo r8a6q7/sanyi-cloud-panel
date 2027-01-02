@@ -146,7 +146,7 @@ internal/panel/backup.go	apiBackupRestore	RemoveAll	_ = os.RemoveAll(staging)
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(from, to); rerr != nil {
 internal/panel/backup.go	apiBackupRestore	Rename	if rerr := os.Rename(srcStore, DBPath); rerr != nil {
 internal/panel/backup.go	orphanBackups	ReadDir	ents, err := os.ReadDir(backupsDir())
-internal/panel/backup_app.go	backupFileEncrypted	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+internal/panel/backup_app.go	backupFileEncrypted	Open	f, err := os.Open(path) // #nosec G304 G703 -- 路径是备份目录 + 面板生成或校验过的包名
 internal/panel/backup_app.go	backupKeyEnsure	Chmod	_ = os.Chmod(backupKeyPath(), 0o600)
 internal/panel/backup_app.go	backupKeyEnsure	MkdirAll	if err := os.MkdirAll(DataDir, 0o700); err != nil {
 internal/panel/backup_app.go	backupKeyEnsure	OpenFile	f, err := os.OpenFile(backupKeyPath(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -155,7 +155,7 @@ internal/panel/backup_app.go	backupKeyRead	ReadFile	b, err := os.ReadFile(backup
 internal/panel/backup_app.go	chownAppTree	Lchown	if e := os.Lchown(p, uid, gid); e != nil && firstErr == nil {
 internal/panel/backup_app.go	importOneApp	MkdirAll	if err := os.MkdirAll(wd, 0o755); err != nil {
 internal/panel/backup_app.go	importOneApp	Stat	} else if fi, err := os.Stat(full); err != nil || !fi.IsDir() {
-internal/panel/backup_app.go	openBackupPlain	Open	f, err := os.Open(path) // #nosec G304 -- 本面板自己的备份目录
+internal/panel/backup_app.go	openBackupPlain	Open	f, err := os.Open(path) // #nosec G304 G703 -- 路径是备份目录 + 面板生成或校验过的包名
 internal/panel/backup_app.go	precheckRestore	Stat	_, statErr := os.Stat(sql)
 internal/panel/backup_app.go	precheckRestore	Stat	if _, err := os.Stat(src); err != nil {
 internal/panel/backup_app.go	regenerateSiteConf	MkdirAll	if err := os.MkdirAll(nginxConfDir(), 0o755); err != nil {
@@ -169,7 +169,7 @@ internal/panel/backup_app.go	swapInTree	Lstat	if _, lerr := os.Lstat(to); lerr =
 internal/panel/backup_app.go	swapInTree	ReadDir	children, rerr := os.ReadDir(srcRoot)
 internal/panel/backup_app.go	swapInTree	ReadDir	if dsts, derr := os.ReadDir(dstRoot); derr == nil {
 internal/panel/backup_app.go	swapInTree	Rename	if rerr := os.Rename(from, to); rerr != nil {
-internal/panel/backup_mirror.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil {
+internal/panel/backup_mirror.go	analyzeBackupPackage	Stat	if _, err := os.Stat(path); err != nil { // #nosec G703 -- 路径是备份目录 + 面板生成或校验过的包名
 internal/panel/backup_mirror.go	apiBackupCheck	Lstat	if _, err := os.Lstat(archive); err != nil {
 internal/panel/backup_mirror.go	ensureMirrorKey	MkdirAll	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 internal/panel/backup_mirror.go	ensureMirrorKey	ReadFile	if raw, err := os.ReadFile(p); err == nil { // #nosec G304 -- 路径由数据目录拼出，固定文件名
@@ -243,8 +243,8 @@ internal/panel/backup_verify.go	apiMirrorS3Pull	MkdirAll	if err := os.MkdirAll(b
 internal/panel/backup_verify.go	apiMirrorS3Pull	Stat	if _, err := os.Stat(dst); err == nil {
 internal/panel/backup_verify.go	apiMirrorS3Pull	Stat	st, _ := os.Stat(dst)
 internal/panel/backup_verify.go	pickBackupFiles	Lstat	if _, err := os.Lstat(p); err != nil {
-internal/panel/backup_verify.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil {
-internal/panel/backup_verify.go	verifySQLDump	Open	f, err := os.Open(path)
+internal/panel/backup_verify.go	verifyBackupPackage	Lstat	if _, err := os.Lstat(path); err != nil { // #nosec G703 -- 路径是备份目录 + 面板生成或校验过的包名
+internal/panel/backup_verify.go	verifySQLDump	Open	f, err := os.Open(path) // #nosec G304 -- 路径是库备份目录 + 面板生成的导出文件名
 internal/panel/backup_verify.go	verifySQLDump	Stat	fi, err := os.Stat(path)
 internal/panel/boot.go	Main	WriteFile	_ = os.WriteFile(pwFile, []byte("账号："+u.Username+"\n密码："+newPw+
 internal/panel/capacity.go	apiDBCapacityRestart	ReadFile	raw, rerr := os.ReadFile(path)

@@ -533,7 +533,7 @@ func addUnique(list []string, v string) []string {
 // analyzeBackupPackage 只读过一遍备份包，得出结论。
 // 加密包在这里自动解开（openBackupPlain 负责）；钥匙不对、包坏了都返回人话错误。
 func analyzeBackupPackage(path string) (*backupCheckResult, error) {
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); err != nil { // #nosec G703 -- 路径是备份目录 + 面板生成或校验过的包名
 		return nil, fmt.Errorf("备份文件读不到：%s", filepath.Base(path))
 	}
 	res := &backupCheckResult{
