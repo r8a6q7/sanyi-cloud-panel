@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 wp_deploy.go =====
 // apiWordPressDeploy 给已有站点一键装 WordPress：建库 -> 开 PHP -> 部署，全程自动。
 // wpJob 一次装 WordPress 的进度。
 // 放内存：进程重启任务就没了，页面显示"没在装"，用户重来一次即可
@@ -408,7 +407,6 @@ func siteHasWPConfig(root string) bool {
 	return err == nil && !fi.IsDir()
 }
 
-// ===== 原 wp_site_addr_sync.go =====
 var (
 	// wpDbNameRe 匹配 define('DB_NAME', 'xxx')，单双引号都认。
 	wpDbNameRe = regexp.MustCompile(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([^'"]*)['"]\s*\)`)

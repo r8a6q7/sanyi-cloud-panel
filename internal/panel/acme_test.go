@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// ===== 原 acme_test.go =====
 func bigSerial(t *testing.T) *big.Int {
 	t.Helper()
 	s, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
@@ -301,7 +300,6 @@ func TestTailLogDropsURLAndParams(t *testing.T) {
 	}
 }
 
-// ===== 原 acme_timeout_test.go =====
 // 超时必须真的兜住：跑一个"自己再 fork 一层、孙子进程握着输出管道"的假 acme.sh。
 // 这正是真机上遇到的问题——只杀最外层，Run 会一直等管道关闭，界面永远停在"正在申请"。
 func TestAcmeRunTimeoutKillsWholeGroup(t *testing.T) {
@@ -358,7 +356,6 @@ func TestAcmeRunNonZero(t *testing.T) {
 	}
 }
 
-// ===== 原 acme_domain_test.go =====
 // 证书是按域名放进 DataDir/ssl/<域名>/ 的，域名来自前端填的表单。
 // 正常域名直接过，带路径的东西必须被洗干净——不能被 ".." 带出 ssl 目录。
 func TestSafeDomainDirNameNeverEscapes(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// ===== 原 wordpress_cred_test.go =====
 // WordPress 后台密码要跟着台账落盘（不然面板重启就彻底找不回来了），
 // 但绝不能从站点列表漏出去——只读 API 令牌也能打那个接口。
 func TestSiteWPPasswordSavedButNotListed(t *testing.T) {
@@ -64,7 +63,6 @@ func TestSiteWPPasswordSavedButNotListed(t *testing.T) {
 	})
 }
 
-// ===== 原 wordpress_lock_test.go =====
 // storeGuard 已经按请求方法给整个请求加了全局锁（GET 读锁、POST 写锁）。
 // handler 里如果为了"稳妥"再拿一次 storeMu，就是自己等自己：
 // 请求永不返回，锁永不释放，整个面板连登录页都打不开，只能重启进程。

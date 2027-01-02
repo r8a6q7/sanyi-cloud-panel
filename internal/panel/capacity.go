@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 capacity_apply.go 的文件头注释 =====
 // 数据库容量下发：把内存账里"数据库该拿多少"真正写进配置文件。
 //
 // 为什么要有这个：PHP 页的内存账早就写着「数据库 730M，其中 410M 给 buffer pool」，
@@ -28,7 +27,6 @@ import (
 //     上所有站点的连接，必须用户自己点。点了之后必须自检：起不来就还原备份再起一次，
 //     不能让用户拿着一台连不上的数据库。
 
-// ===== 原 capacity_apply.go =====
 const (
 	dbCapPoolKey   = "innodb_buffer_pool_size"
 	dbCapConnKey   = "max_connections"
@@ -535,7 +533,6 @@ func keepDBBackup(prev string) {
 	_ = os.WriteFile(p, []byte(prev), 0o600) // #nosec G304,G703 -- 路径由面板自己的数据目录拼出
 }
 
-// ===== 原 capacity_budget.go 的文件头注释 =====
 // 机器内存怎么分账。
 //
 // 为什么单独一文件：面板里所有"给几个进程、开几个连接"的数字，最后都落到同一本账上
@@ -545,8 +542,6 @@ func keepDBBackup(prev string) {
 //
 // 这里的函数全是纯函数：不读 /proc、不碰文件、不写配置。谁去探测、什么时候探测，
 // 是调用方的事（见 D-20261222-05：只在安装、建站、手动重检三个时机）。
-
-// ===== 原 capacity_budget.go =====
 
 // memBudget 是一台机器的内存账，单位 MB。四项之和加余量不超过 TotalMB。
 type memBudget struct {
@@ -884,7 +879,6 @@ func minInt64(a, b int64) int64 {
 	return b
 }
 
-// ===== 原 capacity_plan.go 的文件头注释 =====
 // 内存账接到页面上：把"这台机器该怎么分"算成一份能看懂的计划。
 //
 // 分两层：
@@ -894,7 +888,6 @@ func minInt64(a, b int64) int64 {
 // 为什么不直接在 handler 里拼：这一层要能被单测钉住（每个池的进程数加起来不许超
 // 过它的预算、池分完之后一分不剩），handler 只负责取数和回话。
 
-// ===== 原 capacity_plan.go =====
 // capacityPlan 是一台机器的容量计划，全部单位 MB。
 type capacityPlan struct {
 	TotalMB    int64

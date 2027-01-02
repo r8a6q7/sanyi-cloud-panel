@@ -15,14 +15,12 @@ import (
 	"time"
 )
 
-// ===== 原 backup_snapshot_health_test.go 的文件头注释 =====
 // 恢复前快照 + 加密体检的测试。
 //
 // 这两件事都是"出事时才用到"的功能，所以测试要盯着最要命的几个点：
 // 快照必须真打成、真登记、打不成必须拦住恢复；体检必须在钥匙不对、
 // 权限太宽、开关关掉这几种情况下都说得出人话，而不是一句"异常"。
 
-// ===== 原 backup_snapshot_health_test.go =====
 // snapshotTestDir 造干净数据目录，顺手把 DBPath 指到里面。
 func snapshotTestDir(t *testing.T) string {
 	t.Helper()
@@ -401,14 +399,12 @@ func TestAdoptOrphansCoversFullBackupsAndSQL(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_restore_inplace_test.go 的文件头注释 =====
 // 自选包"就地恢复"的测试。
 //
 // 这一组的来历是个真坑：站还在的时候点恢复，以前直接报"网站名已经有了，先改名或删掉"。
 // 用户最常用的场景（把站倒回昨天那份备份）因此根本走不通。这里的用例钉住三件事：
 // 同名站/库不该拦、文件要真盖回去旧的进回收站、台账一个字段都不能被自选包改动。
 
-// ===== 原 backup_restore_inplace_test.go =====
 // inPlaceEnv 造一套最小的运行环境：数据目录、站根、台账、备份目录。
 func inPlaceEnv(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -751,14 +747,12 @@ func TestRestoreClearExtraMovesStrayFiles(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_check_test.go 的文件头注释 =====
 // 备份包体检（试恢复）的测试。
 //
 // 体检的价值全在"说实话"：能恢复就说能、缺东西就点出来、坏包必须当场拦。
 // 所以这里的用例按"用户手上真会出现的那几种包"来造：
 // 全量包、自选包、旧版本没清单的包、加密包、传坏一半的包、塞了越界路径的坏包。
 
-// ===== 原 backup_check_test.go =====
 type checkEntry struct {
 	name string
 	body string

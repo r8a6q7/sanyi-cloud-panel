@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// ===== 原 alert_checks.go =====
 // 自检：站点隔离留下的池、账号、私有目录还在机器上。
 //
 // 池是会真起进程的——php-fpm 按 pm.max_children 给它留份额，站都没了还在吃内存。
@@ -605,7 +604,6 @@ func alertUnrecordedDirs() []Alert {
 	}}
 }
 
-// ===== 原 alert_deliver.go =====
 type alertRecord struct {
 	Level        string `json:"level"`
 	Title        string `json:"title"`
@@ -897,7 +895,6 @@ func postWebhook(hook, text string) error {
 	return nil
 }
 
-// ===== 原 alert_api.go =====
 func alertCheckedAt(at time.Time) string {
 	if at.IsZero() {
 		return ""

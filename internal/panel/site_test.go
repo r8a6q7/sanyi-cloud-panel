@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 site_isolation_test.go =====
 // 站名变成用户名/池名的规则：点必须换掉（系统用户名不认点），
 // 大写要压平（Linux 用户名大小写敏感，但混用只会带来困惑），超长要截。
 func TestSisoKey(t *testing.T) {
@@ -548,7 +547,6 @@ func TestSisoDisabledFunctionsScope(t *testing.T) {
 	}
 }
 
-// ===== 原 site_adv_test.go =====
 func TestSiteAdvEmptyKeepsConfUntouched(t *testing.T) {
 	withTestDBPath(t, func() {
 		withTestDB(t, func() {

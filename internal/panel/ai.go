@@ -18,7 +18,6 @@ import (
 	"time"
 )
 
-// ===== 原 ai_deploy_exec.go =====
 var aiDeployMu sync.Mutex // 串行化“创建/确认”这种改记录的短动作
 
 // aiRunDeployment 真正干活。返回最终记录。
@@ -356,7 +355,6 @@ func aiExpireWaitingDeployments() int {
 	return n
 }
 
-// ===== 原 ai_rollback.go =====
 type aiRollbackEntry struct {
 	ID           string `json:"id"`
 	SiteID       int    `json:"site_id"`
@@ -642,7 +640,6 @@ func aiRunRollback(rec AIDeployRecord, site Site, srcDir string) AIDeployRecord 
 	return out
 }
 
-// ===== 原 ai_deploy_fs.go =====
 // aiSiteParent 站点目录的父目录。临时区必须跟它在同一个文件系统上。
 func aiSiteParent(site Site) string { return filepath.Dir(site.RootPath) }
 
@@ -863,7 +860,6 @@ func aiVerifySiteLocal(site Site, indexPath string) error {
 	return nil
 }
 
-// ===== 原 ai_deploy_store.go =====
 const (
 	aiStWaitingConfirm = "waiting_confirm"
 	aiStQueued         = "queued"
@@ -1130,7 +1126,6 @@ func (s *aiDeployStore) pruneDeployRecords(keep int) {
 	s.saveLocked()
 }
 
-// ===== 原 ai_check_store.go =====
 // patchStatus 改预检记录状态。
 func (s *aiCheckStore) patchStatus(id, status string) {
 	s.load()

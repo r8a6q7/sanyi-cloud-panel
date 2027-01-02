@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 cron_orphan.go =====
 // cronOrphanHeader 面板写的片段第一行。对不上的不认（防误删别人放的文件）。
 const cronOrphanHeader = "由三亿控云生成"
 
@@ -185,7 +184,6 @@ func noCronOrphans(w http.ResponseWriter) {
 	okJSON(w, nil, "没有要清的，系统里每个定时片段台账都认")
 }
 
-// ===== 原 cron_api.go =====
 // ---------- 计划任务 ----------
 func apiCronList(w http.ResponseWriter, r *http.Request) {
 	// 复制一份再回填：系统 cron 真跑完写的那个时间戳比台账里的更可信，
@@ -316,11 +314,9 @@ func apiCronRun(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, map[string]any{"ok": true, "output": out}, "执行完成")
 }
 
-// ===== 原 cron_system.go 的文件头注释 =====
 // 计划任务的真实落地：把任务写入 /etc/cron.d/sanyi-cron-<id>，由系统 cron 定时执行。
 // 演示模式（非 root / 无法写站点根目录）下只记录，不写系统 crontab。
 
-// ===== 原 cron_system.go =====
 // cronTimingValid 校验 5 段 cron 表达式（分 时 日 月 周），只放行常见安全字符，
 // 防止用空格/换行拼出额外的 crontab 行。
 func cronTimingValid(t string) bool {

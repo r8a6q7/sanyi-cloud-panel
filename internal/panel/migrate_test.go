@@ -19,7 +19,6 @@ import (
 	"time"
 )
 
-// ===== 原 migrate_hardening_test.go =====
 // 备份包是外人给的。软链接指向 /etc/shadow 这类文件时，只要网站目录里
 // 留下这个链接，nginx 默认会把目标内容原样吐出去。所以导入必须跳过它。
 func TestCopyNoSymlinkSkipsLinks(t *testing.T) {
@@ -416,7 +415,6 @@ func TestRenderDefaultConf(t *testing.T) {
 	}
 }
 
-// ===== 原 migrate_test.go =====
 // 这一组测的是"认包"这件事。搬迁最容易出的事故不是技术故障，
 // 是认错了：把 A 站的文件导成 B 站，或者把网站当数据库导。
 // 所以每个判断都要有测试按住。
@@ -804,7 +802,6 @@ func TestSniffRejectsUnknownExt(t *testing.T) {
 	}
 }
 
-// ===== 原 migrate_fleet_test.go =====
 // 整机搬迁比单站导入更危险：一次动的是整台机器的所有站。
 // 所以这里测的全是"宁可少搬，也不能搬错/搬坏"的边界。
 

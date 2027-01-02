@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// ===== 原 mcp_diag_test.go =====
 // 拿一个空闲端口，避免跟 CI 上别的东西撞
 func freePort(t *testing.T) int {
 	t.Helper()
@@ -226,7 +225,6 @@ func TestMCPDiagSiteProbeWontFetchForeignURL(t *testing.T) {
 	}
 }
 
-// ===== 原 mcp_write_test.go =====
 func mcpTokenReq(t *testing.T, tok *APIToken) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequest("POST", "/mcp", nil)
@@ -384,7 +382,6 @@ func TestMCPWriteToolsRespectSiteTokenScope(t *testing.T) {
 	})
 }
 
-// ===== 原 mcp_site_tools_test.go =====
 // MCP 中间档：给站换 PHP、换端口。这两样改错了站就打不开，
 // 所以测试盯的是"该拦的一条都别放过、改成功的一定真落账"。
 

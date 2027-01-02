@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 app_host_test.go =====
 // appTestEnv 造一个隔离环境：临时数据目录、假 nginx（runRoot 不真跑）、空台账。
 func appTestEnv(t *testing.T) {
 	t.Helper()
@@ -394,7 +393,6 @@ func TestAppUpdate(t *testing.T) {
 	}
 }
 
-// ===== 原 app_service_test.go =====
 func TestAppSvcSplitCommandBasic(t *testing.T) {
 	argv, err := appSvcSplitCommand("/usr/bin/node /www/myapp/app.js --port 3000")
 	if err != nil {
@@ -800,7 +798,6 @@ func TestAppSvcCheckWorkDirRejects(t *testing.T) {
 	}
 }
 
-// ===== 原 app_db_health_test.go =====
 // ---------- 连库 ----------
 
 func withTestStore(t *testing.T) {

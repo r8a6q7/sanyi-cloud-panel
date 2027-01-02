@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// ===== 原 archive_quota_test.go =====
 // 恢复备份是唯一"接受外来压缩包、再往盘上写"的入口。
 // 越界路径早就有防护，体积这条一直没管——拿自己的大备份往小盘恢复，
 // 会把盘写满，连面板自己都写不进数据。
@@ -151,7 +150,6 @@ func TestExtractRejectsTraversal(t *testing.T) {
 	}
 }
 
-// ===== 原 archive_silent_test.go =====
 // 清单上的东西一个都不在磁盘上：必须报错，不能生成一个"备份成功"的空包。
 func TestCreateTarRefusesAllMissing(t *testing.T) {
 	d := t.TempDir()
@@ -226,7 +224,6 @@ func TestChownAppTreeRefusesMissingDir(t *testing.T) {
 	}
 }
 
-// ===== 原 archive_test.go =====
 func TestExtractSlip(t *testing.T) {
 	dst := t.TempDir()
 	// 含 ../ 越界条目，解包必须报错

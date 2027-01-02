@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// ===== 原 firewall_halfway_test.go =====
 // firewalld 的永久规则加成功了、reload 却失败：必须把永久配置里那条抹掉，
 // 否则它会在下次重载或重启时自己冒出来——用户以为失败，其实埋了颗雷。
 func TestFwApplyFirewalldReloadFailCleansPermanent(t *testing.T) {
@@ -160,7 +159,6 @@ func TestFwRevokeFailureButAllGone(t *testing.T) {
 	}
 }
 
-// ===== 原 firewall_stale_test.go =====
 func TestFwStale(t *testing.T) {
 	const cur = "boot-now"
 	cases := []struct {
@@ -262,8 +260,6 @@ func TestFwApplyInsertsWhenAbsent(t *testing.T) {
 		t.Fatal("系统里没有却什么都没做")
 	}
 }
-
-// ===== 原 firewall_conflict_test.go =====
 
 func TestFwSrcOverlap(t *testing.T) {
 	cases := []struct {

@@ -20,7 +20,6 @@ import (
 	"strings"
 )
 
-// ===== 原 backup_app.go =====
 // appRestoreDir 恢复时这条应用的程序目录落在哪儿。
 //
 // 优先级：
@@ -357,7 +356,6 @@ func restoreAppInPlace(cur App, m manifestApp, xdir string) (bool, string) {
 	return true, strings.Join(notes, "；")
 }
 
-// ===== 原 backup_restore_inplace.go 的文件头注释 =====
 // 自选包的恢复。
 //
 // 导入（搬家）和恢复是两件事，以前共用一套"按清单补建"的流程，于是撞了个大坑：
@@ -371,7 +369,6 @@ func restoreAppInPlace(cur App, m manifestApp, xdir string) (bool, string) {
 //  2. 台账里没有同名站点 → 才走搬家那套（建目录、写配置、登记台账）。
 //  3. 同名库 → 就地导入这份 SQL（旧数据被覆盖）；没有同名库 → 才新建。
 
-// ===== 原 backup_restore_inplace.go =====
 // findSiteByName 按站名找台账记录。
 func findAppByName(name string) *App {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -689,7 +686,6 @@ func regenerateSiteConf(site Site) error {
 // publishNginxFn 抽成变量，测试里能替掉——发布要真 nginx，测试机上没装也能测逻辑。
 var publishNginxFn = publishNginx
 
-// ===== 原 backup_crypt.go 的文件头注释 =====
 // 备份包落盘加密。
 //
 // 为什么要有这一层：备份包里装着网站源码、证书私钥、数据库账号密码，是全盘最敏感的东西。
@@ -706,7 +702,6 @@ var publishNginxFn = publishNginx
 //     拿到就等于拿到钥匙，所以面板上要看它必须先输一遍当前密码。
 //  4. 包头上带钥匙指纹：钥匙不对时当场说"钥匙不匹配"，而不是解到一半报"包坏了"。
 
-// ===== 原 backup_crypt.go =====
 const (
 	// backupEncMagic 是密文包的开头。明文包开头是 gzip 的 1f 8b，绝不会撞上。
 	backupEncMagic = "SANYIBK1"

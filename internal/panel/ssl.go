@@ -21,7 +21,6 @@ import (
 	"time"
 )
 
-// ===== 原 ssl_job.go =====
 // 申请/续期证书要连 Let's Encrypt 跑 acme.sh，验 HTTP-01 文件、等签发，
 // 十几秒到一分多钟都正常。以前这段整段跑在全局写锁里——用户点「申请证书」，
 // 全站跟着转到签发完，别人连页面都打不开。
@@ -650,7 +649,6 @@ func runSSLRenew(domain string, force bool, user string) {
 	sslJob.succeed(domain, msg)
 }
 
-// ===== 原 ssl_api.go =====
 // ---------- SSL ----------
 func apiSSLList(w http.ResponseWriter, r *http.Request) {
 	// 必须拷一份再往字段上写：管理员那条路 visibleCerts 直接把 db.Certs 递出来，

@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 app_host.go =====
 const (
 	// appConfPrefix 文件名与 systemd/系统 nginx 里的前缀。加个前缀是为了让
 	// 应用和站点的配置在目录里一眼能分开，也不会因为同名互相覆盖。
@@ -748,7 +747,6 @@ func handleHosting(w http.ResponseWriter, r *http.Request) {
 	renderPage(w, "hosting", pd)
 }
 
-// ===== 原 app_orphan.go =====
 const appSvcSuffix = ".service"
 
 type orphanAppSvc struct {

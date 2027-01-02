@@ -18,7 +18,6 @@ import (
 	"time"
 )
 
-// ===== 原 mcp_write.go =====
 func init() { mcpTools = append(mcpTools, mcpWriteTools...) }
 
 // mcpInvoke 把一次工具调用变成对已有 HTTP handler 的调用。
@@ -266,7 +265,6 @@ var mcpWriteTools = []mcpTool{
 	},
 }
 
-// ===== 原 mcp_diag.go 的文件头注释 =====
 // MCP 里的「看得见」那一组：只读，一个文件都不动。
 //
 // 为什么单独一组：AI 想帮忙的时候，最先要的不是改东西的权限，是"眼前到底啥情况"。
@@ -279,7 +277,6 @@ var mcpWriteTools = []mcpTool{
 //   - 文件夹只让自己站的那棵树，单站点令牌看不到别人的站。
 //   - 日志那种混着别人站的东西没做，宁可少一个工具，也别把客户的东西露出去。
 
-// ===== 原 mcp_diag.go =====
 var mcpDiagTools = []mcpTool{
 	{
 		name: "system_health",
@@ -559,7 +556,6 @@ func listSiteDir(site Site, rel string, limit int) (any, error) {
 	return res, nil
 }
 
-// ===== 原 mcp_site_tools.go =====
 // mcpPortUsable / mcpPHPUsable / mcpPublishSite 是三个替身边界。
 // 单元测试换掉它们，就不用真去占端口、真去 reload nginx。
 var (

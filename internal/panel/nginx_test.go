@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// ===== 原 nginx_orphan_test.go =====
 // 报错必须翻成人话：用户看不懂 "a duplicate default server for 0.0.0.0:80 in ..."，
 // 也不知道该动哪个文件。这条测试守着"别把英文原文甩出去"。
 func TestExplainNginxErr(t *testing.T) {
@@ -241,7 +240,6 @@ func TestAlertPerfAndDefault(t *testing.T) {
 	}
 }
 
-// ===== 原 nginx_rescue_test.go =====
 // 面板端口被自己的站点配置占住时，启动阶段要能自己把站点挪开。
 // 真机上出过：面板 listen 失败直接退出，用户打开面板一片空白，界面上救不回来。
 func TestRescuePanelPortMovesStation(t *testing.T) {
@@ -492,7 +490,6 @@ func TestRescuePanelPortDropsSystemOrphan(t *testing.T) {
 	})
 }
 
-// ===== 原 nginx_default_slot_test.go =====
 // setupSlotEnv 把"系统主配置 / conf.d / 面板数据目录"三处都指到临时目录，
 // 这样判"80 默认位归谁"的逻辑可以在测试里随便摆布，不碰真机。
 func setupSlotEnv(t *testing.T) (mainConf, confDir string) {
@@ -653,7 +650,6 @@ func TestDefaultSlotConflictRespectsExistingUnbound80(t *testing.T) {
 	})
 }
 
-// ===== 原 nginx_repair_log_test.go =====
 // 缺日志行的老配置要判成"该补"，已经有日志行的不能再动。
 func TestConfMissingLog(t *testing.T) {
 	t.Setenv("SANYI_SITE_LOG_DIR", t.TempDir())
@@ -775,7 +771,6 @@ func TestRepairSiteConfsLeavesForeignConf(t *testing.T) {
 	}
 }
 
-// ===== 原 nginx_verify_test.go =====
 // withNginxVerifyHooks 把验真用到的外部依赖换成假的：不读真日志、不真等时间、
 // 端口是不是在听由用例说了算。
 func withNginxVerifyHooks(t *testing.T, tail string, listening map[int]bool) {
@@ -901,7 +896,6 @@ func TestCheckSitePortUsable(t *testing.T) {
 	}
 }
 
-// ===== 原 nginx_default_selfheal_test.go =====
 func TestIsDuplicateDefaultServer(t *testing.T) {
 	yes := []string{
 		`nginx: [emerg] a duplicate default server for 0.0.0.0:80 in /etc/nginx/conf.d/sanyi-yongle.conf:3`,
@@ -973,7 +967,6 @@ func TestSystemNginxConfNameForDefault(t *testing.T) {
 	}
 }
 
-// ===== 原 nginx_default_test.go =====
 // 兜底页和"无域名 80 站"只能有一个占 80 的默认位，谁占谁的写法必须对得上。
 // 两边都占，nginx -t 当场失败；两边都不占，80 的默认请求会丢给排在最前面
 // 的 server 块（通常是兜底页），用户拿 IP 打开自己的站变成 404。

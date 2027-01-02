@@ -18,7 +18,6 @@ import (
 	"time"
 )
 
-// ===== 原 upload_limits_test.go =====
 func TestSniffUpKindByMagic(t *testing.T) {
 	mp4 := append([]byte{0, 0, 0, 0x18}, []byte("ftypisom")...)
 	mov := append([]byte{0, 0, 0, 0x14}, []byte("ftypqt  ")...)
@@ -350,7 +349,6 @@ func TestAIScanRejectsVideoAndOversizeImage(t *testing.T) {
 	}
 }
 
-// ===== 原 upload_test.go =====
 // 上传写到一半失败，原来那个文件必须原封不动。
 // 直接往目标写的话，磁盘一满就把人家首页毁成半截 —— 而提示只说"写入失败"，
 // 用户以为没改动，回头一看网站白了。
@@ -518,7 +516,6 @@ func TestUploadSameNameAsksFirst(t *testing.T) {
 	}
 }
 
-// ===== 原 upload_lock_test.go =====
 // gatedReader 先吐 gateAt 个字节，然后卡在闸门上等着。
 // 用它模拟"传一个几十兆的包，传了一半"的那个瞬间。
 type gatedReader struct {

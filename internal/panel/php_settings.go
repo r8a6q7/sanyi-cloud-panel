@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 php_settings.go =====
 // 单测替身：给某个 PHP 版本指定假的配置路径、服务名，和"进程还活着吗"的结论，
 // 免得测试去碰系统上的 php.ini。
 // 这里用纯数据、不用函数口子：函数口子会让静态扫描看不清值从哪来，把全包都标成"来路不明"。
@@ -635,7 +634,6 @@ func apiPHPSettingsSave(w http.ResponseWriter, r *http.Request) {
 		"message": msg}, "")
 }
 
-// ===== 原 php_ext.go =====
 // phpExtPkg 一个可以代装的扩展。
 // Deb/Rpm 里 %s 会被替换成版本号（Debian 的包名带版本，RHEL 的通常不带）。
 type phpExtPkg struct {

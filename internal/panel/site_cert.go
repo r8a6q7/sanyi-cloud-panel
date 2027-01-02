@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// ===== 原 site_cert.go =====
 // certCoversHost 台账里有没有一张证书能覆盖这个域名，而且文件真在盘上。
 // 文件不在的不算——配置里写一个不存在的证书路径，nginx 当场起不来。
 func certCoversHost(host string) bool {
@@ -141,7 +140,6 @@ func certExpiryTime(s string) time.Time {
 	return parseCertDate(s)
 }
 
-// ===== 原 site_dir_repair.go =====
 // siteDirMissing 台账有、目录没有。根目录没填的站也算（那是另一个毛病）。
 func siteDirMissing(s Site) bool {
 	root := siteDocRoot(s)

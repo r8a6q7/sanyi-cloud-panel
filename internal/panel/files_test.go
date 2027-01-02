@@ -17,7 +17,6 @@ import (
 	"testing"
 )
 
-// ===== 原 files_unzip_test.go =====
 // 这一组测的是"把做好的网站传上去"这条路：
 // 整个文件夹拖进来要能保住目录结构，压缩包要能当场解开，
 // 会撞到已有文件的时候必须先问一句、不能闷头覆盖。
@@ -673,7 +672,6 @@ func TestUnzipReturnsLiftSub(t *testing.T) {
 	}
 }
 
-// ===== 原 files_scope_test.go 的文件头注释 =====
 // 站点管理员用文件管理：边界必须收在“自己那个站”里。
 //
 // 这一层最容易出的事故是路径逃逸：接口本身没写错，但某一条少传了 base、
@@ -684,7 +682,6 @@ func TestUnzipReturnsLiftSub(t *testing.T) {
 //   - 单站令牌同样只能碰自己那个站；
 //   - 客户（只读身份）连页面和接口都进不来。
 
-// ===== 原 files_scope_test.go =====
 // scopeEnv 造两台站：a 归站点管理员（uid=2），b 没分配；另加一个客户（uid=9）。
 func scopeEnv(t *testing.T) (web string, a, b Site) {
 	t.Helper()

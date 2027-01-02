@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-// ===== 原 domain_conflict_test.go =====
 func TestDomainTakenAlsoSeesApps(t *testing.T) {
 	oldDB := db
 	defer func() { db = oldDB }()
@@ -37,8 +36,6 @@ func TestDomainTakenAlsoSeesApps(t *testing.T) {
 		t.Fatalf("应用侧应该认出站点/应用已占用，实际放过了")
 	}
 }
-
-// ===== 原 domain_test.go =====
 
 // 两个站绑同一个域名时，nginx 只认第一个，另一个永远不生效。
 // 这种问题用户很难自己看出来（页面显示一切正常），所以必须在保存时就拦住。

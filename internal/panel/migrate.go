@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-// ===== 原 migrate_import.go =====
 // btPackage 传上来的一个包，识别结果。
 type btPackage struct {
 	Token string `json:"token"`
@@ -690,7 +689,6 @@ func gunzipFile(src, dst string) error {
 	return nil
 }
 
-// ===== 原 migrate_fleet.go 的文件头注释 =====
 // 整机搬迁：旧机器上跑 bt-export.sh，打出来一个包，里面是
 //
 //	manifest.json
@@ -702,7 +700,6 @@ func gunzipFile(src, dst string) error {
 // （importBtSiteAs / importBtDB），不另起炉灶——两条路走同一个落地逻辑，
 // 才不会出现"单站导入是好的、整机导入漏了交属主"这种事。
 
-// ===== 原 migrate_fleet.go =====
 // fleetFormat 整机包的格式标记。认这个字段才动手，别的包一律不碰。
 const fleetFormat = "sanyi-migrate-1"
 

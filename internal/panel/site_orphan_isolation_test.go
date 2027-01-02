@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 site_orphan_isolation_test.go =====
 // withTempIsoDirs 把池目录、账号文件、两个私有目录都指到临时目录，别真去动 /etc 和 /var。
 func withTempIsoDirs(t *testing.T) (poolBase, tmpRoot, logRoot string) {
 	t.Helper()
@@ -325,7 +324,6 @@ func TestAlertIsolatedMissing(t *testing.T) {
 	}
 }
 
-// ===== 原 site_create_lock_test.go =====
 // 建站这条以前整段占着全局写锁：写配置、nginx -t、reload，再等 400ms 确认真起来了，
 // 测试机实测占锁 453ms（其中 nginx -t 只有 7ms、reload 19ms）。这 450ms 里一个字节
 // 台账都不碰，却把全站页面卡在后面等。
@@ -552,7 +550,6 @@ func TestSiteDeleteMissingSite(t *testing.T) {
 	}
 }
 
-// ===== 原 site_isolate_all_test.go =====
 // 挑站只看三样：开了 PHP、写了版本、还没独立。纯静态站和已独立的不该出现。
 func TestLoosePHPSitesPicksOnlyUnisolatedPHP(t *testing.T) {
 	testSite(t)
@@ -774,7 +771,6 @@ func TestIsolateAllSingleFlight(t *testing.T) {
 	}
 }
 
-// ===== 原 site_restore_test.go =====
 // 删站点 → 回收站 → 还原：站本身也得回来，不能只还一堆文件。
 // 以前点"恢复"只把目录搬回去，用户还得自己去建个同名站，端口域名备注全重填。
 func TestSiteRestoreRebuildsStation(t *testing.T) {
@@ -979,7 +975,6 @@ func TestSiteRestoreNewIDDoesNotCollide(t *testing.T) {
 	})
 }
 
-// ===== 原 site_update_test.go =====
 // 直接调 handler 时没有中间件注入登录态，手工补一个，
 // 不然走到"记操作日志"那一步会拿 nil 解引用。
 func withAdminSession(r *http.Request) *http.Request {

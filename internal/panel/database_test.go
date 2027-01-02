@@ -16,7 +16,6 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-// ===== 原 database_external_test.go =====
 // 地址只放域名和 IPv4。写 http://、带端口、带斜杠都得拦住——
 // 拦不住的话用户会填 "http://1.2.3.4:3306"，然后得到一句"连不上"，永远查不出来。
 func TestValidDbHost(t *testing.T) {
@@ -330,7 +329,6 @@ func TestDatabasesListHidesPassword(t *testing.T) {
 	})
 }
 
-// ===== 原 database_bind_test.go =====
 func writeTemp(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "mariadb-server.cnf")
@@ -402,7 +400,6 @@ func TestHardenMariaDBBindAppendsSectionWhenMissing(t *testing.T) {
 	}
 }
 
-// ===== 原 database_manage_recreate_test.go =====
 // 重建库这一步要把台账里的库名、账号名直接拼进 SQL，所以格式必须在拼之前就挡住。
 // 这些名字正常都过 validDbIdent（建库时就校验过），能走到“不寻常”这条路上的，
 // 只有台账被手改过、或者从别处搬来一份老台账两种情况。
@@ -460,8 +457,6 @@ func TestRecreateDatabaseFromRecordEmptyAccountPassesIdentCheck(t *testing.T) {
 		t.Fatalf("空账号是允许的，不该被名字校验拦下：%v", err)
 	}
 }
-
-// ===== 原 database_manage_test.go =====
 
 func TestValidDbIdent(t *testing.T) {
 	cases := []struct {

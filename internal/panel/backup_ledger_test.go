@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// ===== 原 backup_ledger_test.go =====
 // 台账里的备份文件名是能被整站恢复整份换掉的（包是外部给的），
 // 所以拼路径这一步必须自己复核：只认纯文件名，且必须落在备份目录里。
 func TestBackupArchivePathRejectsEscape(t *testing.T) {
@@ -157,7 +156,6 @@ func TestRunDBBackupRefusesBadDbName(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_export_test.go =====
 func TestBackupExportZip(t *testing.T) {
 	withTestDB(t, func() {
 		old := DataDir
@@ -268,11 +266,9 @@ func TestBackupExportSameFileOnce(t *testing.T) {
 	})
 }
 
-// ===== 原 backup_import_test.go 的文件头注释 =====
 // 导入预检测试。核心要求只有一条：会撞车的东西必须在动手之前拦住，
 // 而不是导到一半才发现「这个域名本机已经有了」。
 
-// ===== 原 backup_import_test.go =====
 func hasBlock(issues []importIssue, sub string) bool {
 	for _, it := range issues {
 		if it.Level == "block" && containsStr(it.Text, sub) {
@@ -385,7 +381,6 @@ func TestPrecheckImportBadCronTimingWarns(t *testing.T) {
 	})
 }
 
-// ===== 原 backup_orphan_test.go =====
 // 删备份记录时文件删不掉，不能把记录抹掉还说「备份已删」——
 // 那样列表上看不见了，盘上还占着，用户永远不知道空间去哪了。
 
@@ -500,7 +495,6 @@ func TestBackupCleanupRemovesOnlyOrphans(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_app_restore_test.go =====
 // 备份包是外部文件（别人给的、可能被改过）。清单里的相对段、工作目录、
 // 程序文件位置都不能照单全信，否则恢复时会在网站目录外面建目录、写文件。
 func TestSafeSubJoinRejectsEscape(t *testing.T) {

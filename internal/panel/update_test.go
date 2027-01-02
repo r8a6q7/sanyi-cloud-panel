@@ -15,12 +15,10 @@ import (
 	"testing"
 )
 
-// ===== 原 update_test.go 的文件头注释 =====
 // 自更新的三处关键逻辑：版本比较、下载校验、升级脚本。
 // 脚本部分是重点——它不是"生成一段字符串"就完了，而是真的跑起来验：
 // 成功一次、失败回滚一次，两种结局都要看到实际文件变化。
 
-// ===== 原 update_test.go =====
 func TestCompareVer(t *testing.T) {
 	cases := []struct {
 		a, b string
@@ -395,7 +393,6 @@ func utf8Valid(s string) bool {
 	return true
 }
 
-// ===== 原 update_apply_lock_test.go =====
 // updateApplyPost 走真 storeGuard 点一次升级。
 func updateApplyPost(t *testing.T) *httptest.ResponseRecorder {
 	t.Helper()
@@ -700,7 +697,6 @@ func TestUpgradeScriptPlaceholderIsPendingNotFailure(t *testing.T) {
 	}
 }
 
-// ===== 原 update_mismatch_test.go =====
 func withFakeUpdateUnit(t *testing.T, body string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -815,7 +811,6 @@ func TestUnitExecStartParsing(t *testing.T) {
 	}
 }
 
-// ===== 原 update_status_test.go =====
 func writeResultFile(t *testing.T, body string) {
 	t.Helper()
 	dir := filepath.Join(DataDir, updateDirName)

@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// ===== 原 ssl_dns.go =====
 // dnsTxtRecord 一条要用户手动添加的 TXT 记录。
 // Name 是 acme.sh 要的完整名（ASCII），NameCN 是给用户看的中文形态——
 // 中文域名在 DNS 后台里显示的是「测试.王强.中国」，摆一串 xn-- 谁也认不出来。
@@ -406,7 +405,6 @@ func runSSLApplyDNSFinish(domain, user string) {
 	finishCertInstall(cert, domain, user)
 }
 
-// ===== 原 ssl_domains.go =====
 // ---------- 申请证书时，哪些域名真的能签 ----------
 //
 // 背景：以前申请证书的"给哪个网站申请"下拉，只从台账里读站点绑定的域名。
@@ -810,7 +808,6 @@ func siteExistsByName(name string) bool {
 	return false
 }
 
-// ===== 原 ssl_dns_api.go =====
 // sslDomainAndNames 从请求里取域名和要覆盖的名字，规矩跟普通申请完全一致：
 // 认 site_id、认中文域名、单站点令牌不许越界。
 func sslDomainAndNames(w http.ResponseWriter, r *http.Request, m map[string]any) (string, []string, bool) {

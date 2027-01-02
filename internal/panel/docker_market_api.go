@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// ===== 原 docker_market_api.go =====
 // ---------- Docker ----------
 func apiDockerList(w http.ResponseWriter, r *http.Request) {
 	installed := dockerInstalled()
@@ -257,7 +256,6 @@ func apiMarketWordpress(w http.ResponseWriter, r *http.Request) {
 		withIsolateNote("网站建好了，正在装 WordPress。装完会弹出来告诉你后台账号密码", note))
 }
 
-// ===== 原 docker_job.go =====
 // Docker 这一页的三件事：装 Docker、启动服务、启停某个容器。
 //
 // 以前它们都是同步请求，而且整段占着全局写锁：装 Docker 要 dnf/apt 装几百兆、

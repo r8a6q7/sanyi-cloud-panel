@@ -24,7 +24,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ===== 原 backup_mirror.go =====
 const (
 	mirrorModeOff = "off"
 	mirrorModeDir = "dir"
@@ -485,14 +484,12 @@ func mirrorDescribe(cfg mirrorCfg) string {
 	return "（没开）"
 }
 
-// ===== 原 backup_check.go 的文件头注释 =====
 // 备份包体检（页面上叫「试恢复」）：只读地过一遍包，先说清楚"这份包恢复出来是什么样"，再让人决定要不要动手。
 //
 // 为什么要有这一步：恢复是整站往回倒，倒错了虽然留了快照也够折腾。用户手上多半不止一份包，
 // 有的来自旧版本、有的当初只勾了一个站、有的传到一半断了，光看文件名和大小分不出来。
 // 点一下体检：不解压、不落盘、不动任何文件，只顺着 tar 头数一遍，把结论说成人话。
 
-// ===== 原 backup_check.go =====
 // backupCheckResult 一次体检的结论。字段直接给前端用。
 type backupCheckResult struct {
 	ID          int      `json:"id"`

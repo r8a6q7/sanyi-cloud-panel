@@ -23,7 +23,6 @@ import (
 	"time"
 )
 
-// ===== 原 backup_mirror_s3_test.go =====
 // ---------- 1. 签名：跟 AWS 官方实现对齐 ----------
 
 func TestS3SigV4MatchesBotocore(t *testing.T) {
@@ -690,7 +689,6 @@ func TestS3EndpointSubPath(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_crypt_test.go =====
 // newCryptTestDir 造一个干净的数据目录，顺手把 db 也摆好（settings 读它）。
 func newCryptTestDir(t *testing.T) string {
 	t.Helper()

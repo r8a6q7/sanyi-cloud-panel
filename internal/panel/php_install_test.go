@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 php_install_test.go =====
 // apt-cache search --names-only php-fpm 的真实输出长这样（Ubuntu 22.04 + ondrej 源）。
 // 只认 phpX.Y-fpm 这种带版本的；php-fpm 那个不带版本的虚包不能算成"某个版本"。
 func TestParseAptFPMCandidates(t *testing.T) {
@@ -460,7 +459,6 @@ func mustNotHave(t *testing.T, list []string, bad string) {
 	}
 }
 
-// ===== 原 php_async_lock_test.go =====
 // clearBGJob 只清字段，不整体赋值（结构里带着自己的锁）。
 func clearBGJob(j *bgJobState) {
 	j.mu.Lock()
@@ -768,7 +766,6 @@ func TestPHPSettingsSerialized(t *testing.T) {
 	}
 }
 
-// ===== 原 php_ext_test.go =====
 // Debian 的包名必须带版本号。只写 php-gd 会去装系统默认那个 PHP 的 gd，
 // 跟机器上跑着的 8.3 对不上，装完 php -m 里照样没有。
 func TestExtPkgNamesDeb(t *testing.T) {
@@ -922,7 +919,6 @@ func TestInstallHint(t *testing.T) {
 	}
 }
 
-// ===== 原 php_settings_test.go =====
 // php.ini 出厂时几乎每一行都是注释，用户真正改了才有非注释行。
 // 这一组用例盯的就是"别把注释当生效值"。
 func TestIniValue(t *testing.T) {

@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// ===== 原 onboard_run.go =====
 func runOnboard(req onboardRequest, user string) {
 	defer func() {
 		if rec := recover(); rec != nil {
@@ -381,7 +380,6 @@ func verifyRedirectOnce(canonHost, otherHost string, port int) (bool, string) {
 	return true, ""
 }
 
-// ===== 原 onboard_check.go =====
 type onboardHostCheck struct {
 	Key    string   `json:"key"`     // apex / www
 	Host   string   `json:"host"`    // 实际查的那个名字
@@ -646,7 +644,6 @@ func buildOnboardCheck(d, raw string) onboardCheck {
 	return out
 }
 
-// ===== 原 onboard_job.go =====
 type onboardStep struct {
 	Key   string `json:"key"`
 	Title string `json:"title"`
@@ -962,7 +959,6 @@ func (b *onboardJobState) snapshot() map[string]any {
 	}
 }
 
-// ===== 原 onboard_api.go =====
 type onboardRequest struct {
 	Domain     string
 	SiteName   string

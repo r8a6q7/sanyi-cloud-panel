@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 db_trash.go 的文件头注释 =====
 // 数据库回收站：删库之前先留一份，30 天之内能捞回来。
 //
 // 为什么要有这个：
@@ -22,7 +21,6 @@ import (
 // 一条硬规矩：**导出失败就不删**。宁可这一次删不掉，也不能删完发现没备份。
 // 另一条：导入用的 SQL 全程走标准输入，密码绝不进命令行参数（ps 里能看见）。
 
-// ===== 原 db_trash.go =====
 const (
 	// dbTrashKeepDays 备份留多少天。跟站点回收站一个口径，用户不用记两套规矩。
 	dbTrashKeepDays = 30
@@ -383,7 +381,6 @@ func apiDbTrashPurge(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, nil, "备份已彻底删掉，捡不回来了")
 }
 
-// ===== 原 db_api.go =====
 // ---------- 数据库 ----------
 func apiDatabasesList(w http.ResponseWriter, r *http.Request) {
 	// 抹掉密码再发：这个接口只读钥匙就能调，密码不能跟着出去

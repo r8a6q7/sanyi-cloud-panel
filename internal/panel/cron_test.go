@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// ===== 原 cron_orphan_test.go =====
 // withTempCronDir 把片段目录指到临时目录，别真往 /etc/cron.d 写。
 func withTempCronDir(t *testing.T) string {
 	t.Helper()
@@ -208,7 +207,6 @@ func TestAlertCrond(t *testing.T) {
 	}
 }
 
-// ===== 原 cron_lastrun_test.go =====
 // 系统 cron 跑完要把时间写进小文件，列表才不是永远空白。
 // 这里连"写出来的那行到底能不能被 bash 正确执行"一起验：
 // 引号拼错的话，轻则时间写不进去，重则把用户命令截断。
@@ -285,7 +283,6 @@ func TestCronListKeepsNewer(t *testing.T) {
 	}
 }
 
-// ===== 原 cron_delete_test.go =====
 // 删计划任务时，系统里那个定时文件必须真删掉。
 // 删不掉却当成功，用户以为停了，系统其实每分钟还在跑 —— 这是最不能出错的一类。
 

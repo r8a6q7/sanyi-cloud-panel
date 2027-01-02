@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 db_trash_test.go =====
 // setupDbTrash 给测试一个干净的数据目录和空台账，跑完还原回去。
 func setupDbTrash(t *testing.T) {
 	t.Helper()
@@ -330,7 +329,6 @@ func TestDbTrashPurgeAllowsMissingFile(t *testing.T) {
 	}
 }
 
-// ===== 原 db_delete_test.go =====
 func TestDeleteDbWhenMissingOnServer(t *testing.T) {
 	withTestStore(t)
 	oldDir := DataDir

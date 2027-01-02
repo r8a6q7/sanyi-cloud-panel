@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 firewall_apply_test.go =====
 func TestFwPorts(t *testing.T) {
 	cases := []struct {
 		in     string
@@ -797,7 +796,6 @@ func TestFwPortsDedup(t *testing.T) {
 	}
 }
 
-// ===== 原 firewall_persist_test.go =====
 // iptables 规则的"开机还在"。
 // 这一块最怕的不是没生效，是**骗人**：页面说已生效、系统里其实没有。
 // 所以测试盯三件事：只补自己的规则、危险规则一条都不补、补回来的才算数。

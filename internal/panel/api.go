@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// ===== 原 api_helpers.go =====
 // ---------- 请求 JSON 解析 ----------// 限制请求体大小，防止恶意大请求拖垮内存
 func jsonBody(r *http.Request) map[string]any {
 	var m map[string]any
@@ -76,7 +75,6 @@ func intFromAny(v any, def int) int {
 	return def
 }
 
-// ===== 原 api_json.go =====
 // ---------- 响应 ----------
 func okJSON(w http.ResponseWriter, data any, msg string) {
 	writeJSON(w, map[string]any{"code": 0, "msg": msg, "data": emptyIfNil(data)})

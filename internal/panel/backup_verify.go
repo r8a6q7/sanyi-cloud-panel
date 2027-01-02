@@ -14,7 +14,6 @@ import (
 	"strings"
 )
 
-// ===== 原 backup_verify.go =====
 // 备份做完就地验一遍。
 //
 // 为什么非要这一步：备份最坑人的失败不是"没做出来"——没做出来会当场报错，看得见。
@@ -162,7 +161,6 @@ func verifySQLDump(path string) (int, string) {
 	return backupVerifyBad, "文件末尾没有写完的标记，多半是导出中途断了"
 }
 
-// ===== 原 backup_mirror_s3_api.go =====
 // s3ClientFor 取当前配置的客户端；没开对象存储就明确告诉调用方。
 func s3ClientFor() (*s3Client, mirrorCfg, error) {
 	cfg := loadMirror()
@@ -325,7 +323,6 @@ func apiMirrorS3Pull(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, map[string]any{"file": name, "id": item.ID, "size": size}, "拉回来了："+name+"，在备份列表里可以直接还原")
 }
 
-// ===== 原 backup_export.go =====
 // 一次最多打 50 份：再多浏览器那头等不住，机器上也白占 IO。
 const backupExportMax = 50
 

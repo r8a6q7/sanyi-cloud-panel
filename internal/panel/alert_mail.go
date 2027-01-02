@@ -15,7 +15,6 @@ import (
 	"time"
 )
 
-// ===== 原 alert_mail.go =====
 type mailConf struct {
 	Server string
 	Port   int
@@ -193,7 +192,6 @@ func encodeHeader(s string) string {
 	return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
 }
 
-// ===== 原 alert_rules.go =====
 const (
 	alertStateFile = "alerts_state.json"
 	alertTick      = 5 * time.Minute
@@ -344,7 +342,6 @@ func levelRank(level string) int {
 	return 0
 }
 
-// ===== 原 alert_conf.go =====
 func alertEnabled() bool {
 	if db == nil {
 		return true
@@ -462,7 +459,6 @@ func firstNonEmpty(items ...string) string {
 	return ""
 }
 
-// ===== 原 alert_backup.go =====
 // 备份盘上有打不开的包，首页必须报出来。
 //
 // 为什么不报就等于没有这道保险：备份坏了不会让网站立刻挂，页面一切正常，

@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 backup_mirror_test.go =====
 func TestCleanAbsDir(t *testing.T) {
 	good := []string{"/mnt/usb/backup", "/root/sanyi-backup", "/data/a_b-1", "/"}
 	bad := []string{
@@ -276,11 +275,9 @@ func TestMirrorPushWithinReportsFailure(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_scope_test.go 的文件头注释 =====
 // 备份范围解析的测试。重点不是「能备份」，是「选了站就得把它的命根子一起带上」，
 // 以及「一个都没选的时候别悄悄备份成空包」。
 
-// ===== 原 backup_scope_test.go =====
 func TestParseBackupPlanAllByDefault(t *testing.T) {
 	withTestDB(t, func() {
 		db.Sites = []Site{mkSite(1, 0, "a"), mkSite(2, 0, "b")}
@@ -474,7 +471,6 @@ func TestBackupEntriesRefuseMissingSiteDir(t *testing.T) {
 	})
 }
 
-// ===== 原 backup_app_test.go =====
 func appTestApp(name, domain, target string) App {
 	return App{ID: 1, Name: name, Kind: "proxy", Domain: domain, Path: "/",
 		Target: target, Status: 1, Run: appSvcRunManual, CreatedAt: "2026-12-29 10:00:00"}
@@ -660,7 +656,6 @@ func TestAppPrecheckWarnsMissingFiles(t *testing.T) {
 	})
 }
 
-// ===== 原 backup_verify_extra_test.go =====
 func TestVerifySQLDump(t *testing.T) {
 	dir := t.TempDir()
 
@@ -813,14 +808,12 @@ func TestAPIBackupCheckOnPreRestoreSnapshot(t *testing.T) {
 	})
 }
 
-// ===== 原 backup_verify_test.go 的文件头注释 =====
 // 备份落盘校验的测试。
 //
 // 这一层的价值只有一句话：**列表上说"能解开"的包，恢复时真的能解开；说"打不开"的，
 // 确实是废包**。所以用例按"盘上真会遇到的那几种包"来造：
 // 好包、传了一半的包、根本不是包的乱码、越界路径的坏包、文件已经不在了。
 
-// ===== 原 backup_verify_test.go =====
 // 好包：做完备份就该判"能解开"，而且不给人添无谓的提醒。
 func TestVerifyBackupPackageOK(t *testing.T) {
 	dir := t.TempDir()
@@ -955,7 +948,6 @@ func TestVerifyBackupPackageEncryptedTruncated(t *testing.T) {
 	}
 }
 
-// ===== 原 backup_job_test.go =====
 // 备份改成后台任务后，最要紧的一条承诺是：备份在跑的时候，面板别的页面不能跟着卡。
 // 这几个测试就是拿这条承诺开刀的。
 

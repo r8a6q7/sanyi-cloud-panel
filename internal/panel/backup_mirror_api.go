@@ -17,7 +17,6 @@ import (
 	"time"
 )
 
-// ===== 原 backup_mirror_api.go =====
 // apiBackupMirrorGet 给页面看配置和状态。私钥不出本机，只出公钥。
 func apiBackupMirrorGet(w http.ResponseWriter, r *http.Request) {
 	cfg := loadMirror()
@@ -247,7 +246,6 @@ func latestBackupFilename() string {
 	return name
 }
 
-// ===== 原 backup_snapshot.go 的文件头注释 =====
 // 恢复前自动留一份快照。
 //
 // 为什么要这个：点「恢复」是往回倒，倒错了就没有第二次机会。
@@ -261,7 +259,6 @@ func latestBackupFilename() string {
 // 2) 每次恢复都复制一遍几百兆的站点，盘就是那时候最紧的时候，反而把恢复卡死。
 // 真要连文件一起留，用户自己点「新建备份」就行，那是显式动作。
 
-// ===== 原 backup_snapshot.go =====
 const (
 	preRestoreKind = "pre-restore"
 	// 只留最近几份：这东西是"倒错了救命"用的，不是长期归档，
@@ -445,7 +442,6 @@ func adoptPreRestoreFiles() int {
 	return added
 }
 
-// ===== 原 backup_crypt_health.go 的文件头注释 =====
 // 备份加密的"体检"：不等恢复那天才发现打不开，平时就把话说在前面。
 //
 // 要回答的事只有几样，但每一样出问题都会让人在关键时刻卡住：
@@ -456,7 +452,6 @@ func adoptPreRestoreFiles() int {
 //
 // 输出故意是"人话清单"，页面上直接贴，AI 通过 MCP 也能照着答用户。
 
-// ===== 原 backup_crypt_health.go =====
 // backupEncHealthIssue 一条体检结论。Level 只分两档：
 // warn = 现在就有麻烦（打不开、权限太宽、开关关了）；
 // info = 提醒性质（明文老包、还没钥匙），不吓人。
@@ -656,7 +651,6 @@ func strconvOctal(v int) string {
 	return string(b)
 }
 
-// ===== 原 backup_job.go =====
 // heavyGate：会长时间动网站文件的大活（备份、恢复、导入）互斥开关。
 // 备份改到锁外跑之后，它就可能和「恢复」「导入」同时动同一批文件——
 // 那会打出一个半新半旧的包，或者恢复做到一半被覆盖。
@@ -876,14 +870,12 @@ func runBackupJob(m map[string]any, rel, user string) {
 	backupJob.succeed(item.ID, hint)
 }
 
-// ===== 原 backup_crypt_api.go 的文件头注释 =====
 // 备份加密的几个界面接口：看状态、要迁移码、导迁移码、开关。
 //
 // 一条铁律：迁移码就是钥匙本体，看它必须再输一遍当前密码。
 // 光有登录态不够——机器没锁屏、会话还热着，别人走过来就能把钥匙抄走，
 // 那这层加密就只防住了硬盘，没防住人。
 
-// ===== 原 backup_crypt_api.go =====
 // backupEncState 当前状态，给页面显示用。
 func backupEncState() map[string]any {
 	key, err := backupKeyRead()

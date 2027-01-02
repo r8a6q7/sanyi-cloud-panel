@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// ===== 原 mail_jobs.go =====
 // ---------- 冷却 ----------
 
 // 发信失败后歇一会儿再试，别每两分钟就去敲一次邮箱服务器。
@@ -490,7 +489,6 @@ func startMailLoop() {
 	})
 }
 
-// ===== 原 mail_api.go =====
 // mailLogsNewestFirst 把发信台账倒过来（新的在上）。调用方持锁。
 func mailLogsNewestFirst() []MailLog {
 	logs := make([]MailLog, 0, maxMailLogs)

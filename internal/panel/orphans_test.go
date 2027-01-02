@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 orphans_disable_lock_test.go =====
 // writeConf 在临时 nginx 目录里放一份配置。
 func writeConf(t *testing.T, dir, name string) string {
 	t.Helper()
@@ -194,7 +193,6 @@ func TestOrphansDisableSkipsSiteCreatedMeanwhile(t *testing.T) {
 	}
 }
 
-// ===== 原 orphans_guard_test.go =====
 // orphansGuardSetup 造一份孤儿配置 + 一个只数 mv 次数的 runRoot 替身。
 func orphansGuardSetup(t *testing.T, mode string) (conf string, mvCount *int32) {
 	t.Helper()

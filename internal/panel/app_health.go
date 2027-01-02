@@ -17,7 +17,6 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-// ===== 原 app_health.go =====
 // appHTTPTimeout 走 HTTP 比 TCP 连一下慢，给宽点，但仍然要有上限。
 const appHTTPTimeout = 5 * time.Second
 
@@ -258,7 +257,6 @@ func apiAppHealth(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, rep, rep.Summary)
 }
 
-// ===== 原 app_db.go =====
 // 文件固定叫这个名，程序侧、文档侧、备份说明都按它对齐。
 const appDbEnvFile = "sanyi-db.env"
 

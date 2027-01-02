@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// ===== 原 settings_lock_test.go =====
 // 设置表以前是裸 map：保存设置在全局写锁里改，登录（锁外跑 bcrypt）、发信、镜像、
 // 巡检读设置时不在锁里。两边撞上就是 concurrent map read and map write，
 // Go 直接 abort 整个进程，recover 拦不住。以下测试钉死"谁都得走 settingGet/settingSet"。
@@ -152,7 +151,6 @@ func TestLoadStoreFirstSaveNoPanic(t *testing.T) {
 	}
 }
 
-// ===== 原 settings_logs_test.go =====
 // 设置页日志卡头上写的就是「最近 50 条」，接口以前把整本台账全塞给前端：
 // 测试机攒到 183 条，这一张卡撑出十几屏，改个密码得先滚过一整墙日志。
 // 这条测试守两件事：只给 50 条；最新的排最前。

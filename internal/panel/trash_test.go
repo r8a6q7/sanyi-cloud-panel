@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 trash_seq_test.go =====
 // 恢复备份会把台账换成备份那一刻的，序号跟着退回去，可磁盘上的东西还是新的。
 // 这一组盯着两件事：
 //   1) 序号不能比台账里现有的最大编号小，否则新建的东西会顶着老记录
@@ -278,7 +277,6 @@ func TestSiteDeleteDropsConf(t *testing.T) {
 	}
 }
 
-// ===== 原 trash_keep_test.go =====
 // trashEnv 把回收站根挪到临时目录，并造出 n 条台账 + 磁盘条目。
 func trashEnv(t *testing.T, names ...string) []TrashItem {
 	t.Helper()
@@ -431,7 +429,6 @@ func TestPurgeTrashRemovesBoth(t *testing.T) {
 	}
 }
 
-// ===== 原 trash_janitor_test.go =====
 // 页面写着"30 天到期自动清"。如果只在启动时清一次，长期不重启就是个空承诺，
 // 回收站会一直吃磁盘，用户根本不知道空间去哪了。
 func TestPurgeExpiredTrashRemovesOnlyExpired(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// ===== 原 capacity_plan_test.go =====
 // 台账里只有开了 PHP 的站才算进池；版本号写空的要能认出来，不能悄悄丢掉。
 func TestPoolDemandsFromSites(t *testing.T) {
 	sites := []Site{
@@ -225,11 +224,9 @@ func TestCapacityPreviewGuessesCores(t *testing.T) {
 	}
 }
 
-// ===== 原 capacity_budget_test.go 的文件头注释 =====
 // 内存账的测试。这一组钉住的是"账不能不平"：四家加起来不许超总内存、每个数字
 // 不许是 0 或者荒谬值、机器越大算出来的值和进程数不许变小。
 
-// ===== 原 capacity_budget_test.go =====
 func budgetSum(b memBudget) int64 {
 	return b.SystemMB + b.SpareMB + b.AppMB + b.PHPTotalMB + b.DBMB
 }
@@ -472,7 +469,6 @@ func TestBudgetTinyMachine(t *testing.T) {
 	}
 }
 
-// ===== 原 capacity_apply_test.go =====
 // 改配置这件事只有两个纯函数能测（写盘、重启得有真机），但恰恰是这两个最容易出错：
 // 一个是"改哪、怎么改"，一个是"读回来对不对"。都钉死。
 func TestDBCapRenderReplaceInPlace(t *testing.T) {

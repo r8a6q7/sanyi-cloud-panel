@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// ===== 原 panel_name_test.go =====
 // 面板名会印在每页标题、侧栏和通知里。以前只挡空值，
 // 有人塞过上万字符进 db.json，之后每渲染一页都得背着它。
 func TestPanelNameLengthCap(t *testing.T) {
@@ -99,7 +98,6 @@ func TestSettingsPanelAllOrNothing(t *testing.T) {
 	}
 }
 
-// ===== 原 panel_https_test.go =====
 // 验证阶段只开 80，绝不能提前把 443 写进去：证书还没到手，写了 nginx 直接就起不来。
 func TestPanelNginxStageOne(t *testing.T) {
 	conf := panelNginxStageOne("panel.example.com")

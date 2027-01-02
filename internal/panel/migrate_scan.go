@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 migrate_scan.go =====
 // adoptItem 扫描出来的一条"可以接管"的东西。站点和库共用这个结构，
 // 前端渲染一张表就够了。
 type adoptItem struct {
@@ -327,7 +326,6 @@ func apiMigrateScan(w http.ResponseWriter, r *http.Request) {
 	}, "")
 }
 
-// ===== 原 migrate_probe.go =====
 const (
 	// 旧面板的几个固定落点。写死而不做成可配置，是为了不给"读到别的目录"留口子。
 	btPanelDir   = "/www/server/panel"
@@ -560,7 +558,6 @@ func looksLikeDomain(s string) bool {
 	return safeToken(s)
 }
 
-// ===== 原 migrate_adopt.go =====
 // apiMigrateAdopt 真正接管。参数只有名字，路径一律在这边重新拼——
 // 前端传上来的东西不能直接当路径用。
 func apiMigrateAdopt(w http.ResponseWriter, r *http.Request) {
@@ -769,7 +766,6 @@ func adoptOneDB(name string, creds map[string]adoptItem) (bool, string) {
 	return true, "已接管，账号密码从站点的配置文件里读到的"
 }
 
-// ===== 原 migrate_util.go =====
 // trimQuotes 去掉 nginx 配置里可能存在的引号：root "/www/x"; 是合法写法。
 func trimQuotes(v string) string {
 	if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {

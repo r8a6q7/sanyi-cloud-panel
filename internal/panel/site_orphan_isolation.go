@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 site_orphan_isolation.go =====
 // orphanIso 一样没主的东西。Name 是"站名变成系统名之后"的那个键
 // （点换成下划线、截到 29 位），跟池名 sanyi-<键>、账号 sw_<键>、目录名同名。
 type orphanIso struct {
@@ -333,7 +332,6 @@ func apiSiteOrphanIsolationPurge(w http.ResponseWriter, r *http.Request) {
 		"清掉 "+itoa(removed)+" 样。网站文件一个没动，还在各自目录里")
 }
 
-// ===== 原 site_adv.go =====
 var (
 	// 一个响应头的名字：只认字母、数字、连字符，长度 1~64。
 	reHeaderName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -599,7 +597,6 @@ func countHeaderLines(s string) int {
 	return n
 }
 
-// ===== 原 site_cert_state.go =====
 var (
 	reSSLListen = regexp.MustCompile(`(?m)^\s*listen\s+[^;\n]*\b443\b`)
 	reSSLCert   = regexp.MustCompile(`(?m)^\s*ssl_certificate\s+([^;]+);`)
@@ -802,7 +799,6 @@ func siteCertState(site *Site) (state, text string) {
 	return "ok", "有效至 " + t.Format("01-02")
 }
 
-// ===== 原 site_isolate_all.go =====
 var isolateAllJob = &bgJobState{}
 
 // isolateAllRun 抽成变量：测试里换成假的，免得点一下真去 useradd、reload php-fpm。
@@ -944,7 +940,6 @@ func isolateAllRunReal(stage func(string)) error {
 	return nil
 }
 
-// ===== 原 site_orphan_dirs.go =====
 type orphanDir struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`

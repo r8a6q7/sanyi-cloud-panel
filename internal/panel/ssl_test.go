@@ -19,7 +19,6 @@ import (
 	"time"
 )
 
-// ===== 原 ssl_san_names_test.go =====
 // 证书文件里只有主域名时，台账就不许写两个名字。
 func TestCertSANOrNamesPrefersCertFile(t *testing.T) {
 	dir := t.TempDir()
@@ -189,7 +188,6 @@ func TestCertCoverMismatchPointsAtLedgerExtra(t *testing.T) {
 	}
 }
 
-// ===== 原 ssl_files_test.go =====
 func TestSSLListMarksMissingFiles(t *testing.T) {
 	withTestStore(t)
 	dir := t.TempDir()
@@ -335,7 +333,6 @@ func TestNormalizeCertDomains(t *testing.T) {
 	}
 }
 
-// ===== 原 ssl_dns_check_test.go =====
 // 手动 TXT 那条路上，用户最贵的资源是"每小时 5 次验证机会"。
 // 所以面板要能自己先查一遍记录生效没有，别让人盲试。
 // 这些测试全部走替身，不真去敲公网 DNS（又慢又会被网络环境影响）。
@@ -498,7 +495,6 @@ func TestAPISSLDNSCheckNothingPending(t *testing.T) {
 	}
 }
 
-// ===== 原 ssl_multi_test.go =====
 // 「要不要连 www 一起」这块的测试。
 //
 // 要守住的行为只有一条：勾上以后这一张证书能同时被 example.com 和
@@ -657,7 +653,6 @@ func TestIssueCertificateFilesSingleKeepsOldShape(t *testing.T) {
 	}
 }
 
-// ===== 原 ssl_names_regression_test.go =====
 // 造一张带 SAN 名字的证书文件，返回路径。
 func writeCertWithNames(t *testing.T, dir, cn string, names []string) string {
 	t.Helper()
@@ -801,7 +796,6 @@ func TestRenderDropsJumpWhenCertMissesWWW(t *testing.T) {
 	})
 }
 
-// ===== 原 ssl_dns_test.go =====
 const acmeDNSSample = `[Fri Dec 18 22:31:07 CST 2026] Using CA: https://acme-v02.api.letsencrypt.org/directory
 [Fri Dec 18 22:31:07 CST 2026] Create account key ok.
 [Fri Dec 18 22:31:12 CST 2026] Add the following TXT record:
@@ -920,7 +914,6 @@ func TestAcmeIssueSucceededIgnoresExitCode(t *testing.T) {
 	}
 }
 
-// ===== 原 ssl_domains_test.go =====
 // server_name 里能当域名用的那部分：占位符、通配、正则、IP、端口都得挡掉，
 // 挡不住就会拿一个 "_" 去申请证书，白等十分钟。
 func TestServerNameUsable(t *testing.T) {
@@ -1030,7 +1023,6 @@ server {
 	}
 }
 
-// ===== 原 ssl_job_test.go =====
 func TestSSLJobStateMachine(t *testing.T) {
 	old := sslJob
 	sslJob = &sslJobState{}

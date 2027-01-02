@@ -7,13 +7,11 @@ import (
 	"testing"
 )
 
-// ===== 原 alert_backup_test.go 的文件头注释 =====
 // 「备份打不开」告警的测试。
 //
 // 这条告警的意义在于：备份坏了不会让网站立刻挂，没人会主动去看列表，
 // 所以必须由面板主动说。测的就是——该报的报、报得准、不该报的别吵。
 
-// ===== 原 alert_backup_test.go =====
 func backupAlertEnv(t *testing.T, items []BackupItem) func() {
 	t.Helper()
 	oldDB, oldData := db, DataDir
@@ -109,7 +107,6 @@ func TestAlertBackupUnreadableFileGone(t *testing.T) {
 	}
 }
 
-// ===== 原 alert_unrecorded_test.go =====
 // 网站根目录下多出来的目录要报出来；台账里有的、点开头的都不算。
 func TestAlertUnrecordedDirs(t *testing.T) {
 	oldRoot, oldDB := NginxWebRoot, db

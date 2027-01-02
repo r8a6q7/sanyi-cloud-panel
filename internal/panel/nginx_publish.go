@@ -14,12 +14,10 @@ import (
 	"time"
 )
 
-// ===== 原 nginx_publish.go 的文件头注释 =====
 // 系统 nginx 接入：把面板生成的站点配置发布到系统 nginx，校验通过后再平滑重载。
 // 安全口径：目标路径固定、文件名来自受校验的站点名，不接受任意路径；校验失败立即回滚，
 // 绝不让一份坏配置留在系统里导致整个 nginx 起不来。
 
-// ===== 原 nginx_publish.go =====
 const (
 	// 系统 nginx 默认会 include /etc/nginx/conf.d/*.conf（Ubuntu/Debian 均如此）。
 	systemNginxPrefix = "sanyi-"
@@ -340,7 +338,6 @@ func syncSiteConfsWithCerts() (fixed int) {
 	return fixed
 }
 
-// ===== 原 nginx_default.go =====
 const defaultConfName = "default"
 
 // unboundSite80Name 台账里第一个「无域名、用 80 端口、启用中」的站名。
@@ -601,7 +598,6 @@ func removeDefaultServer() {
 	_ = unpublishNginx(defaultConfName)
 }
 
-// ===== 原 nginx_orphan.go =====
 // ---------- 上一版留下的站点配置（孤儿） ----------
 //
 // 场景：面板重装、或者从别的机器把数据目录换了一遍。台账里已经没有某个站了，
@@ -831,7 +827,6 @@ func runRootQuiet(bin string, args []string) error {
 	return nil
 }
 
-// ===== 原 nginx_verify.go 的文件头注释 =====
 // nginx 重载验真。
 //
 // 为什么需要这个文件：`systemctl reload nginx` 和 `nginx -s reload` 干的事，
@@ -845,7 +840,6 @@ func runRootQuiet(bin string, args []string) error {
 // 所以重载完必须回读一次：日志里新增了 [emerg] 就算失败；配置里独占的端口
 // 没在监听也算失败。两样都过，才敢跟用户说"生效了"。
 
-// ===== 原 nginx_verify.go =====
 const nginxErrorLogPath = "/var/log/nginx/error.log"
 
 var (
@@ -1001,7 +995,6 @@ func verifyNginxReload(mark int64, conf string) error {
 	return nil
 }
 
-// ===== 原 nginx_backups.go =====
 // nginxOldConfItem 一条旧配置备份。
 type nginxOldConfItem struct {
 	Name string `json:"name"`

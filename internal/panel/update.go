@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 )
 
-// ===== 原 update_run.go =====
 // updateBusy 只保护「准备阶段」（查版本、下载、校验），执行阶段靠 result.txt 判重。
 var updateBusy atomic.Bool
 
@@ -373,7 +372,6 @@ func cleanOldUpdateDirs(workDir string) {
 	}
 }
 
-// ===== 原 update_fetch.go =====
 const (
 	updateGHOwner = "r8a6q7"
 	updateGHRepo  = "sanyi-cloud-panel"
@@ -648,7 +646,6 @@ func parseChecksums(b []byte) map[string]string {
 	return m
 }
 
-// ===== 原 update_plan.go =====
 // startUpgradeUnit 把升级脚本交给 systemd 的独立单元去跑。
 //
 // 为什么必须是"独立单元"而不是面板自己起子进程：换程序要重启面板，
@@ -808,7 +805,6 @@ func mustReadFile(path string) []byte {
 	return b
 }
 
-// ===== 原 update_unit.go =====
 func looksLikeELF(path string) bool {
 	f, err := os.Open(path) // #nosec G304 -- 同上，路径来自面板自己的临时目录
 	if err != nil {

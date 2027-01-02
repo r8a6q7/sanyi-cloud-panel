@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// ===== 原 lock_bound_test.go =====
 // suppressLockDump 把"抓堆栈"的闸门先踩到当下：除了专门验证据的那条，
 // 其它测试不要每次超时都往测试输出里甩 512KB 堆栈。
 func suppressLockDump() {
@@ -217,7 +216,6 @@ func TestFreeLockNotSlowedDown(t *testing.T) {
 	<-got
 }
 
-// ===== 原 lock_paths_test.go =====
 // 一张清单：所有"handler 自己管锁"的路径（method + 实际路径）。
 // 新加豁免的接口要往这里补一行——它同时钉住 storeGuard 和 pathSelfLocked 不脱节。
 var selfLockedPaths = []struct {
@@ -384,7 +382,6 @@ func pkgFuncDecl(name string) *ast.FuncDecl {
 	return nil
 }
 
-// ===== 原 lock_self_test.go =====
 var handlerIdentRe = regexp.MustCompile(`^api[A-Z][A-Za-z0-9_]*$`)
 
 // 路由模板里的 {id} / {name} 这类占位符，判断前要换成具体值。
@@ -513,7 +510,6 @@ func TestSelfLockedRoutesAreRegistered(t *testing.T) {
 	}
 }
 
-// ===== 原 lock_reentry_test.go =====
 // callUnderWriteLock 模拟 storeGuard：先拿住全局写锁，再调 handler。
 // 正常情况毫秒级返回；返回 nil 表示卡住了（锁重入）。
 func callUnderWriteLock(fn func()) bool {

@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// ===== 原 market_wp_lock_test.go =====
 // 一键 WordPress：发布期间全局写锁必须是空的。
 func TestMarketWordpressDoesNotHoldGlobalLock(t *testing.T) {
 	web := testSite(t)
@@ -277,7 +276,6 @@ func TestOnboardApplyRedirectKeepsLedgerWhenChanged(t *testing.T) {
 	}
 }
 
-// ===== 原 market_job_test.go =====
 func installReq(key string) *httptest.ResponseRecorder {
 	body := `{"key":"` + key + `"}`
 	req := httptest.NewRequest("POST", "/api/market/install", strings.NewReader(body))

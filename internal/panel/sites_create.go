@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 sites_publish.go =====
 // siteCreateMu 只串行化"建站"这一整套动作，不碰台账，也不挡别的请求。
 //
 // 为什么单拿一把锁：建站里最慢的是发布——写配置、nginx -t、reload，然后等
@@ -559,7 +558,6 @@ func publishSiteEditErr(next Site) error {
 	return nil
 }
 
-// ===== 原 sites_expire.go =====
 // expiredPageDir 到期提示页目录。
 // expiredPageDir 到期提示页的目录。
 // 故意放在网站总根下、用点开头的目录，不放 DataDir：DataDir 是 0700，

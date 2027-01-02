@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// ===== 原 traffic_log.go =====
 // parseAccessBytes 从一行日志里取响应的字节数。取不到按 0 算。
 //
 // 不能简单按空格切：request 里本身带空格，切出来全错位。正确做法是先跳过
@@ -91,8 +90,6 @@ func trafficReadLog(path string, prev *siteTraffic) (int64, int64, bool) {
 	}
 	return got, offset + int64(lastNL) + 1, true
 }
-
-// ===== 原 traffic_api.go =====
 
 // apiTrafficSummary 这个月往外发了多少、月底大概多少、哪个站吃得最多。
 // 只给管理员：分站流量等于把客户之间的底细摊开，站点管理员只看自己那站

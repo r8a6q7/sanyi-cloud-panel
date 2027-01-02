@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// ===== 原 users_test.go =====
 // 这里测的全是"会不会越权"这类事。功能跑通了但权限串了，比功能没做还糟。
 func withTestDB(t *testing.T, fn func()) {
 	t.Helper()
@@ -347,7 +346,6 @@ func TestSitesPageDoesNotLeakDatabases(t *testing.T) {
 	})
 }
 
-// ===== 原 users_rename_test.go =====
 // putUser 走一遍改账号接口。返回响应体，方便断言文案。
 func putUser(t *testing.T, actor User, id int, body string) string {
 	t.Helper()

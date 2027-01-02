@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// ===== 原 aideploy_test.go =====
 // aiTestEnv 把网站根和数据目录都挪到临时目录，测试之间互不影响。
 func aiTestEnv(t *testing.T) string {
 	t.Helper()
@@ -553,7 +552,6 @@ func TestAIDeployRoutesThroughAuth(t *testing.T) {
 	}
 }
 
-// ===== 原 aideploy_mcp_test.go =====
 // mcpCallAI 调一个 AI 相关工具，返回结构化结果和原始报文。
 func mcpCallAI(t *testing.T, token, tool string, args map[string]any) (map[string]any, string) {
 	t.Helper()
@@ -892,7 +890,6 @@ func TestMCPDeployTokenCanPublish(t *testing.T) {
 	}
 }
 
-// ===== 原 aideploy_live_test.go =====
 // 真连本机网站服务的联调（发布换文件 + 回滚，全程走真目录）。
 //
 // 这个测试要外面先有一个真的网站在跑，所以默认跳过，靠环境变量开：

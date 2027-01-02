@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// ===== 原 nginx_render.go =====
 // publicHost 取用户访问面板时用的主机名（去掉端口）。
 // 拿它拼站点地址，用户在哪个地址打开的面板，就能用同一个地址打开网站，
 // 不会出现"面板里写 127.0.0.1，用户点开是空白"这种坑。
@@ -532,7 +531,6 @@ func renderNginxConf(name, domain, root string, port int, php int, phpVer string
 	return siteConfVerMark + "\n" + jump80 + jump443 + out, nil
 }
 
-// ===== 原 nginx_repair.go =====
 // confMissingPHPGuard 判断一份站点配置是不是缺了 PHP 处理段。
 //
 // 两种写法都算"有"，不能只认老的那一种：模板升级成"上传目录禁执行 + try_files"

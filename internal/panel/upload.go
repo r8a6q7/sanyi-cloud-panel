@@ -10,7 +10,6 @@ import (
 	"syscall"
 )
 
-// ===== 原 upload_limits.go =====
 const (
 	tierLight  = "light"  // 省流量：月流量 500G 以内，或者 1 核 1G 的小机器
 	tierNormal = "normal" // 普通：500G 到 2T
@@ -282,7 +281,6 @@ func limitedCopy(dst io.Writer, src io.Reader, limit int64) (int64, error) {
 	return io.Copy(dst, io.LimitReader(src, limit+1))
 }
 
-// ===== 原 upload_limits_api.go =====
 // machineFacts 选档时要看的几样东西。全是从系统里读出来的，不猜。
 func machineFacts() (cores, memMB, diskFreeGB int) {
 	cores = runtime.NumCPU()

@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 firewall_apply.go =====
 const (
 	fwKindFirewalld = "firewalld"
 	fwKindUFW       = "ufw"
@@ -786,7 +785,6 @@ func apiFirewallRevoke(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, nil, msg)
 }
 
-// ===== 原 firewall_persist.go =====
 const (
 	// 开关（存在设置表里，跟着台账走）
 	fwPersistKey = "fw_persist"

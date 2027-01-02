@@ -17,7 +17,6 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-// ===== 原 database_manage.go =====
 // 手动建库的标识符白名单：小写字母开头，只含小写字母、数字、下划线，3-32 位。
 // 库名/账号过了这个白名单才能进 SQL，从根上杜绝反引号和单引号注入。
 var dbIdentRe = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)
@@ -491,14 +490,12 @@ func recreateDatabaseFromRecord(rec Database) error {
 	return nil
 }
 
-// ===== 原 database_external.go 的文件头注释 =====
 // 外部数据库：库在别的机器上（云数据库、另一台服务器），面板只做四件事——
 // 记住它、连一下试试、列出来、忘了它。建库、删库、备份、改密码一概不碰。
 //
 // 这条界线必须划死。删站时顺手把云上的库删了，或者把别人的库导进本机回收站，
 // 都不是"功能没做好"，是事故。所以下面每个写操作先问一句 d.External。
 
-// ===== 原 database_external.go =====
 // dbAddrOf 把台账里的地址拼成驱动认的 host:port。
 // 用 net.JoinHostPort 而不是直接拼冒号：IPv6 得带方括号，拼错了报的错没人看得懂。
 func dbAddrOf(d Database) string {

@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// ===== 原 wp_check_test.go =====
 // 体检的每一档判定都单独测：这些判断直接决定用户看到"能用"还是"不能用"，
 // 判错一次比不做更坏——他会以为站是好的。
 
@@ -266,7 +265,6 @@ func TestPlainErr(t *testing.T) {
 	}
 }
 
-// ===== 原 wp_site_addr_test.go =====
 const sampleWpConfigAddr = `<?php
 define( 'DB_NAME', 'wpdb_x' );
 define( 'DB_USER', 'wpdb_x' );
@@ -455,7 +453,6 @@ func TestWpAddrSyncNoteNoSelfLock(t *testing.T) {
 	}
 }
 
-// ===== 原 wp_homepage_test.go =====
 // 建站时面板自己写的那份占位首页（"站点 X 已就绪 / 三亿控云"）不是用户的网页，
 // 装 WordPress 顶掉它没问题，不能因此拦下用户。
 func TestSiteOwnHomepageIgnoresPlaceholder(t *testing.T) {
@@ -604,7 +601,6 @@ func TestJudgeHomeReportsRealCode(t *testing.T) {
 	}
 }
 
-// ===== 原 wp_config_sync_test.go =====
 const sampleWpConfig = `<?php
 define( 'DB_NAME', 'wpdb1' );
 define( 'DB_USER', 'wpdb1' );
@@ -722,7 +718,6 @@ func TestSyncWordPressDBPasswordBothPlaces(t *testing.T) {
 	}
 }
 
-// ===== 原 wp_addr_restore_gate_test.go =====
 // bodyCallsFunc 在包内所有非测试 .go 里找函数 fn，看它的函数体里有没有调用 want。
 // 不按文件名找：同包文件会按话题合并，把测试钉死在某个文件名上，一次排版就碎。
 func bodyCallsFunc(fn, want string) (bool, bool) {
@@ -789,8 +784,6 @@ func TestRestorePathsSyncWordPressAddr(t *testing.T) {
 			"现在同步只会读到\"表不存在\"。放到 runRestoreSteps 末尾")
 	}
 }
-
-// ===== 原 wp_install_url_test.go =====
 
 // 装 WordPress 写进库里的地址要跟着站点走：开了「只让 https」就必须记 https。
 // 记成 http 的话，装完第一次打开就被 301 甩回 http，后台还会因为地址对不上连不上。

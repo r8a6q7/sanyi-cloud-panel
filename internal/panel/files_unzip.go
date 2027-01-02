@@ -17,7 +17,6 @@ import (
 	"syscall"
 )
 
-// ===== 原 files_unzip.go 的文件头注释 =====
 // 在线解压：把传上来的 zip / tar.gz 在网站目录里解开。
 //
 // 为什么不直接 extractZip(包, 目标目录) 就完事：
@@ -28,7 +27,6 @@ import (
 //     全解开了再整体并进去，中途失败就删临时目录，目标目录一个字节没动。
 //  3. tar.gz 里的软链接对网站没用，还可能指到站外，一律跳过。
 
-// ===== 原 files_unzip.go =====
 // archiveKind 认后缀。认不出来就返回空，不猜。
 // 只认这两种：整站打包的人用它俩，别的（rar/7z）装上也没人会用。
 func archiveKind(name string) string {
@@ -673,7 +671,6 @@ func apiFilesLift(w http.ResponseWriter, r *http.Request) {
 	okJSON(w, map[string]any{"moved": n, "dir": dstRelShown, "sub": sub}, msg)
 }
 
-// ===== 原 files_scope.go 的文件头注释 =====
 // 文件管理的“管辖范围”。
 //
 // 以前文件管理只有管理员能进，看到的是整个网站根目录（/www/wwwroot 下所有站）。
@@ -690,7 +687,6 @@ func apiFilesLift(w http.ResponseWriter, r *http.Request) {
 //   - 客户（只读身份）：一点不给，接口直接拒
 //   - API 令牌：绑了单站的令牌只能碰那一个站；全局令牌按管理员算
 
-// ===== 原 files_scope.go =====
 // filesScope 一次请求能碰的目录范围。
 type filesScope struct {
 	// Base 这个请求所有路径的根。空串表示没法用（没分到站之类）。

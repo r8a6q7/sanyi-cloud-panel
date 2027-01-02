@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// ===== 原 site_update_lock_test.go =====
 // 改站（换端口、开 PHP、开 HTTPS、绑/解域名）以前整段占着全局写锁：
 // 重写配置 + nginx -t + reload + 故意等 400ms 验真，全在锁里。
 // 现在发布这一段挪到了锁外，锁里只做"复核没人动过 + 落账"。
@@ -178,7 +177,6 @@ func TestSiteUpdateOnDeletedSite(t *testing.T) {
 	}
 }
 
-// ===== 原 site_toggle_lock_test.go =====
 func toggleReq(id string, role string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/api/sites/"+id+"/toggle", nil)
 	req.SetPathValue("id", id)
@@ -326,7 +324,6 @@ func TestSiteToggleMissingSite(t *testing.T) {
 	}
 }
 
-// ===== 原 site_orphan_dirs_test.go =====
 func setupOrphanDirs(t *testing.T) {
 	t.Helper()
 	withTestStore(t)
@@ -445,7 +442,6 @@ func TestPurgeSkipWhenSiteAppearsMeanwhile(t *testing.T) {
 	}
 }
 
-// ===== 原 site_dir_repair_test.go =====
 func TestSiteDirMissing(t *testing.T) {
 	web := testSite(t)
 	made := filepath.Join(web, "hasshell")
@@ -555,7 +551,6 @@ func TestHealthFilesSaysDirMissing(t *testing.T) {
 	}
 }
 
-// ===== 原 site_cert_brief_test.go =====
 func TestSiteCertBriefStates(t *testing.T) {
 	withTestDBPath(t, func() {
 		withTestDB(t, func() {
@@ -646,7 +641,6 @@ func TestSiteCertBriefCoversWWW(t *testing.T) {
 	})
 }
 
-// ===== 原 site_update_rollback_test.go =====
 // 只改备注、只改归属这种台账字段，不该去碰 nginx。
 // 以前是全量重发一遍配置：nginx 那边一时出错（端口被占、证书文件没了），
 // 用户改个备注也会收到一堆看不懂的报错，备注还存不进去。
@@ -750,7 +744,6 @@ func TestSiteUpdatePublishFailRollsBack(t *testing.T) {
 	})
 }
 
-// ===== 原 site_paste_test.go =====
 // 整页粘进来要原样写，不能再套一层壳——套了就成"页面里又套了个页面"，
 // 豆包/AI 生成的那种整页 HTML 都会带 <!doctype html>，走的就是这条。
 func TestWrapPastedHTMLKeepsFullPage(t *testing.T) {
@@ -834,7 +827,6 @@ func TestPasteSiteRejectsDuplicateName(t *testing.T) {
 	})
 }
 
-// ===== 原 site_files_missing_test.go =====
 func TestFilesListSaysDirMissing(t *testing.T) {
 	withTestDB(t, func() {
 		_, a, _ := scopeEnv(t)
@@ -883,7 +875,6 @@ func TestFilesListSaysSubDirMissing(t *testing.T) {
 	})
 }
 
-// ===== 原 site_cert_state_test.go =====
 // parseNginxTLSBlocks 是"加密锁那一格"的地基：切错了，列表就会瞎报。
 func TestParseNginxTLSBlocks(t *testing.T) {
 	out := strings.Join([]string{

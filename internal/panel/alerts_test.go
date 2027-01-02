@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// ===== 原 alerts_test.go =====
 // ---------- 状态机：这套东西最容易出错的地方 ----------
 
 func mkAlert(key, level, title string) Alert {
@@ -671,7 +670,6 @@ func TestAlertsSaveAllOrNothing(t *testing.T) {
 	}
 }
 
-// ===== 原 alerts_app_test.go =====
 // freePort 拿一个当前没人听的端口号。
 func deadPortAddr(t *testing.T) string {
 	t.Helper()

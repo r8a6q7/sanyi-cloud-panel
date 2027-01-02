@@ -21,7 +21,6 @@ import (
 	"time"
 )
 
-// ===== 原 backup_mirror_s3.go =====
 const (
 	mirrorModeS3 = "s3"
 
@@ -513,13 +512,11 @@ func s3LooksLikeOurs(name string) bool {
 	return false
 }
 
-// ===== 原 backup_import.go 的文件头注释 =====
 // 导入备份包：把「备份」变成「搬家」。
 // 这里做三件事：先预检（不通过就一步都不动）、再逐项落地、最后逐项报结果。
 // 回退策略是「不回退」：已经成功的项保留，失败的逐条列出来。
 // 原因很实在——中途整体回滚会把用户新机上原本好好的东西也卷进去，比留下半成品更糟。
 
-// ===== 原 backup_import.go =====
 // importIssue 预检结论。block 必须解决才能导，warn 是能导但要知道的坑。
 type importIssue struct {
 	Level string `json:"level"` // block / warn
