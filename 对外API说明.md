@@ -204,7 +204,7 @@ curl http://你的IP:8888/api/v1/openapi.json -o sanyi-panel-openapi.json
 | `GET /api/system/overview` | 系统概况 |
 | `GET /api/system/monitor` | 实时负载 |
 | `GET /api/system/processes` | 进程 |
-| `GET /api/backups` | 备份列表 |
+| `GET /api/backups` | 备份列表。带 `page` / `page_size` 就分页返回（`items`/`total`/`page`/`page_size`/`has_more`），不带就一次给全部并附 `total`；`orphans`（盘上有、台账里没有的包）不管分不分页都带上 |
 | `GET /api/backups/export?ids=3,5` | 把勾的几份备份打成一个 zip 直接下载（一次最多 50 份；文件已经不在本机的，会在包里留一张「缺失的备份.txt」写清缺哪份） |
 | `GET /api/databases/{id}/tables` | 这个库里有哪些表（`db` 库名、`tables` 表名数组；视图不算在内）。外部库直接拒，因为本机上没有它的文件 |
 | `GET /api/cron` | 定时任务列表 |

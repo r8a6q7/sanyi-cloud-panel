@@ -141,40 +141,7 @@ func apiAuditList(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, e)
 	}
-	pg := parsePagination(r)
-	// 只给了 page_size 没给 page 的（页面就爱这么传），当成第 1 页。
-	// 否则"要 20 条"会被理解成"不分页"，一次吐一百条出来。
-	if !pg.Enabled {
-		if v := q.Get("page_size"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n >= 1 {
-				if n > maxPageSize {
-					n = maxPageSize
-				}
-				pg = pagination{Page: 1, PageSize: n, Enabled: true}
-			}
-		}
-	}
-	if !pg.Enabled {
-		// 不分页也别一次吐三千条：默认最多给 100 条
-		if len(items) > 100 {
-			items = items[:100]
-		}
-		okJSON(w, map[string]any{"items": items, "total": len(items)}, "")
-		return
-	}
-	total := len(items)
-	start := (pg.Page - 1) * pg.PageSize
-	if start > total {
-		start = total
-	}
-	end := start + pg.PageSize
-	if end > total {
-		end = total
-	}
-	okJSON(w, map[string]any{
-		"items": items[start:end], "total": total,
-		"page": pg.Page, "page_size": pg.PageSize, "has_more": end < total,
-	}, "")
+	okJSON(w, paginateEnvelope(r, items, nil, 100), "")
 }
 
 // apiTokenUsage 按令牌和租户汇总调用量。

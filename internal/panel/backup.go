@@ -125,25 +125,8 @@ func apiBackupList(w http.ResponseWriter, r *http.Request) {
 			"verified_at":  b.VerifiedAt,
 		})
 	}
-	// 备份列表本来就带 orphans，分页时只对 items 切片，orphans 原样保留
-	pg := parsePagination(r)
-	if !pg.Enabled {
-		okJSON(w, map[string]any{"items": items, "orphans": orphanBackups()}, "")
-		return
-	}
-	total := len(items)
-	start := (pg.Page - 1) * pg.PageSize
-	if start > total {
-		start = total
-	}
-	end := start + pg.PageSize
-	if end > total {
-		end = total
-	}
-	okJSON(w, map[string]any{
-		"items": items[start:end], "orphans": orphanBackups(),
-		"total": total, "page": pg.Page, "page_size": pg.PageSize, "has_more": end < total,
-	}, "")
+	// 备份列表本来就带 orphans：分页只切 items，orphans 每次都原样带上
+	okJSON(w, paginateEnvelope(r, items, map[string]any{"orphans": orphanBackups()}, 0), "")
 }
 
 // orphanBackups 找盘上有、台账里没有的备份包。
